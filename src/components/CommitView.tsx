@@ -23,6 +23,108 @@ function letterClass(file: GitFile) {
   return 'is-modified';
 }
 
+const HISTORY = 'st.commitMessages';
+function rememberMessage(text: string) {
+  if (!text) return;
+  try {
+    const list = JSON.parse(localStorage.getItem(HISTORY) ?? '[]') as string[];
+    localStorage.setItem(HISTORY, JSON.stringify([text, ...list.filter((one) => one !== text)].slice(0, 30)));
+  } catch {
+    localStorage.setItem(HISTORY, JSON.stringify([text]));
+  }
+}
+/** Messages written here, then the latest commits' subjects of these repositories. */
+function messageHistory(repos: Record<string, { commits?: Array<{ subject?: string }> } | undefined>, found: string[]): string[] {
+  let mine: string[] = [];
+  try {
+    mine = JSON.parse(localStorage.getItem(HISTORY) ?? '[]');
+  } catch {
+    mine = [];
+  }
+  const theirs = found.flatMap((repo) => (repos[repo]?.commits ?? []).slice(0, 5).map((commit) => commit.subject ?? '')).filter(Boolean);
+  return [...new Set([...mine, ...theirs])].slice(0, 20);
+}
+
+function Tool({ title, onClick, disabled, on, children }: { title: string; onClick(): void; disabled?: boolean; on?: boolean; children: React.ReactNode }) {
+  return (
+    <button className={`cv-tool${on ? ' is-on' : ''}`} title={title} aria-label={title} disabled={disabled} onClick={onClick}>
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
+        {children}
+      </svg>
+    </button>
+  );
+}
+
+/** Stash: each repository's stashes, popped back onto the working tree, and the changes stashed away. */
+function StashView({ repos, onChanged }: { repos: string[]; onChanged(): void }) {
+  const [lists, setLists] = useState<Record<string, Array<{ ref: string; subject: string; date: string }>>>({});
+  const [note, setNote] = useState<{ text: string; good: boolean } | null>(null);
+  const [message, setMessage] = useState('');
+  const changedRepos = useStore((s) => repos.filter((repo) => (s.repos[repo]?.files ?? []).length));
+  const load = async () => {
+    const next: typeof lists = {};
+    for (const repo of repos) {
+      const answer = (await window.api.git.call('refs', repo)) as { ok: boolean; stashes?: Array<{ ref: string; subject: string; date: string }> };
+      if (answer.ok && answer.stashes?.length) next[repo] = answer.stashes;
+    }
+    setLists(next);
+  };
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repos.join('|')]);
+  const act = async (fn: () => Promise<{ ok: boolean; error?: string }>, done: string) => {
+    const answer = await fn();
+    setNote(answer.ok ? { text: done, good: true } : { text: answer.error ?? 'git refused.', good: false });
+    await load();
+    onChanged();
+  };
+  const entries = Object.entries(lists);
+  return (
+    <div className="cv-stash">
+      <div className="cv-stash-new">
+        <input placeholder="Message for the stash (optional)" value={message} onChange={(event) => setMessage(event.target.value)} />
+        {changedRepos.length ? (
+          changedRepos.map((repo) => (
+            <button key={repo} className="ghost-btn tiny" onClick={() => void act(() => window.api.git.call('stash', repo, { message: message.trim() || undefined }) as Promise<{ ok: boolean; error?: string }>, `Stashed the changes of ${repoName(repo)}.`)}>
+              Stash {repoName(repo)}
+            </button>
+          ))
+        ) : (
+          <span className="cv-dir">No changes to stash.</span>
+        )}
+      </div>
+      {note && <div className={`cv-note${note.good ? ' is-good' : ''}`}>{note.text}</div>}
+      <div className="cv-tree">
+        {entries.length ? (
+          entries.map(([repo, list]) => (
+            <div key={repo}>
+              <div className="cv-row is-repo">
+                <span className="cv-repo-mark" />
+                <span className="cv-name">{repoName(repo)}</span>
+                <span className="cv-count">
+                  {list.length} {list.length === 1 ? 'stash' : 'stashes'}
+                </span>
+              </div>
+              {list.map((one) => (
+                <div key={one.ref} className="cv-row is-file cv-stash-row" title={`${one.ref} · ${new Date(one.date).toLocaleString()}`}>
+                  <span className="cv-file is-modified">{one.subject}</span>
+                  <span className="cv-dir">{one.ref}</span>
+                  <button className="ghost-btn tiny" onClick={() => void act(() => window.api.git.call('stashPop', repo, { ref: one.ref }) as Promise<{ ok: boolean; error?: string }>, `Unstashed ${one.ref} in ${repoName(repo)}.`)}>
+                    Pop
+                  </button>
+                </div>
+              ))}
+            </div>
+          ))
+        ) : (
+          <div className="files-side-empty">No stashes in these repositories.</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** The repositories of a folder: itself, or the checkouts one level down. */
 async function discover(root: string): Promise<string[]> {
   const own = await window.api.git.call('root', root);
@@ -44,6 +146,12 @@ export function CommitView({ panelId }: { panelId: string }) {
   const [amend, setAmend] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<{ text: string; good: boolean } | null>(null);
+  const [tab, setTab] = useState<'commit' | 'stash'>('commit');
+  const [byFolder, setByFolder] = useState(true);
+  const [showUntracked, setShowUntracked] = useState(true);
+  const [askRollback, setAskRollback] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const refresh = async (list = found) => {
     if (!list) return;
@@ -63,7 +171,13 @@ export function CommitView({ panelId }: { panelId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [root]);
 
-  const changed = useMemo(() => (found ?? []).map((repo) => ({ repo, state: repos[repo], files: repos[repo]?.files ?? [] })).filter((one) => one.files.length), [found, repos]);
+  const changed = useMemo(
+    () =>
+      (found ?? [])
+        .map((repo) => ({ repo, state: repos[repo], files: (repos[repo]?.files ?? []).filter((file) => showUntracked || !file.untracked) }))
+        .filter((one) => one.files.length),
+    [found, repos, showUntracked],
+  );
   const total = changed.reduce((sum, one) => sum + one.files.length, 0);
   const tickedCount = changed.reduce((sum, one) => sum + one.files.filter((file) => ticked.has(key(one.repo, file))).length, 0);
   const allKeys = changed.flatMap((one) => one.files.map((file) => key(one.repo, file)));
@@ -108,6 +222,7 @@ export function CommitView({ panelId }: { panelId: string }) {
         }
         done.push(repoName(repo));
       }
+      rememberMessage(message.trim());
       setNote({ text: `${push ? 'Committed and pushed' : 'Committed'} in ${done.join(', ')}.`, good: true });
       setMessage('');
       setAmend(false);
@@ -120,28 +235,106 @@ export function CommitView({ panelId }: { panelId: string }) {
     }
   };
 
+  const tickedPlan = () =>
+    changed.map((one) => ({ repo: one.repo, files: one.files.filter((file) => ticked.has(key(one.repo, file))) })).filter((one) => one.files.length);
+
+  const rollback = async () => {
+    setAskRollback(false);
+    const plan = tickedPlan();
+    setBusy('Rolling back…');
+    const problems: string[] = [];
+    for (const { repo, files } of plan) {
+      const answer = (await window.api.git.call('discard', repo, { paths: files.map((file) => file.path) })) as { ok: boolean; error?: string };
+      if (!answer.ok) problems.push(`${repoName(repo)}: ${answer.error ?? 'failed'}`);
+      for (const file of files) if (useStore.getState().buffers[file.absolute]) useStore.getState().revertBuffer(file.absolute);
+    }
+    setBusy(null);
+    setTicked(new Set());
+    setNote(problems.length ? { text: problems.join(' · '), good: false } : { text: `Rolled back ${plan.reduce((n, one) => n + one.files.length, 0)} files.`, good: true });
+    await refresh();
+  };
+
+  /** Update Project: every repository pulled, fast-forward only, as IntelliJ's merge default does. */
+  const update = async () => {
+    if (!found?.length) return;
+    setBusy('Updating…');
+    const report: string[] = [];
+    let bad = false;
+    for (const repo of found) {
+      const answer = (await window.api.git.call('pull', repo, {})) as { ok: boolean; error?: string; changed?: { commits?: number } | string };
+      if (!answer.ok) {
+        bad = true;
+        report.push(`${repoName(repo)}: ${(answer.error ?? 'failed').split('\n')[0]}`);
+      }
+    }
+    setBusy(null);
+    setNote(bad ? { text: report.join(' · '), good: false } : { text: `Updated ${found.length} ${found.length === 1 ? 'repository' : 'repositories'}.`, good: true });
+    await refresh();
+  };
+
   if (!root) return null;
   if (found && !found.length) return <div className="files-side-empty">No git repository in this folder or the folders right under it.</div>;
 
   return (
     <div className="cv">
-      <div className="cv-tools">
-        <button className="cv-tool" title="Refresh" onClick={() => void refresh()}>
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
-            <path d="M13.2 8A5.2 5.2 0 1 1 11.6 4.3M13.4 2.3v2.9h-2.9" />
-          </svg>
+      <div className="cv-tabs">
+        <button className={`cv-tab${tab === 'commit' ? ' is-on' : ''}`} onClick={() => setTab('commit')}>
+          Commit
         </button>
-        <button className="cv-tool" title="Expand all" onClick={() => setFolded(new Set())}>
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
-            <path d="M4 6l4-3.5L12 6M4 10l4 3.5 4-3.5" />
-          </svg>
-        </button>
-        <button className="cv-tool" title="Collapse all" onClick={() => setFolded(new Set(changed.map((one) => one.repo)))}>
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
-            <path d="M4 3l4 3.5L12 3M4 13l4-3.5 4 3.5" />
-          </svg>
+        <button className={`cv-tab${tab === 'stash' ? ' is-on' : ''}`} onClick={() => setTab('stash')}>
+          Stash
         </button>
       </div>
+      {tab === 'stash' ? (
+        <StashView repos={found ?? []} onChanged={() => void refresh()} />
+      ) : (
+      <>
+      <div className="cv-tools">
+        <Tool title="Refresh" onClick={() => void refresh()}>
+          <path d="M13.2 8A5.2 5.2 0 1 1 11.6 4.3M13.4 2.3v2.9h-2.9" />
+        </Tool>
+        <Tool title={tickedCount ? `Rollback ${tickedCount} ticked ${tickedCount === 1 ? 'file' : 'files'}` : 'Rollback: tick the files to put back first'} disabled={!tickedCount || Boolean(busy)} onClick={() => setAskRollback(true)}>
+          <path d="M5.5 3.2 2.6 6l2.9 2.8M2.8 6h6.4a3.9 3.9 0 0 1 0 7.8H6" />
+        </Tool>
+        <Tool title="Update Project: pull every repository" disabled={Boolean(busy)} onClick={() => void update()}>
+          <path d="M8 2.5v7M5 6.8 8 9.8l3-3M2.5 10.5v2.3c0 .4.3.7.7.7h9.6c.4 0 .7-.3.7-.7v-2.3" />
+        </Tool>
+        <span className="cv-tools-anchor">
+          <Tool title="View Options" on={optionsOpen} onClick={() => setOptionsOpen((o) => !o)}>
+            <path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z" />
+            <circle cx="8" cy="8" r="2" />
+          </Tool>
+          {optionsOpen && (
+            <div className="cv-options" onMouseLeave={() => setOptionsOpen(false)}>
+              <label>
+                <input type="checkbox" checked={byFolder} onChange={(event) => setByFolder(event.target.checked)} /> Group by directory
+              </label>
+              <label>
+                <input type="checkbox" checked={showUntracked} onChange={(event) => setShowUntracked(event.target.checked)} /> Show unversioned files
+              </label>
+            </div>
+          )}
+        </span>
+        <Tool title="Expand all" onClick={() => setFolded(new Set())}>
+          <path d="M4 6l4-3.5L12 6M4 10l4 3.5 4-3.5" />
+        </Tool>
+        <Tool title="Collapse all" onClick={() => setFolded(new Set(changed.map((one) => one.repo)))}>
+          <path d="M4 3l4 3.5L12 3M4 13l4-3.5 4 3.5" />
+        </Tool>
+      </div>
+      {askRollback && (
+        <div className="cv-confirm">
+          <span>
+            Roll back {tickedCount} {tickedCount === 1 ? 'file' : 'files'} to the last commit? Their changes are lost; files git never had go to the Trash.
+          </span>
+          <button className="ghost-btn tiny" onClick={() => setAskRollback(false)}>
+            Cancel
+          </button>
+          <button className="danger-btn tiny" onClick={() => void rollback()}>
+            Rollback
+          </button>
+        </div>
+      )}
       <div className="cv-tree">
         {found === null ? (
           <div className="files-side-empty">Looking for repositories…</div>
@@ -182,16 +375,16 @@ export function CommitView({ panelId }: { panelId: string }) {
                   </div>
                   {!closed &&
                     // Grouped by folder, as IntelliJ shows a module's files under its directory.
-                    [...new Set(files.map((file) => file.dir))].sort().map((dir) => {
-                      const inDir = files.filter((file) => file.dir === dir);
+                    (byFolder ? [...new Set(files.map((file) => file.dir))].sort() : [null]).map((dir) => {
+                      const inDir = dir === null ? files : files.filter((file) => file.dir === dir);
                       const dirKeys = inDir.map((file) => key(repo, file));
                       const dirOn = dirKeys.every((k) => ticked.has(k));
                       const dirPart = dirKeys.some((k) => ticked.has(k));
-                      const dirKey = `${repo}\u0000dir:${dir}`;
+                      const dirKey = `${repo}\u0000dir:${dir ?? '*'}`;
                       const dirClosed = folded.has(dirKey);
                       return (
-                        <div key={dir || '.'}>
-                          {dir && (
+                        <div key={dir ?? '*'}>
+                          {dir != null && dir !== '' && (
                             <div className="cv-row is-dir">
                               <button className={`cv-chevron${dirClosed ? '' : ' is-open'}`} onClick={() => setFolded((f) => new Set(f.has(dirKey) ? [...f].filter((r) => r !== dirKey) : [...f, dirKey]))}>
                                 ›
@@ -210,6 +403,7 @@ export function CommitView({ panelId }: { panelId: string }) {
                                 <input type="checkbox" checked={ticked.has(key(repo, file))} onChange={(event) => setMany([key(repo, file)], event.target.checked)} />
                                 <FileIcon name={file.name} isDirectory={false} style="colour" />
                                 <span className={`cv-file ${letterClass(file)}`}>{file.name}</span>
+                                {dir === null && file.dir && <span className="cv-dir">{file.dir}</span>}
                               </div>
                             ))}
                         </div>
@@ -222,9 +416,37 @@ export function CommitView({ panelId }: { panelId: string }) {
         )}
       </div>
       <div className="cv-commit">
-        <label className="cv-amend">
-          <input type="checkbox" checked={amend} onChange={(event) => setAmend(event.target.checked)} /> Amend
-        </label>
+        <div className="cv-amend-row">
+          <label className="cv-amend">
+            <input type="checkbox" checked={amend} onChange={(event) => setAmend(event.target.checked)} /> Amend
+          </label>
+          <span className="cv-tools-anchor">
+            <Tool title="Commit Message History" on={historyOpen} onClick={() => setHistoryOpen((o) => !o)}>
+              <circle cx="8" cy="8" r="5.6" />
+              <path d="M8 5v3.2l2 1.3" />
+            </Tool>
+            {historyOpen && (
+              <div className="cv-options is-up" onMouseLeave={() => setHistoryOpen(false)}>
+                {messageHistory(repos, found ?? []).length ? (
+                  messageHistory(repos, found ?? []).map((one) => (
+                    <button
+                      key={one}
+                      className="cv-history"
+                      onClick={() => {
+                        setMessage(one);
+                        setHistoryOpen(false);
+                      }}
+                    >
+                      {one}
+                    </button>
+                  ))
+                ) : (
+                  <span className="cv-history is-empty">No messages yet.</span>
+                )}
+              </div>
+            )}
+          </span>
+        </div>
         <textarea
           className="cv-message"
           placeholder="Commit message"
@@ -244,6 +466,8 @@ export function CommitView({ panelId }: { panelId: string }) {
           </button>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }

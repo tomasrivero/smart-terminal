@@ -5443,3 +5443,30 @@ button.ci-toast-main { cursor: pointer; }
 .cv-chevron { display: inline-flex; justify-content: center; width: 14px; flex: none; background: none; border: 0; padding: 0; }
 .cv-amend { justify-content: flex-start; width: fit-content; cursor: default; }
 .cv-message { width: 100%; }
+
+.cv-tabs { display: flex; gap: 4px; padding: 0 8px; border-bottom: 1px solid var(--border); flex: none; }
+.cv-tab { padding: 7px 8px 6px; color: var(--text-dim); border-bottom: 2px solid transparent; font-size: var(--fs-md); }
+.cv-tab.is-on { color: var(--text); border-bottom-color: var(--accent); }
+.cv-tool:disabled { opacity: 0.35; }
+.cv-tool.is-on { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--text); }
+.cv-tools-anchor { position: relative; display: inline-flex; }
+.cv-options { position: absolute; top: 26px; left: 0; z-index: 20; min-width: 210px; padding: 6px; display: flex; flex-direction: column; gap: 2px; background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: var(--r-md); box-shadow: 0 10px 28px rgba(0,0,0,0.35); }
+.cv-options.is-up { top: auto; bottom: 26px; min-width: 300px; max-height: 260px; overflow: auto; }
+.cv-options label { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 4px; font-size: var(--fs-md); white-space: nowrap; }
+.cv-options label:hover { background: var(--bg-hover); }
+.cv-history { text-align: left; padding: 5px 8px; border-radius: 4px; font-family: var(--editor-font, ui-monospace, monospace); font-size: var(--fs-sm); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cv-history:hover { background: var(--bg-hover); }
+.cv-history.is-empty { color: var(--text-faint); }
+.cv-amend-row { display: flex; align-items: center; gap: 6px; }
+.cv-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--danger) 8%, transparent); font-size: var(--fs-sm); }
+.cv-confirm span { flex-basis: 100%; }
+.cv-stash { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.cv-stash-new { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.cv-stash-new input { flex-basis: 100%; }
+.cv-stash-row { padding-left: 28px; }
+.cv-stash-row .ghost-btn { margin-left: auto; }
+/* Structure under Commit: the filter is a line, the members take the rest. */
+.files-side-structure > .files-outline { display: flex; flex-direction: column; overflow: hidden; }
+.files-side-structure .files-find { flex: none; height: auto; padding: 4px 8px 6px; }
+.files-side-structure .files-find-input { height: 26px; min-height: 0; flex: none; }
+.files-side-structure .files-tree-scroll { flex: 1; min-height: 0; overflow: auto; }

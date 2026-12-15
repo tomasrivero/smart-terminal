@@ -801,7 +801,38 @@ const stashPush = (root, message) =>
   run(root, ['stash', 'push', '--include-untracked', ...(message ? ['-m', message] : [])]);
 const stashPop = (root, ref) => named(ref ? [ref] : [], () => run(root, ['stash', 'pop', ...(ref ? [ref] : [])]));
 
+/**
+ * Who last changed each line of a file, and when: `git blame --line-porcelain`,
+ * read into one row per line. Lines not committed yet say so.
+ */
+async function blame(root, file) {
+  const full = inside(root, file);
+  if (!full) return { ok: false, error: 'That file is not in this repository.' };
+  const result = await run(root, ['blame', '--line-porcelain', '--', path.relative(root, full)], { timeout: 30000 });
+  if (!result.ok) return { ok: false, error: result.error };
+  const lines = [];
+  let current = null;
+  for (const line of result.stdout.split('\n')) {
+    const head = /^([0-9a-f]{40}) \d+ (\d+)/.exec(line);
+    if (head) {
+      current = { sha: head[1], line: Number(head[2]), author: '', time: 0, summary: '' };
+      continue;
+    }
+    if (!current) continue;
+    if (line.startsWith('author ')) current.author = line.slice(7);
+    else if (line.startsWith('author-time ')) current.time = Number(line.slice(12)) * 1000;
+    else if (line.startsWith('summary ')) current.summary = line.slice(8);
+    else if (line.startsWith('\t')) {
+      if (/^0{40}$/.test(current.sha)) current.author = 'Not committed yet';
+      lines.push(current);
+      current = null;
+    }
+  }
+  return { ok: true, lines };
+}
+
 module.exports = {
+  blame,
   run,
   mergeState,
   hasConflictMarkers,

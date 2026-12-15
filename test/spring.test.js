@@ -1105,3 +1105,26 @@ test('configurations are kept per application folder, under a root', () => {
   configs.save('/w/app', { profiles: 'again' });
   assert.equal(configs.get('/w/app').profiles, 'again');
 });
+
+test('a pom that aggregates its siblings imports them, and a commented-out module is left out', async () => {
+  const fsx = require('node:fs');
+  const osx = require('node:os');
+  const px = require('node:path');
+  const { projects } = require('../electron/spring.js');
+  const base = fsx.mkdtempSync(px.join(osx.tmpdir(), 'spring-agg-'));
+  const put = (rel, text) => {
+    fsx.mkdirSync(px.dirname(px.join(base, rel)), { recursive: true });
+    fsx.writeFileSync(px.join(base, rel), text);
+  };
+  put('build-configs/pom.xml', '<project><artifactId>build</artifactId><packaging>pom</packaging><modules><module>../api</module><!-- <module>../old</module> --></modules></project>');
+  const app = (name) =>
+    `<project><parent><artifactId>spring-boot-starter-parent</artifactId></parent><artifactId>${name}</artifactId><build><plugins><plugin><artifactId>spring-boot-maven-plugin</artifactId></plugin></plugins></build></project>`;
+  put('api/pom.xml', app('api'));
+  put('api/src/main/java/a/Api.java', 'package a; @SpringBootApplication public class Api { public static void main(String[] a) {} }');
+  put('old/pom.xml', app('old'));
+  const found = await projects(px.join(base, 'build-configs'));
+  assert.deepEqual(found.apps.map((a) => a.name), ['api']);
+  assert.equal(found.apps[0].aggregated, true);
+  assert.equal(found.apps[0].reactor, px.join(base, 'build-configs'));
+  assert.equal(found.apps[0].module, ':api');
+});

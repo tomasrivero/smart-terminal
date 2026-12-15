@@ -41,6 +41,12 @@ export interface MinimizedTab {
   leafId: string | null;
   /** Minimized together, and restored together: one click brings the set back. */
   groupId: string | null;
+  /**
+   * Where its pane sat, for when that pane is gone by the time it comes back (it
+   * was alone in it): a neighbouring pane and the side of it, so a tool window
+   * put to the right comes back to the right.
+   */
+  anchor?: { leafId: string; side: 'left' | 'right' | 'top' | 'bottom' } | null;
 }
 
 /** `login` runs `claude auth login` so a profile can be signed in from inside the app. */
@@ -214,7 +220,13 @@ export interface FilePanel {
    */
   find?: string;
   /** Which view the side column shows: the folder's files, or a search inside them. */
-  sideView?: 'explorer' | 'search' | 'outline';
+  sideView?: 'explorer' | 'search' | 'outline' | 'commit';
+  /** Opened as a project from this build file (Open as Project): its modules, ../ ones too, are the project. */
+  projectFile?: string | null;
+  /** The side column folded away (IntelliJ's Project button hides its window). */
+  treeHidden?: boolean;
+  /** Structure shown under the side view, as IntelliJ stacks it under Commit. */
+  structureBelow?: boolean;
   /**
    * How the explorer shows the folder: its files as they are on disk
    * (`files`), or a view a language extension contributes — Java's packages,
@@ -327,8 +339,26 @@ export interface HousekeepingPanel {
   kind: 'housekeeping';
 }
 
+/** Settings, as a tab: the same window, full size, beside the work it changes. */
+export interface SettingsPanel {
+  id: string;
+  kind: 'settings';
+}
+
+/** The Find window: Find Usages' results, under the folder they were searched in. */
+export interface UsagesPanel {
+  id: string;
+  kind: 'usages';
+}
+
+/** The Debug window: the stack, the variables and the controls of a stopped program. */
+export interface DebugPanel {
+  id: string;
+  kind: 'debug';
+}
+
 /** What a section can hold besides a terminal. */
-export type Panel = FilePanel | MonitorPanel | ExtensionsPanel | ExtensionViewPanel | HousekeepingPanel;
+export type Panel = FilePanel | MonitorPanel | ExtensionsPanel | ExtensionViewPanel | HousekeepingPanel | SettingsPanel | UsagesPanel | DebugPanel;
 
 /**
  * Git's place in the content row. A file path is always absolute, so this can
@@ -524,6 +554,8 @@ export interface Settings {
    * and the typography and guides around it. Saved with the rest of the
    * settings, so it follows the person rather than the file.
    */
+  /** Code Assistance (the IDE's tool windows) per folder: forced on or off; a folder not listed is decided by what it is. */
+  codeAssistance: Record<string, 'on' | 'off'>;
   codeStyle: CodeStyleSettings;
   /** Settings language extensions declare, by extension id then key: `{ java: { 'format.indentSize': 4 } }`. */
   languageConfig: Record<string, Record<string, unknown>>;
@@ -760,4 +792,12 @@ export interface CodeStyleSettings {
   explorerContent: boolean;
   /** Changes from git beside each name in the explorer. */
   explorerGit: boolean;
+  /** The tree follows the editor: the open file is revealed and selected whenever it changes or is clicked in. */
+  explorerFollow: boolean;
+  lineNumbers: boolean;
+  /** A line down the editor at this column, as IntelliJ draws at 120. */
+  showRightMargin: boolean;
+  rightMargin: number;
+  /** Long lines wrap instead of scrolling sideways. */
+  softWrap: boolean;
 }

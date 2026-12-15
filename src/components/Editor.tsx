@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { markLineShown, wantedLine } from '../lib/editorReveal';
 import { Annotation, EditorState, Transaction, type Extension } from '@codemirror/state';
-import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter } from '@codemirror/view';
+import { EditorView, keymap, highlightActiveLine, highlightActiveLineGutter } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import {
@@ -25,7 +25,8 @@ import { foldGutter, codeFolding } from '@codemirror/language';
 import { closeBrackets } from '@codemirror/autocomplete';
 import { tokenHighlight } from '../lib/languages/lexical';
 import { languageFor as extensionLanguageFor, onLanguageRules } from '../lib/languages/host';
-import { languageSupport, indentGuides } from '../lib/languages/editorSupport';
+import { languageSupport, indentGuides, flash } from '../lib/languages/editorSupport';
+import { editorChrome } from '../lib/languages/editorChrome';
 import { settingsFor } from '../lib/languages/config';
 
 /**
@@ -71,6 +72,9 @@ export const editorTheme = EditorView.theme(
     '.cm-searchMatch.cm-searchMatch-selected': {
       backgroundColor: 'color-mix(in srgb, var(--code-search, var(--warn)) 180%, transparent)',
     },
+    '.cm-run-gutter .cm-gutterElement': { padding: '0 2px 0 4px', display: 'flex', alignItems: 'center' },
+    '.cm-run-marker': { color: '#4fa356', cursor: 'pointer', display: 'flex', alignItems: 'center', opacity: '0.9' },
+    '.cm-run-marker:hover': { color: '#6cc46f', opacity: '1' },
     '.cm-symbol-ref': { backgroundColor: 'var(--code-symbol)', borderRadius: '2px' },
     '.cm-symbol-ref.is-write': { backgroundColor: 'var(--code-symbol-write)' },
     '.cm-lintRange-warning': {
@@ -131,6 +135,28 @@ export const editorTheme = EditorView.theme(
       color: 'var(--text)',
     },
     '.cm-hover': { padding: '8px 12px', maxWidth: '560px' },
+    '.cm-right-margin': { position: 'absolute', top: '0', width: '1px', background: 'color-mix(in srgb, var(--text) 10%, transparent)', pointerEvents: 'none', zIndex: '0' },
+    '.cm-bookmark-gutter .cm-gutterElement': { width: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' },
+    '.cm-bookmark-mark': { color: '#d9a343', display: 'inline-flex' },
+    '.cm-blame-gutter': { borderRight: '1px solid var(--border)' },
+    '.cm-blame-gutter .cm-gutterElement': { padding: '0 10px 0 8px', minWidth: '150px', textAlign: 'left' },
+    '.cm-blame-mark': { color: 'var(--text-dim)', fontSize: '0.88em', cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'var(--font-ui, inherit)' },
+    '.cm-blame-mark:hover': { color: 'var(--accent)', textDecoration: 'underline' },
+    '.cm-menu-check': { color: 'var(--accent)', fontWeight: '700' },
+    '.cm-breakpoint-gutter .cm-gutterElement': { width: '16px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' },
+    '.cm-breakpoint-gutter .cm-gutterElement:hover:empty::after': { content: '""', width: '10px', height: '10px', borderRadius: '50%', background: 'rgba(224,108,117,0.35)' },
+    '.cm-bp': { display: 'inline-block', width: '11px', height: '11px', borderRadius: '50%', background: '#e5534b', boxShadow: '0 0 0 1px rgba(0,0,0,0.25)' },
+    '.cm-bp.is-off': { background: 'transparent', border: '1.5px solid #e5534b', width: '9px', height: '9px' },
+    '.cm-bp-line': { background: 'rgba(229, 83, 75, 0.13)' },
+    '.cm-exec-line': { background: 'rgba(84, 138, 247, 0.28) !important' },
+    '.cm-exec-arrow': { color: '#7aa6ff', display: 'inline-flex' },
+    '.cm-lineNumbers .cm-gutterElement': { cursor: 'pointer' },
+    '.cm-quick': {
+      position: 'fixed', zIndex: '60', transform: 'translateY(-100%)', background: 'var(--bg-elevated)', border: '1px solid var(--border-strong)',
+      borderRadius: '8px', boxShadow: '0 10px 30px rgba(0,0,0,0.35)', pointerEvents: 'none', fontSize: 'var(--fs-sm)',
+    },
+    '.cm-quick-origin': { display: 'flex', alignItems: 'center', gap: '6px', marginTop: '7px', paddingTop: '6px', borderTop: '1px solid var(--border)', color: 'var(--text-dim)' },
+    '.cm-quick-origin svg': { width: '13px', height: '13px' },
     '.cm-hover-where': { color: 'var(--text-faint)', fontSize: 'var(--fs-xs)', fontFamily: 'var(--editor-font, ui-monospace, monospace)', marginBottom: '3px' },
     '.cm-hover-signature span.tok-keyword': { fontWeight: '600' },
     '.cm-hover-rule': { height: '1px', background: 'var(--border)', margin: '7px -12px 6px' },
@@ -161,7 +187,7 @@ export const editorTheme = EditorView.theme(
       backgroundColor: 'var(--code-bracket, color-mix(in srgb, var(--accent) 20%, transparent))',
       outline: 'none',
     },
-    '.cm-scroller': { overflow: 'auto', lineHeight: 'var(--code-line-height, 1.6)' },
+    '.cm-scroller': { overflow: 'auto', position: 'relative', lineHeight: 'var(--code-line-height, 1.6)' },
     '.cm-panels input': { fontSize: 'var(--fs-md)' },
   },
   // Everything CodeMirror would colour by itself is coloured above from the
@@ -211,9 +237,11 @@ const yamlTags = {
  * being read. Nothing is parsed twice and nothing can disagree — the rules live
  * in one place and both callers use them.
  */
-function previewLanguage(spansFor: (line: string, state: LineState) => Span[]) {
+function previewLanguage(spansFor: (line: string, state: LineState) => Span[], commentTokens: { line?: string; block?: { open: string; close: string } }) {
   return StreamLanguage.define<LineState>({
     name: 'preview',
+    // What ⌘/ wraps a line in: without it, toggling a comment did nothing.
+    languageData: { commentTokens },
     startState: () => ({ inBlock: false, blockIndent: -1 }),
     token(stream, state) {
       if (stream.sol()) {
@@ -256,13 +284,13 @@ const yamlLanguage = previewLanguage((line, state) => {
     state.blockIndent = indent;
   }
   return spans;
-});
+}, { line: '#' });
 
 const xmlLanguage = previewLanguage((line, state) => {
   const answer = xmlSpans(line, state.inBlock);
   state.inBlock = answer.inComment;
   return answer.spans;
-});
+}, { block: { open: '<!--', close: '-->' } });
 
 /*
  * Standard tags are painted by class (`tok-keyword`, `tok-string`…) by
@@ -313,8 +341,8 @@ function builtInLanguage(path: string): Extension[] {
    */
   if (['yaml', 'yml'].includes(ext)) return [yamlLanguage];
   if (['xml', 'xsd', 'xsl', 'xslt', 'svg', 'plist', 'pom'].includes(ext)) return [xmlLanguage];
-  if (['sh', 'zsh', 'bash', 'env', 'conf', 'ini', 'toml'].includes(ext)) {
-    return [StreamLanguage.define(simpleShell)];
+  if (['sh', 'zsh', 'bash', 'env', 'conf', 'ini', 'toml', 'properties', 'gitignore', 'dockerignore'].includes(ext) || /(^|\/)(dockerfile|makefile)$/.test(name)) {
+    return [StreamLanguage.define({ ...simpleShell, languageData: { commentTokens: { line: '#' } } })];
   }
   return [];
 }
@@ -324,7 +352,12 @@ function builtInLanguage(path: string): Extension[] {
  * it, when one does, and otherwise the grammars the app carries itself — with
  * folding and bracket closing either way.
  */
-export function languageExtensions(path: string, root: string | null): Extension[] {
+export function languageExtensions(
+  path: string,
+  root: string | null,
+  run?: (debug: boolean) => void,
+  hooks: { findInProject?: (text: string, target?: { declaration: number | null; qualified: string | null }) => void; renameFile?: (name: string) => Promise<string | null> } = {},
+): Extension[] {
   const rule = extensionLanguageFor(path);
   if (rule && rule.source) {
     return [
@@ -340,6 +373,9 @@ export function languageExtensions(path: string, root: string | null): Extension
           const style = useStore.getState().settings.codeStyle;
           return { diagnostics: style.diagnostics, symbolHighlight: style.symbolHighlight, folding: style.folding };
         },
+        run,
+        findInProject: hooks.findInProject,
+        renameFile: hooks.renameFile,
       }),
     ];
   }
@@ -371,6 +407,12 @@ interface Props {
   path: string;
   /** The folder this file was opened from: where a language looks for other files. */
   root?: string | null;
+  /** Run what this file can run; given, the editor draws ▶ beside it. */
+  onRun?: (debug: boolean) => void;
+  /** Find Usages across the folder. */
+  onFindInProject?: (text: string, target?: { declaration: number | null; qualified: string | null }) => void;
+  /** Rename this file: a renamed class takes its file with it. */
+  onRenameFile?: (name: string) => Promise<string | null>;
   /** Called on ⌘S and on Ctrl+S — both, deliberately. */
   onSave(): void;
   onSelection(from: number, to: number, text: string): void;
@@ -393,7 +435,11 @@ function takeWantedLine(view: EditorView, path: string, mounting = false) {
 /** Marks a change this component made to match the store, rather than a keystroke. */
 const fromStore = Annotation.define<boolean>();
 
-export function Editor({ path, root = null, onSave, onSelection }: Props) {
+export function Editor({ path, root = null, onSave, onSelection, onRun, onFindInProject, onRenameFile }: Props) {
+  const hooksRef = useRef({ onFindInProject, onRenameFile });
+  hooksRef.current = { onFindInProject, onRenameFile };
+  const runRef = useRef(onRun);
+  runRef.current = onRun;
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   // Held in refs so the extensions built once can still reach the latest handler
@@ -419,7 +465,7 @@ export function Editor({ path, root = null, onSave, onSelection }: Props) {
       stop();
     };
   }, []);
-  const lookKey = `${style.indentGuides}|${style.diagnostics}|${style.folding}|${style.symbolHighlight}|${languagesOff.join(',')}`;
+  const lookKey = `${style.indentGuides}|${style.diagnostics}|${style.folding}|${style.symbolHighlight}|${style.lineNumbers}|${style.showRightMargin}|${style.rightMargin}|${style.softWrap}|${languagesOff.join(',')}`;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -430,7 +476,7 @@ export function Editor({ path, root = null, onSave, onSelection }: Props) {
       state: EditorState.create({
         doc: useStore.getState().buffers[path]?.text ?? '',
         extensions: [
-          lineNumbers(),
+          editorChrome(path, flash),
           highlightActiveLine(),
           highlightActiveLineGutter(),
           history(),
@@ -440,7 +486,10 @@ export function Editor({ path, root = null, onSave, onSelection }: Props) {
           syntaxHighlighting(tokenHighlight),
           syntaxHighlighting(previewHighlight),
           editorTheme,
-          ...languageExtensions(path, root),
+          ...languageExtensions(path, root, onRun ? (debug) => runRef.current?.(debug) : undefined, {
+            findInProject: (text, target) => hooksRef.current.onFindInProject?.(text, target),
+            renameFile: async (name) => (hooksRef.current.onRenameFile ? hooksRef.current.onRenameFile(name) : 'This file cannot be renamed from here.'),
+          }),
           ...(useStore.getState().settings.codeStyle.indentGuides ? [indentGuides()] : []),
           /*
            * Both chords save. ⌘S is what macOS means, and Ctrl+S is what fingers

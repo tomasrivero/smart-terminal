@@ -10,6 +10,7 @@ import { compactPath } from '../lib/labels';
 import { PathLabel } from './PathLabel';
 import { AccountsIcon, AppearanceIcon, ClustersIcon, ExtensionsIcon, HistoryIcon, MonitorIcon, UsageIcon, OpenInSectionIcon, RefreshIcon, CloseGlyph } from './icons';
 import { legible } from '../lib/looks';
+import { ToolWindowButtons, ToolWindowTop, useCodeContext } from './ToolWindows';
 import { useNameMax } from '../lib/useNameMax';
 
 /**
@@ -1852,6 +1853,7 @@ function ReviewIcon() {
 }
 
 function ActivityBar() {
+  const codeContext = useCodeContext();
   const settings = useStore((s) => s.settings);
   const updateSettings = useStore((s) => s.updateSettings);
   const hasClusters = useStore((s) => s.extensions.panels.some((panel) => panel.needs === 'kubernetes'));
@@ -1940,6 +1942,8 @@ function ActivityBar() {
         {alerts > 0 && <span className="activity-count">{alerts}</span>}
       </button>
 
+      {codeContext && <ToolWindowTop />}
+
       {hasClusters && (
         <button
           className={`activity${clusterInFront ? ' is-on' : ''}`}
@@ -1981,6 +1985,7 @@ function ActivityBar() {
       <HousekeepingActivity />
 
       <span className="activity-spacer" />
+      {codeContext && <ToolWindowButtons />}
 
       <button className="activity" onClick={() => setProfileEditorOpen(true)} data-tip="Accounts (⌘,)" aria-label="Accounts">
         <AccountsIcon />

@@ -368,6 +368,18 @@ function Frame({
           // repository or a project, not about the disk.
           const wanted = normalisePath(message.payload.path);
           if (wanted === root || wanted.startsWith(`${root}/`)) revealFile(root, wanted);
+        } else if (message.name === 'openDebugger' && view.from === 'spring-boot') {
+          // The Debug window, as a tab beside this panel: part of Services, and movable out of it.
+          void import('../lib/debug').then((m) => m.showDebugPanel(null));
+        } else if (message.name === 'openLocal' && view.from === 'spring-boot') {
+          // A running service in the browser: only ever http(s)://localhost:<port><path> —
+          // the panel names a port and a path, never an address.
+          const port = Number(message.payload?.port);
+          const path = String(message.payload?.path ?? '/');
+          const scheme = message.payload?.scheme === 'https' ? 'https' : 'http';
+          if (Number.isInteger(port) && port > 0 && port < 65536 && /^\/[\w\-./~%{}*]*$/.test(path)) {
+            window.api.system.openExternal(`${scheme}://localhost:${port}${path.replace(/\{[^}]*\}|\*+/g, '')}`);
+          }
         } else if (message.name === 'notify' && typeof message.payload?.text === 'string') {
           setNotice({ text: message.payload.text, bad: message.payload.kind === 'bad' });
         } else if (message.name === 'save' && typeof message.payload?.text === 'string') {
@@ -653,7 +665,8 @@ function Frame({
         return { ok: true, sessionId, command: line };
       }
       // The briefing is the app's words about the run; the panel names the run and nothing else.
-      const brief = await window.api.spring.call('brief', { id: String(args.id ?? ''), root });
+      // `focus` is a line of the console the person pointed at: it locates the problem in the app's own copy.
+      const brief = await window.api.spring.call('brief', { id: String(args.id ?? ''), root, focus: typeof args.focus === 'string' ? args.focus.slice(0, 600) : undefined });
       if (!brief.ok) return brief;
       const sessionId = await claudeFor(panelId);
       if (!sessionId) return { ok: false, error: 'the app could not open a session' };

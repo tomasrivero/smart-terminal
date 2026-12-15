@@ -97,3 +97,12 @@ export function navigate(target: NavigationTarget, from: string) {
 
 /** A place to go to once a file opens and its language has had a look at it. */
 export const pendingReveals = new Map<string, { from?: number; to?: number; symbol?: string }>();
+
+/**
+ * Bumped when a build's shape may have changed — a Maven sync, a module added —
+ * so every project view reads its project again.
+ */
+export const useProjectEpoch = create<{ epoch: number; bump(): void }>((set) => ({
+  epoch: 0,
+  bump: () => set((state) => ({ epoch: state.epoch + 1 })),
+}));

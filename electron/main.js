@@ -81,6 +81,9 @@ const { layout: layoutGraph } = require('./git-graph');
 const kube = require('./kube');
 const helm = require('./helm');
 const spring = require('./spring');
+const { BuildTasks } = require('./build-tasks');
+/** Builds the app runs in the background — Build Module, a Maven sync — with their progress. */
+const buildTasks = new BuildTasks({ environment: () => spring.environment(), onChange: (task) => send('tasks:changed', task) });
 const buildTools = require('./build-tools');
 const { Updates, repoSlug } = require('./updates');
 const { ReviewService } = require('./review-service');
@@ -345,9 +348,16 @@ const kubeStreamOwners = new Map();
  * nobody can see is a port taken for no reason. Every window is told every
  * change; a panel keeps the runs that are under its own folder.
  */
+/** Project Structure (⌘;): SDKs and marked folders, per folder, on this machine. */
+const projectStructure = new (require('./project-structure').ProjectStructure)({ dataDir: app.getPath('userData') });
+/** The debugger behind the editor's breakpoints: attaches itself to every run started with Debug. */
+const debuggers = new (require('./java-debugger').Debuggers)({ send: (channel, payload) => send(channel, payload) });
 const springRuns = new spring.Runs({
   onOutput: (payload) => send('spring:output', payload),
-  onState: (payload) => send('spring:state', payload),
+  onState: (payload) => {
+    send('spring:state', payload);
+    debuggers.onRunState(payload);
+  },
   scratch: path.join(app.getPath('userData'), 'spring-boot'),
 });
 let springConfigs = null;
@@ -2446,6 +2456,19 @@ function registerIpc() {
    * explorer asks here for what they describe — the opening of a file, which
    * build files a folder holds, the sources under a project, where a type lives.
    */
+  /* Background Tasks: builds with a progress bar, cancelled, looked into. */
+  ipcMain.handle('tasks:start', async (_e, args = {}) => {
+    try {
+      return { ok: true, task: await buildTasks.start(args) };
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error) };
+    }
+  });
+  ipcMain.handle('tasks:list', () => ({ ok: true, tasks: buildTasks.list() }));
+  ipcMain.handle('tasks:output', (_e, id) => ({ ok: true, lines: buildTasks.output(id) }));
+  ipcMain.handle('tasks:cancel', (_e, id) => ({ ok: buildTasks.cancel(id) }));
+  ipcMain.handle('tasks:dismiss', (_e, id) => ({ ok: buildTasks.dismiss(id) }));
+
   ipcMain.handle('lang:heads', async (_e, { items } = {}) => {
     try {
       return { ok: true, files: await langFiles.heads(items) };
@@ -2471,6 +2494,40 @@ function registerIpc() {
       return { ok: false, error: String(error?.message ?? error), files: [], buildFiles: {} };
     }
   });
+  // A class outside the project, ⌘-clicked: its JDK or dependency source, or the class read back.
+  const librarySources = new (require('./library-sources').LibrarySources)({
+    dataDir: app.getPath('userData'),
+    env: async () => ({ ...process.env, PATH: await require('./cli-env').resolvedPath().catch(() => process.env.PATH) }),
+  });
+  ipcMain.handle('project:get', (_e, { root } = {}) => ({ ok: true, config: projectStructure.get(String(root ?? '')), sdks: projectStructure.sdks() }));
+  ipcMain.handle('project:set', (_e, { root, patch } = {}) => ({ ok: true, config: projectStructure.set(String(root ?? ''), patch ?? {}) }));
+  ipcMain.handle('project:modules', (_e, { root } = {}) => {
+    try {
+      return { ok: true, modules: projectStructure.modules(String(root ?? '')) };
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error), modules: [] };
+    }
+  });
+  ipcMain.handle('project:recents', () => ({ ok: true, recents: projectStructure.recents() }));
+  ipcMain.handle('project:remember', (_e, { file, name } = {}) => ({ ok: true, recents: projectStructure.remember(String(file ?? ''), name ? String(name) : null) }));
+  ipcMain.handle('project:forget', (_e, { file } = {}) => ({ ok: true, recents: projectStructure.forget(String(file ?? '')) }));
+  ipcMain.handle('project:buildFileIn', (_e, { dir } = {}) => ({ ok: true, file: projectStructure.buildFileIn(String(dir ?? '')) }));
+  ipcMain.handle('project:sdks', async () => ({ ok: true, detected: (await spring.jdks()).jdks ?? [], added: projectStructure.sdks() }));
+  ipcMain.handle('project:addSdk', (_e, { home, name } = {}) => projectStructure.addSdk(String(home ?? ''), name ? String(name) : null));
+  ipcMain.handle('project:removeSdk', (_e, { home } = {}) => projectStructure.removeSdk(String(home ?? '')));
+
+  ipcMain.handle('debug:breakpoints', (_e, { list } = {}) => debuggers.setBreakpoints(list));
+  ipcMain.handle('debug:command', (_e, args = {}) => debuggers.command(args));
+  ipcMain.handle('debug:sessions', () => ({ ok: true, sessions: debuggers.list() }));
+
+  ipcMain.handle('lang:librarySource', async (_e, { names, from } = {}) => {
+    try {
+      return await librarySources.open({ names: Array.isArray(names) ? names.slice(0, 20) : [], from: typeof from === 'string' ? from : null });
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error) };
+    }
+  });
+
   ipcMain.handle('lang:locate', async (_e, { root, tails } = {}) => {
     try {
       return await langFiles.locate(root, tails);
@@ -2678,6 +2735,7 @@ function registerIpc() {
     refs: (root) => git.refs(root),
     compare: (root, { a, b }) => git.compare(root, a, b),
     commitFiles: (root, { sha }) => git.commitFiles(root, sha),
+    blame: (root, { file }) => git.blame(root, file),
     head: (root) => git.head(root),
     diff: (root, options) => git.diff(root, options ?? {}),
     stage: (root, { paths }) => git.stage(root, paths),
@@ -2898,6 +2956,16 @@ function registerIpc() {
     return root;
   };
   const under = (dir, root) => dir === root || dir.startsWith(`${root}${path.sep}`);
+  /*
+   * An application this folder may touch: one under it, or one its build
+   * imports from beside it (`<module>../x</module>`) — found by this side's own
+   * discovery, never because a panel named it.
+   */
+  const reachable = async (dir, root) => {
+    if (under(dir, root)) return true;
+    const found = (await projectsIn(root)).apps.some((candidate) => candidate.dir === dir);
+    return found || (await projectsIn(root, { fresh: true })).apps.some((candidate) => candidate.dir === dir);
+  };
   const runOr = (id, root) => {
     const run = springRuns.get(String(id ?? ''));
     if (!run || !spring.underRoot(run, root)) throw new Error('That run is not known — it may have been forgotten');
@@ -2914,11 +2982,17 @@ function registerIpc() {
   const SPRING = {
     projects: async (args = {}) => projectsIn(rootOf(args), { fresh: true }),
     jdks: () => spring.jdks(),
-    configs: (args = {}) => ({ ok: true, configs: configsFile().forRoot(rootOf(args)) }),
-    saveConfig: (args = {}) => {
+    configs: async (args = {}) => {
+      const root = rootOf(args);
+      // Its own, and those of the applications its build imports from beside it.
+      const imported = new Set((await projectsIn(root)).apps.map((candidate) => candidate.dir));
+      const all = configsFile().forRoot('');
+      return { ok: true, configs: Object.fromEntries(Object.entries(all).filter(([dir]) => under(dir, root) || imported.has(dir))) };
+    },
+    saveConfig: async (args = {}) => {
       const root = rootOf(args);
       const dir = String(args.app ?? '');
-      if (!dir || !under(dir, root)) throw new Error('That application is not under this folder');
+      if (!dir || !(await reachable(dir, root))) throw new Error('That application is not under this folder');
       return { ok: true, config: configsFile().save(dir, args.config ?? {}) };
     },
     runs: (args = {}) => ({ ok: true, runs: springRuns.list(rootOf(args)) }),
@@ -2934,7 +3008,7 @@ function registerIpc() {
        * design, and an object it could shape is an executable it could choose.
        */
       const dir = String(args.app?.dir ?? '');
-      if (!dir || !under(dir, root)) throw new Error('That application is not under this folder');
+      if (!dir || !(await reachable(dir, root))) throw new Error('That application is not under this folder');
       let application = (await projectsIn(root)).apps.find((candidate) => candidate.dir === dir);
       if (!application) application = (await projectsIn(root, { fresh: true })).apps.find((candidate) => candidate.dir === dir);
       if (!application) throw new Error('That application is no longer under this folder');
@@ -2943,7 +3017,11 @@ function registerIpc() {
       const list = (await spring.jdks()).jdks;
       const config = args.config && typeof args.config === 'object' ? args.config : {};
       const named = config.jdk ? list.find((candidate) => candidate.home === String(config.jdk)) : null;
-      const chosen = named ?? spring.chooseJdk(list, application.javaVersion);
+      // Then Project Structure's: the module's SDK, or the project's.
+      const structureRoot = projectStructure.rootOf(dir) ?? root;
+      const sdkHome = projectStructure.sdkFor(structureRoot, dir);
+      const fromStructure = sdkHome ? list.find((candidate) => candidate.home === sdkHome) ?? (fs.existsSync(path.join(sdkHome, 'bin', 'java')) ? { home: sdkHome, name: path.basename(sdkHome), version: '' } : null) : null;
+      const chosen = named ?? fromStructure ?? spring.chooseJdk(list, application.javaVersion);
       const id = randomUUID();
       const started = await springRuns.start({ id, root, app: application, config, jdk: chosen, debug: args.debug === true });
       return { ok: true, run: started };
@@ -2988,7 +3066,7 @@ function registerIpc() {
       const run = runOr(args.id, rootOf(args));
       const held = springRuns.output(run.id);
       const text = held.lines.map((line) => line.text).join('\n') + (held.rest ? `\n${held.rest}` : '');
-      return spring.brief(run, text);
+      return spring.brief(run, text, { focus: typeof args.focus === 'string' ? args.focus.slice(0, 600) : '' });
     },
   };
 
@@ -4499,6 +4577,7 @@ function retireLegacyWorkspace() {
  */
 let springStopped = false;
 app.on('will-quit', () => {
+  debuggers.closeAll();
   // The phones are told the computer is going, rather than left to time out.
   remoteServer?.stop('Smart Terminal quit on the computer.');
   kubeStreams.stopAll();
@@ -4520,6 +4599,7 @@ app.on('will-quit', () => {
   buildTools.stopAll();
   // Whatever is still going — a run that began after the stop — gets its signal on the way out.
   if (!springStopped) springRuns.stopAll({ grace: 0 });
+  buildTasks.stopAll();
 });
 
 /*

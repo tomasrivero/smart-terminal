@@ -6,6 +6,17 @@ import { reapplyTerminalSizes, terminalLook, useStore } from './state/store';
 import { applyLook } from './lib/looks';
 import { allThemes, applyCodeStyle, codeStyleSheet, themeInForce } from './lib/languages/codeStyle';
 import { setLanguageRules } from './lib/languages/host';
+import { BackgroundTasks } from './components/BackgroundTasks';
+import { SearchEverywhere } from './components/SearchEverywhere';
+import { ClassDiagram } from './components/ClassDiagram';
+import { DiffDialog } from './components/DiffDialog';
+import { listenToDebugger } from './lib/debug';
+import { ProjectStructureDialog } from './components/ProjectStructureDialog';
+import { openProjectStructure } from './lib/projectStructure';
+import { frontFilesPanel } from './lib/fileActions';
+import { asFilePanel as asFiles } from './state/store';
+import { CodeRail } from './components/ToolWindows';
+import { goToDeclarationInFocusedEditor } from './lib/languages/editorSupport';
 import { findLeaf } from './state/layout';
 import { GIT_TAB } from './state/types';
 import { applyAppearance, copySelection, focusedTerminalId, getTerminal, selectAllIn } from './terminals/registry';
@@ -37,6 +48,21 @@ export function App() {
   const appearanceOpen = useStore((s) => s.appearanceOpen);
   const updatePanelOpen = useStore((s) => s.updatePanelOpen);
 
+  // Breakpoints reach the debugger, and a stop opens the Debug window.
+  useEffect(() => listenToDebugger(), []);
+  // ⌘; — Project Structure of the folder in front, as in IntelliJ.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.key !== ';') return;
+      const id = frontFilesPanel();
+      const root = id ? asFiles(useStore.getState().panels[id])?.root : null;
+      if (!root) return;
+      event.preventDefault();
+      openProjectStructure(root);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   useEffect(() => {
     useStore.getState().init();
   }, []);
@@ -154,12 +180,20 @@ export function App() {
     <div className="app">
       <TitleBar />
       <CiToasts />
+      <BackgroundTasks />
+      <SearchEverywhere />
+      <ClassDiagram />
+      <DiffDialog />
+      <ProjectStructureDialog />
       <div className="workbench">
-        {settings.sidebarVisible && (
+        {settings.sidebarVisible ? (
           <>
             <Sidebar />
             <SidebarResizer />
           </>
+        ) : (
+          // The sidebar folded away still leaves the tool windows' stripe — over code only.
+          <CodeRail />
         )}
         <main className="grid">
           {ready ? (
@@ -370,6 +404,8 @@ export function handleMenuAction(id: string) {
       break;
     }
     case 'toggle-sidebar':
+      // ⌘B in a code editor is Go to Declaration, as in IntelliJ; anywhere else it is the sidebar.
+      if (goToDeclarationInFocusedEditor()) break;
       store.updateSettings({ sidebarVisible: !store.settings.sidebarVisible });
       break;
     case 'find':

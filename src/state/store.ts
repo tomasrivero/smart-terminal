@@ -11,7 +11,7 @@ import { launchPlan } from '../lib/launcher';
 import { forgetPanel, releasePanelHolds, whereEachPanelWas } from '../lib/panelHolds';
 import { baseOf, movedPath, moveProblem, nameProblem, parentOf } from '../lib/fileOps';
 import { arrangeGroup, moveGroupTo } from './groups';
-import { closePane, movePane, panePlace, restorePaneAt, splitEmpty, splitOffTabs, swapPanes } from './layout';
+import { placementOf, closePane, movePane, panePlace, restorePaneAt, splitEmpty, splitOffTabs, swapPanes } from './layout';
 import { GIT_TAB , RemoteStatus } from './types';
 import type {
   Advice,
@@ -75,7 +75,7 @@ import { setLanguageRules } from '../lib/languages/host';
 /** Panels whose terminal is being started, so a second press cannot start another. */
 const openingTerminal = new Set<string>();
 
-const DEFAULT_SETTINGS: Settings = {
+export const DEFAULT_SETTINGS: Settings = {
   fontSize: 13,
   // What the editor's stylesheet had been falling back to all along, so nobody's
   // editors change size the first time they run a build that has this in it.
@@ -124,6 +124,7 @@ const DEFAULT_SETTINGS: Settings = {
   sessionMessaging: 'group',
   fileIcons: 'colour',
   folderColour: '#7aa2f7',
+  codeAssistance: {},
   codeStyle: {
     theme: 'app',
     followAppearance: false,
@@ -141,6 +142,11 @@ const DEFAULT_SETTINGS: Settings = {
     explorerMembers: false,
     explorerContent: true,
     explorerGit: true,
+    explorerFollow: true,
+    lineNumbers: true,
+    showRightMargin: true,
+    rightMargin: 120,
+    softWrap: false,
   },
   languageConfig: {},
   languagesOff: [],
@@ -185,6 +191,9 @@ export function panelLabel(panel: Panel | undefined | null): string {
   if (panel?.kind === 'monitor') return 'Monitor';
   if (panel?.kind === 'extensions') return 'Extensions';
   if (panel?.kind === 'housekeeping') return 'Housekeeping';
+  if (panel?.kind === 'settings') return 'Settings';
+  if (panel?.kind === 'usages') return 'Find';
+  if (panel?.kind === 'debug') return 'Debug';
   if (panel?.kind === 'extension') return panel.title;
   const root = panel?.kind === 'files' ? panel.root : '';
   return root.split('/').filter(Boolean).pop() ?? 'section';
@@ -768,6 +777,12 @@ interface State {
   openExtensions(): void;
   /** Open housekeeping, on a tab when one is named. */
   openHousekeeping(tab?: 'sessions' | 'worktrees' | 'app' | 'health' | 'log' | null): void;
+  /** Settings as a tab, or the one already open brought forward; the window closes. */
+  openSettingsTab(): void;
+  /** The Find window, as a tab; placed by whoever opens it. */
+  openUsagesPanel(): void;
+  /** A tool window (Find, Debug) as a tab, once; placed by whoever opens it. */
+  openToolPanel(kind: 'usages' | 'debug'): void;
   /** The tab the last open asked for; the panel reads it on mount and when it changes, then clears it. */
   housekeepingTab: 'sessions' | 'worktrees' | 'app' | 'health' | 'log' | null;
   clearHousekeepingTab(): void;
@@ -2101,6 +2116,8 @@ export const useStore = create<State>((set, get) => ({
             sessionId,
             leafId: from?.id ?? null,
             groupId: prev.sessions[sessionId]?.groupId ?? null,
+            // Alone in its pane, the pane goes with it: remember beside what, to come back there.
+            anchor: from && from.tabs.length === 1 ? placementOf(prev.layout, from.id) : null,
           },
         ],
         activeLeafId: leaves.some((leaf) => leaf.id === prev.activeLeafId)
@@ -3563,6 +3580,56 @@ export const useStore = create<State>((set, get) => ({
 
   clearHousekeepingTab() {
     if (get().housekeepingTab !== null) set({ housekeepingTab: null });
+  },
+
+  openUsagesPanel() {
+    get().openToolPanel('usages');
+  },
+
+  openToolPanel(kind) {
+    const state = get();
+    const existing = Object.values(state.panels).find((panel) => panel.kind === kind);
+    if (existing) {
+      // Minimized: brought back rather than made twice.
+      if (!allLeaves(state.layout).some((leaf) => leaf.tabs.includes(existing.id))) get().restoreMinimized(existing.id);
+      return;
+    }
+    const panelId = crypto.randomUUID();
+    const targetLeafId = state.activeLeafId || allLeaves(state.layout)[0]?.id;
+    set((prev) => {
+      const panels = { ...prev.panels, [panelId]: { id: panelId, kind } };
+      const target = landingLeaf(prev.layout, targetLeafId);
+      if (!target) {
+        const leaf = makeLeaf([panelId]);
+        return { panels, layout: leaf, activeLeafId: leaf.id };
+      }
+      return { panels, layout: insertTab(prev.layout, target, panelId), activeLeafId: target };
+    });
+    schedulePersist(get);
+  },
+
+  openSettingsTab() {
+    set({ appearanceOpen: false });
+    const state = get();
+    const existing = Object.values(state.panels).find((panel) => panel.kind === 'settings');
+    if (existing) {
+      const leaf = allLeaves(state.layout).find((candidate) => candidate.tabs.includes(existing.id));
+      if (leaf) get().focusPanel(leaf.id, existing.id);
+      else get().restoreMinimized(existing.id);
+      return;
+    }
+    const panelId = crypto.randomUUID();
+    const targetLeafId = state.activeLeafId || allLeaves(state.layout)[0]?.id;
+    set((prev) => {
+      const panels = { ...prev.panels, [panelId]: { id: panelId, kind: 'settings' as const } };
+      const target = landingLeaf(prev.layout, targetLeafId);
+      if (!target) {
+        const leaf = makeLeaf([panelId]);
+        return { panels, layout: leaf, activeLeafId: leaf.id };
+      }
+      return { panels, layout: insertTab(prev.layout, target, panelId), activeLeafId: target };
+    });
+    schedulePersist(get);
   },
 
   openHousekeeping(tab = null) {

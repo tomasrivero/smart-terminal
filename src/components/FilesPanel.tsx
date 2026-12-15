@@ -14,12 +14,33 @@ import { previewDocument, previewKind, setPreviewInk } from '../lib/preview';
 import { renderWithExtension } from '../lib/extensionRender';
 import type { PreviewKind, PreviewRule } from '../lib/preview';
 import { GitPanel } from './GitPanel';
+import { CommitView } from './CommitView';
 import { TerminalSlot } from './TerminalSlot';
 import { readAll } from '../terminals/registry';
 import { FILE_MIME } from '../lib/drag';
 import { isInside, nameProblem, parentOf } from '../lib/fileOps';
 import { mediaKind, mediaUrl, type MediaKind } from '../lib/media';
 import { CodeIcon } from './CodeIcon';
+import { MkHeading, MkItem, MkMenu, MkSep, MkSub } from './MenuKit';
+import { findUsages } from '../lib/usages';
+import { MARK_COLOR, MARK_LABEL, excludedGlobs, isBuildFile, markFolder, openAsProject, openProjectInPanel, openProjectStructure, pickAndOpenProject, useFolderMark } from '../lib/projectStructure';
+import { CodeAssistanceButton } from './ToolWindows';
+import { canDiagram } from './ClassDiagram';
+import {
+  canReference,
+  copyReferenceText,
+  compareFiles,
+  compareWithClipboard,
+  compareWithEditor,
+  copyAbsolutePath,
+  copyFileName,
+  copyPathFromRoot,
+  copyReference,
+  reloadFromDisk,
+  rollback,
+  showDiagram,
+  showGitDiff,
+} from '../lib/fileActions';
 import {
   ContributedView,
   ExplorerViews,
@@ -28,15 +49,23 @@ import {
   MemberRows,
   OutlineView,
   SymbolCrumbs,
+  SyncButton,
   contributedMenu,
+  ContributedSections,
+  menuTitle,
+  explorerCommand,
   runContributed,
   setRevealHook,
   useDeletedIn,
   useRowLook,
+  useIsBuildProject,
+  runInFilesTerminal,
+  registerEntryMenu,
 } from './LanguageViews';
 import { onNavigate } from '../lib/languages/analysisStore';
 import { forgetDescriptions, setDescribeSettings } from '../lib/languages/explorer';
 import { settingsFor } from '../lib/languages/config';
+import { moduleOf, openServices, runService, servicesAvailable } from '../lib/languages/services';
 
 /*
  * A language's provider describes files with the person's settings for it, and
@@ -131,7 +160,31 @@ async function copyNow(panelId: string, paths: string[]) {
   else tell(panelId, paths.length === 1 ? `Copied ${paths[0].split('/').pop()}.` : `Copied ${paths.length} items.`, true);
 }
 
+/** Cut: copied now, and moved rather than copied when it is pasted. */
+let cutPaths: string[] | null = null;
+async function cutNow(panelId: string, paths: string[]) {
+  if (!paths.length) return;
+  const problem = await useStore.getState().copyEntries(paths);
+  if (problem) {
+    tell(panelId, problem);
+    return;
+  }
+  cutPaths = paths;
+  tell(panelId, paths.length === 1 ? `Cut ${paths[0].split('/').pop()}: paste to move it.` : `Cut ${paths.length} items: paste to move them.`, true);
+}
+
 async function pasteNow(panelId: string, dir: string) {
+  if (cutPaths) {
+    const moving = cutPaths.filter((path) => parentOf(path) !== dir && !isInside(dir, path));
+    cutPaths = null;
+    const problems: string[] = [];
+    for (const path of moving) {
+      const problem = await useStore.getState().moveEntry(path, dir);
+      if (problem) problems.push(problem);
+    }
+    tell(panelId, problems[0] ?? (moving.length === 1 ? `Moved ${moving[0].split('/').pop()}.` : `Moved ${moving.length} items.`), !problems.length);
+    return;
+  }
   const { note, bad } = await useStore.getState().pasteInto(dir);
   tell(panelId, note, !bad);
 }
@@ -142,7 +195,10 @@ function treeKeys(event: React.KeyboardEvent, panelId: string, root: string) {
   if (target.closest('input, textarea, [contenteditable="true"]')) return;
   const mod = event.metaKey || event.ctrlKey;
   const anchor = useStore.getState().filesPicked[panelId]?.anchor ?? null;
-  if (mod && event.key.toLowerCase() === 'c') {
+  if (mod && event.key.toLowerCase() === 'x') {
+    event.preventDefault();
+    void cutNow(panelId, copyTargets(panelId, anchor));
+  } else if (mod && event.key.toLowerCase() === 'c') {
     event.preventDefault();
     void copyNow(panelId, copyTargets(panelId, anchor));
   } else if (mod && event.key.toLowerCase() === 'v') {
@@ -171,6 +227,7 @@ export function FilesPanel({ panelId }: { panelId: string }) {
     return found?.kind === 'files' ? found : null;
   });
   const homedir = useStore((s) => s.homedir);
+  const patchPanel = useStore((s) => s.patchPanel);
   const closeFile = useStore((s) => s.closeFile);
   const setActiveFile = useStore((s) => s.setActiveFile);
   const saveBuffer = useStore((s) => s.saveBuffer);
@@ -201,8 +258,11 @@ export function FilesPanel({ panelId }: { panelId: string }) {
   const panelRoot = panel?.root ?? null;
   useEffect(() => {
     if (!panelRoot) return;
-    const stop = onNavigate((target) => {
-      if (!target.path.startsWith(`${panelRoot}/`)) return false;
+    const stop = onNavigate((target, from) => {
+      // Its own files; and a library's (the JDK's Integer, a jar's class), when the click was in a file this panel has open.
+      const mine = target.path.startsWith(`${panelRoot}/`);
+      const fromHere = from.startsWith(`${panelRoot}/`) || Boolean(asFilePanel(useStore.getState().panels[panelId])?.open.includes(from));
+      if (!mine && !fromHere) return false;
       void useStore.getState().openFile(panelId, target.path);
       return true;
     });
@@ -210,6 +270,16 @@ export function FilesPanel({ panelId }: { panelId: string }) {
       stop();
     };
   }, [panelId, panelRoot]);
+  /*
+   * The tree follows the editor, the way an IDE's "always select opened file"
+   * does: a file brought forward, or clicked in, is opened to in the tree.
+   */
+  const follow = useStore((s) => s.settings.codeStyle.explorerFollow);
+  const activeFile = panel?.active ?? null;
+  useEffect(() => {
+    if (!follow || !activeFile || activeFile === GIT_TAB) return;
+    void locateOpenFile(panelId, true);
+  }, [follow, activeFile, panelId]);
   // Something changed under the folder: what the languages said about those files is stale.
   useEffect(() => {
     if (!panelRoot) return;
@@ -231,8 +301,9 @@ export function FilesPanel({ panelId }: { panelId: string }) {
   return (
     <div className="files-panel">
       {/* The tree never moves, whatever is open on the right. */}
+      {!panel.treeHidden && (
       <div
-        className="files-tree"
+        className={`files-tree${panel.structureBelow && panel.sideView !== 'outline' ? ' has-structure' : ''}`}
         style={{ flexBasis: panel.treeWidth ?? 236 }}
         data-files-panel={panelId}
         tabIndex={-1}
@@ -266,16 +337,41 @@ export function FilesPanel({ panelId }: { panelId: string }) {
             <OutlineView panelId={panelId} />
           </div>
         )}
+        {panel.sideView === 'commit' && (
+          <div className="files-side-view is-commit">
+            <CommitView panelId={panelId} />
+          </div>
+        )}
+        {panel.structureBelow && panel.sideView !== 'outline' && (
+          <div className="files-side-structure">
+            <div className="files-side-structure-head">
+              <span>Structure</span>
+              <button className="icon-btn tiny" title="Hide Structure" onClick={() => patchPanel(panelId, { structureBelow: false })}>
+                −
+              </button>
+            </div>
+            <OutlineView panelId={panelId} />
+          </div>
+        )}
         {notice && (
           <div className={`git-notice is-floating${notice.good ? '' : ' is-bad'}`} onClick={() => setNotice(null)}>
             {notice.text}
           </div>
         )}
       </div>
+      )}
 
-      <TreeResizer panelId={panelId} />
+      {!panel.treeHidden && <TreeResizer panelId={panelId} />}
 
-      <div className="files-editor">
+      <div
+        className="files-editor"
+        onMouseDown={(event) => {
+          // Clicked in: the tree shows where this file is, if it scrolled away or was folded.
+          if (useStore.getState().settings.codeStyle.explorerFollow && (event.target as HTMLElement).closest('.cm-content')) {
+            void locateOpenFile(panelId, true);
+          }
+        }}
+      >
         {(panel.open.length > 0 || panel.gitOpen) && (
           <div className="file-tabs">
             {panel.gitOpen && <GitTab panelId={panelId} selected={active === GIT_TAB} />}
@@ -586,6 +682,11 @@ function ChooseFolder({ panelId }: { panelId: string }) {
   useEffect(() => {
     void window.api.history.recentFolders(12).then(setRecent, () => setRecent([]));
   }, []);
+  // Projects opened before (Open as Project), IntelliJ's Open Recent.
+  const [projects, setProjects] = useState<import('../global').RecentProject[]>([]);
+  useEffect(() => {
+    void window.api.project.recents().then((answer) => setProjects(answer.recents), () => setProjects([]));
+  }, []);
 
   const short = (path: string) => (path.startsWith(homedir) ? `~${path.slice(homedir.length)}` : path);
   const working = folders.map((entry) => entry.split('\u0000') as [string, string]);
@@ -611,9 +712,39 @@ function ChooseFolder({ panelId }: { panelId: string }) {
         </div>
         <div className="files-no-folder-body">
           <p>You have not yet opened a folder.</p>
-          <button className="primary-btn files-open-folder" onClick={() => void openFolder()}>
-            Open Folder
-          </button>
+          <div className="files-open-row">
+            <button className="primary-btn files-open-folder" onClick={() => void openFolder()}>
+              Open Folder
+            </button>
+            <button className="ghost-btn files-open-folder" title="A folder with a pom.xml or a Gradle build, opened as a project: its modules imported" onClick={() => void pickAndOpenProject(panelId, homedir)}>
+              Open Project
+            </button>
+          </div>
+          {projects.length > 0 && (
+            <>
+              <p className="files-no-folder-label">Recent Projects</p>
+              <div className="files-choose-list">
+                {projects.map((one) => (
+                  <div key={one.file} className="recent-project">
+                    <button className="menu-item" title={one.file} onClick={() => void openProjectInPanel(panelId, one.file)}>
+                      <span className="recent-project-name">
+                        <span className="recent-project-badge">{one.name.slice(0, 2).toUpperCase()}</span>
+                        {one.name}
+                      </span>
+                      <kbd>{short(one.file.slice(0, one.file.lastIndexOf('/')))}</kbd>
+                    </button>
+                    <button
+                      className="recent-project-x"
+                      title="Remove from Recent Projects"
+                      onClick={() => void window.api.project.forget(one.file).then((answer) => setProjects(answer.recents))}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
           {working.length > 0 && (
             <>
               <p className="files-no-folder-label">Where your sessions are working</p>
@@ -717,10 +848,24 @@ function SideHeader({ panelId }: { panelId: string }) {
             <circle cx="11.5" cy="12.5" r="1.4" />
           </svg>
         </button>
+        <button
+          role="tab"
+          aria-selected={view === 'commit'}
+          className={`files-side-view-btn${view === 'commit' ? ' is-on' : ''}`}
+          title="Commit: the changes, and the message"
+          onClick={() => patch(panelId, { sideView: 'commit' })}
+        >
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+            <circle cx="8" cy="8" r="2.6" />
+            <path d="M1.5 8h3.9M10.6 8h3.9" />
+          </svg>
+        </button>
         {/* The tab icons say where you are; a word beside them only got cut in half. */}
-        <span className="files-side-title is-compact">{view === 'search' ? 'Search' : view === 'outline' ? 'Structure' : 'Explorer'}</span>
+        <span className="files-side-title is-compact">{view === 'search' ? 'Search' : view === 'outline' ? 'Structure' : view === 'commit' ? 'Commit' : 'Explorer'}</span>
       </div>
       <div className="files-head-tools">
+        <CodeAssistanceButton panelId={panelId} />
+        <ServicesButton panelId={panelId} />
         <GitButton panelId={panelId} />
         <TerminalButton panelId={panelId} />
         <ExtensionButtons panelId={panelId} />
@@ -827,11 +972,37 @@ function RootSection({ panelId, root, homedir }: { panelId: string; root: string
               <path d="M7 11.2V3.2M3.4 6.6L7 3l3.6 3.6" />
             </svg>
           </button>
+          <NewButton panelId={panelId} root={root} />
+          <button
+            className="files-root-action"
+            title="Select the open file"
+            aria-label="Select the open file in the tree"
+            onClick={() => void locateOpenFile(panelId)}
+          >
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
+              <circle cx="8" cy="8" r="5" />
+              <circle cx="8" cy="8" r="1.4" fill="currentColor" />
+              <path d="M8 1v2.2M8 12.8V15M1 8h2.2M12.8 8H15" />
+            </svg>
+          </button>
+          <button
+            className="files-root-action"
+            title="Expand all"
+            aria-label="Expand every folder"
+            onClick={() => void expandEverything(panelId)}
+          >
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M5 6l3-3 3 3M5 10l3 3 3-3" />
+            </svg>
+          </button>
           <button
             className="files-root-action"
             title="Collapse folders"
             aria-label="Collapse every folder"
-            onClick={() => patch(panelId, { expanded: [] })}
+            onClick={() => {
+              patch(panelId, { expanded: [] });
+              explorerCommand(panelId, 'collapseAll');
+            }}
           >
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
               <rect x="2.5" y="2.5" width="11" height="11" rx="1.5" />
@@ -906,6 +1077,14 @@ interface SearchState {
   showDetails: boolean;
 }
 const searches = new Map<string, SearchState>();
+/** Asked of a panel's Search view from outside it: Find Usages. */
+const searchRequests = new Map<string, (query: string, extra?: Partial<SearchState>) => void>();
+function findInFolder(panelId: string, query: string, extra?: Partial<SearchState>) {
+  useStore.getState().patchPanel(panelId, { sideView: 'search' });
+  // The view may not be mounted yet the first time it is opened.
+  if (searchRequests.has(panelId)) searchRequests.get(panelId)!(query, extra);
+  else window.setTimeout(() => searchRequests.get(panelId)?.(query, extra), 60);
+}
 const EMPTY_SEARCH: SearchState = {
   query: '',
   replacement: '',
@@ -940,6 +1119,14 @@ function SearchView({ panelId, root }: { panelId: string; root: string }) {
       searches.set(panelId, next);
       return next;
     });
+  // Find Usages from the editor: the name, as a whole word and matching case, across the folder.
+  useEffect(() => {
+    searchRequests.set(panelId, (query, extra) => update(extra ? { query, include: '', ...extra } : { query, wholeWord: true, caseSensitive: true, regex: false }));
+    return () => {
+      searchRequests.delete(panelId);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [panelId]);
 
   const options = {
     query: state.query,
@@ -947,7 +1134,8 @@ function SearchView({ panelId, root }: { panelId: string; root: string }) {
     wholeWord: state.wholeWord,
     regex: state.regex,
     include: state.include,
-    exclude: state.exclude,
+    // Folders marked Excluded in Project Structure are never searched, as in IntelliJ.
+    exclude: [state.exclude, ...excludedGlobs(root)].filter(Boolean).join(', '),
   };
 
   useEffect(() => {
@@ -1248,12 +1436,26 @@ function EntryMenu({
   const setPanelRoot = useStore((s) => s.setPanelRoot);
   const createEntry = useStore((s) => s.createEntry);
   const duplicateEntry = useStore((s) => s.duplicateEntry);
+  const moveEntry = useStore((s) => s.moveEntry);
   const layout = useStore((s) => s.layout);
+  const root = useStore((s) => asFilePanel(s.panels[panelId])?.root ?? null);
+  const iconStyle = useStore((s) => s.settings.fileIcons);
+  const folderMark = useFolderMark(root ?? '', entry.path);
+  const dirty = useStore((s) => {
+    const b = s.buffers[entry.path] as { text?: string; savedText?: string } | undefined;
+    return Boolean(b && b.text !== b.savedText);
+  });
 
-  const act = (fn: () => void) => () => {
+  const act = (fn: () => unknown) => () => {
     onClose();
-    fn();
+    void fn();
   };
+  /** Run, then tell the person what happened when there is something to say. */
+  const say = (fn: () => Promise<string | null> | string | null, good = true) =>
+    act(async () => {
+      const text = await fn();
+      if (text) tell(panelId, text, good);
+    });
   /*
    * What Copy takes: everything picked when this row is one of them, which is
    * what right-clicking a selection means everywhere; otherwise this row alone.
@@ -1287,113 +1489,472 @@ function EntryMenu({
       }
     });
 
-  // What installed extensions add here: New › Java Class, Copy Reference…
+  // What installed extensions add here: New › Java Class, Run 'App', Build Module…
   const workbench = useStore((s) => s.extensions.workbench);
   const contributed = contributedMenu(workbench, entry);
-  const [askingFor, setAskingFor] = useState<(typeof contributed)[number] | null>(null);
+  const newItems = contributed.filter((item) => item.group === 'New');
+  const runItems = contributed.filter((item) => item.group === 'Run');
+  const referenceItem = contributed.find((item) => item.command === 'qualifiedName');
+  const otherItems = contributed.filter((item) => item.group !== 'New' && item.group !== 'Run' && item.command !== 'qualifiedName');
+  const [asking, setAsking] = useState<
+    | { kind: 'contributed'; item: (typeof contributed)[number] }
+    | { kind: 'move' }
+    | { kind: 'compare' }
+    | { kind: 'rollback' }
+    | null
+  >(null);
   const runItem = async (item: (typeof contributed)[number], name: string | null) => {
     onClose();
     const problem = await runContributed(item, entry, panelId, name);
     if (problem) tell(panelId, problem);
     else if (item.command === 'qualifiedName') tell(panelId, 'Copied the reference.', true);
   };
-  if (askingFor) {
+  const pick = (item: (typeof contributed)[number]) => (item.ask ? setAsking({ kind: 'contributed', item }) : void runItem(item, null));
+  const icon = (item: (typeof contributed)[number]) => (item.icon && workbench?.icons[item.icon] ? <CodeIcon spec={workbench.icons[item.icon]} size={14} /> : null);
+  const relative = root && entry.path.startsWith(`${root}/`) ? entry.path.slice(root.length + 1) : entry.name;
+  const isJava = !entry.isDirectory && canDiagram(entry.path, false);
+  const diagram = entry.isDirectory ? canDiagram(entry.path, true) : isJava;
+  const twoFiles = copying.length === 2 && copying.every((p) => !useStore.getState().dirs[p]);
+
+  if (asking) {
+    const body =
+      asking.kind === 'contributed' ? (
+        <AskName
+          title={asking.item.ask ?? 'Name'}
+          icon={asking.item.icon ? workbench?.icons[asking.item.icon] ?? null : null}
+          onDone={(name) => (name ? void runItem(asking.item, name) : onClose())}
+        />
+      ) : asking.kind === 'move' ? (
+        <AskName
+          title={`Move ${entry.name} to folder`}
+          icon={null}
+          initial={root && parentOf(entry.path).startsWith(root) ? parentOf(entry.path).slice(root.length + 1) : ''}
+          hint="A folder, from the root · Enter to move · Esc to cancel"
+          onDone={(folder) => {
+            onClose();
+            if (folder == null || !root) return;
+            const target = folder === '.' || folder === '' ? root : `${root}/${folder.replace(/^\/+|\/+$/g, '')}`;
+            void moveEntry(entry.path, target).then((problem) => tell(panelId, problem ?? `Moved ${entry.name}.`, !problem));
+          }}
+        />
+      ) : asking.kind === 'compare' ? (
+        <AskName
+          title={`Compare ${entry.name} with`}
+          icon={null}
+          initial={parentOf(relative) === relative ? '' : `${parentOf(relative)}/`}
+          hint="Another file, from the root · Enter to compare"
+          onDone={(other) => {
+            onClose();
+            if (!other || !root) return;
+            void compareFiles(entry.path, other.startsWith('/') ? other : `${root}/${other}`).then((problem) => problem && tell(panelId, problem));
+          }}
+        />
+      ) : (
+        <div className="ask-name">
+          <MkHeading icon="rollback" title={`Roll back ${entry.name}?`} />
+          <p className="form-hint">
+            {entry.isDirectory ? 'Every change in this folder' : 'Its changes'} since the last commit will be lost. A file git never had goes to the Trash.
+          </p>
+          <div className="ask-actions">
+            <button className="ghost-btn" onClick={onClose}>
+              Cancel
+            </button>
+            <button
+              className="danger-btn"
+              autoFocus
+              onClick={() => {
+                onClose();
+                void rollback(entry.path, entry.isDirectory).then((answer) => tell(panelId, answer.text, answer.good));
+              }}
+            >
+              Roll Back
+            </button>
+          </div>
+        </div>
+      );
+    return (
+      <Popover anchorPoint={at} onClose={onClose}>
+        {body}
+      </Popover>
+    );
+  }
+
+  return (
+    <Popover anchorPoint={at} onClose={onClose}>
+      <MkMenu>
+        <MkHeading
+          icon={<FileIcon name={entry.name} isDirectory={entry.isDirectory} style={iconStyle} />}
+          title={<span style={{ color: entry.repo ? 'var(--git-new)' : undefined }}>{entry.name}</span>}
+          detail={entry.repo ? 'its own repository' : parentOf(relative) !== relative ? parentOf(relative) : undefined}
+        />
+
+        <MkSub icon="new" label="New">
+          <MkItem icon="file" label="File" onClick={make('file')} />
+          <MkItem icon="folder" label="Directory" onClick={make('folder')} />
+          {newItems.length > 0 && <MkSep />}
+          {newItems.map((item) => (
+            <MkItem key={item.id} icon={icon(item)} label={menuTitle(item, entry)} onClick={() => pick(item)} />
+          ))}
+        </MkSub>
+        {!entry.isDirectory && isBuildFile(entry.name) && (
+          <MkItem
+            icon="build"
+            label="Open as Project"
+            detail="imports its modules"
+            onClick={act(() => void openAsProject(entry.path, leafId))}
+          />
+        )}
+        {!entry.isDirectory && <MkItem icon="open" label="Open" shortcut="⏎" onClick={act(() => openFile(panelId, entry.path))} />}
+        <MkSep />
+
+        <MkItem icon="cut" label={copying.length > 1 ? `Cut ${copying.length} Items` : 'Cut'} shortcut="⌘X" onClick={act(() => cutNow(panelId, copying))} />
+        <MkItem icon="copy" label={copying.length > 1 ? `Copy ${copying.length} Items` : 'Copy'} shortcut="⌘C" onClick={act(() => copyNow(panelId, copying))} />
+        <MkSub icon="link" label="Copy Path/Reference">
+          <MkItem label="Absolute Path" shortcut="⇧⌘C" detail={entry.path.length > 48 ? `…${entry.path.slice(-46)}` : entry.path} onClick={say(() => copyAbsolutePath(entry.path))} />
+          <MkItem label="Path From Root" detail={relative} onClick={say(() => copyPathFromRoot(entry.path, root))} />
+          <MkItem label="File Name" detail={entry.name} onClick={say(() => copyFileName(entry.path))} />
+          {(referenceItem || (!entry.isDirectory && canReference(entry.path))) && (
+            <>
+              <MkSep />
+              <MkItem label="Reference" shortcut="⌥⇧⌘C" onClick={say(() => copyReference(entry.path))} />
+            </>
+          )}
+        </MkSub>
+        <MkItem
+          icon="paste"
+          label={pasteCount > 1 ? `Paste ${pasteCount} Items` : 'Paste'}
+          shortcut="⌘V"
+          detail={pasteCount ? (entry.isDirectory ? 'into this folder' : 'beside it') : undefined}
+          disabled={pasteCount === 0}
+          onClick={act(() => pasteNow(panelId, into))}
+        />
+        <MkSep />
+
+        {entry.isDirectory ? (
+          <MkItem icon="search" label="Find in Folder…" shortcut="⇧⌘F" onClick={act(() => findInFolder(panelId, '', { include: root && entry.path !== root ? `${relative}/**` : '' }))} />
+        ) : (
+          <MkItem
+            icon="usages"
+            label="Find Usages"
+            shortcut="⌥F7"
+            detail={entry.name.replace(/\.[^.]+$/, '')}
+            onClick={act(async () => {
+              const name = entry.name.replace(/\.[^.]+$/, '');
+              if (!isJava) return findInFolder(panelId, entry.name);
+              // The file's own class: its full name keeps namesakes elsewhere out.
+              const reference = canReference(entry.path) ? await copyReferenceText(entry.path) : null;
+              void findUsages({ filesPanelId: panelId, name, path: entry.path, qualified: reference, declaration: null });
+            })}
+          />
+        )}
+        <MkItem icon="rename" label="Rename…" shortcut="⇧F6" onClick={act(onRename)} />
+        <MkSub icon="refactor" label="Refactor">
+          <MkItem icon="rename" label="Rename…" shortcut="⇧F6" onClick={act(onRename)} />
+          <MkItem icon="move" label="Move…" shortcut="F6" onClick={() => setAsking({ kind: 'move' })} />
+          <MkItem icon="duplicate" label={entry.isDirectory ? 'Copy Directory' : 'Copy File'} shortcut="F5" onClick={say(async () => await duplicateEntry(entry.path), false)} />
+          <MkSep />
+          <MkItem icon="trash" label="Safe Delete…" shortcut="⌘⌫" onClick={act(onTrash)} />
+        </MkSub>
+        {otherItems.length > 0 && <MkSep />}
+        <ContributedSections items={otherItems} entry={entry} workbench={workbench} onPick={pick} />
+        <MkSep />
+        <MkItem icon="trash" label="Delete…" shortcut="⌫" danger onClick={act(onTrash)} />
+        {entry.isDirectory && root && entry.path.startsWith(`${root}/`) && (
+          <MkSub icon="folder" label="Mark Directory as">
+            {(['sources', 'tests', 'resources', 'test-resources', 'excluded'] as const).map((mark) => (
+              <MkItem
+                key={mark}
+                icon={<span className="mark-dot" style={{ background: MARK_COLOR[mark] }} />}
+                label={MARK_LABEL[mark]}
+                checked={folderMark === mark}
+                onClick={act(() => void markFolder(root, entry.path, mark))}
+              />
+            ))}
+            {folderMark && (
+              <>
+                <MkSep />
+                <MkItem label={`Unmark as ${MARK_LABEL[folderMark]}`} onClick={act(() => void markFolder(root, entry.path, null))} />
+              </>
+            )}
+          </MkSub>
+        )}
+        {root && (
+          <MkItem icon="build" label="Project Structure…" shortcut="⌘;" onClick={act(() => openProjectStructure(root, entry.isDirectory ? 'modules' : 'project'))} />
+        )}
+
+        {runItems.length > 0 && <MkSep />}
+        {runItems.map((item) => (
+          <MkItem key={item.id} icon={icon(item)} label={menuTitle(item, entry)} shortcut={item.id.endsWith('debugFile') || /debug/i.test(item.title) ? '⌃D' : '⌃R'} onClick={() => pick(item)} />
+        ))}
+        <MkSep />
+
+        {!entry.isDirectory && (
+          <MkItem
+            icon="split"
+            label="Open in Right Split"
+            shortcut="⇧⏎"
+            onClick={act(() => {
+              const id = openFilePanel({ leafId, side: 'right', root: root ?? parentOf(entry.path) });
+              if (id) void openFile(id, entry.path);
+            })}
+          />
+        )}
+        <MkSub icon="open" label="Open In">
+          <MkItem icon="finder" label="Finder" onClick={act(() => window.api.files.reveal(entry.path))} />
+          <MkItem icon="terminal" label="Terminal" onClick={say(() => runInFilesTerminal(panelId, into, 'clear'), false)} />
+          {entry.isDirectory && (
+            <>
+              <MkSep />
+              <MkItem icon="split" label="New Section" detail="beside this one" onClick={act(() => openFilePanel({ leafId, side: 'right', root: entry.path }))} />
+              <MkItem
+                icon="window"
+                label="New Window"
+                shortcut="⌘N"
+                onClick={act(() => {
+                  // The window opens empty and the folder is opened into it; there is
+                  // no way to hand a new window a job before it has booted.
+                  window.api.newWindow();
+                  openFilePanel({ leafId, side: 'center', root: entry.path });
+                })}
+              />
+              <MkItem icon="root" label="This Panel, as Its Root" onClick={act(() => setPanelRoot(panelId, entry.path))} />
+            </>
+          )}
+        </MkSub>
+        <MkSep />
+
+        <MkSub icon="git" label="Git">
+          <MkItem icon="compare" label="Show Diff" shortcut="⌘D" onClick={say(() => showGitDiff(entry.path, entry.isDirectory), false)} />
+          <MkItem icon="rollback" label="Rollback…" shortcut="⌥⌘Z" onClick={() => setAsking({ kind: 'rollback' })} />
+        </MkSub>
+        <MkItem icon="reload" label="Reload from Disk" onClick={say(() => reloadFromDisk(entry.path, entry.isDirectory))} />
+        {!entry.isDirectory && (
+          <>
+            <MkSep />
+            {twoFiles ? (
+              <MkItem icon="compare" label="Compare Files" shortcut="⌘D" onClick={say(() => compareFiles(copying[0], copying[1]), false)} />
+            ) : (
+              <MkItem icon="compare" label="Compare With…" shortcut="⌘D" onClick={() => setAsking({ kind: 'compare' })} />
+            )}
+            <MkItem icon="clipboard" label="Compare with Clipboard" onClick={say(() => compareWithClipboard(entry.path), false)} />
+            <MkItem icon="compare" label="Compare File with Editor" disabled={!dirty} onClick={say(() => compareWithEditor(entry.path), false)} />
+          </>
+        )}
+        {diagram && (
+          <>
+            <MkSep />
+            <MkSub icon="diagram" label="Diagrams">
+              <MkItem icon="diagram" label="Show Diagram…" shortcut="⌥⇧⌘U" onClick={act(() => showDiagram(entry.path, entry.isDirectory, false, root ? { panelId, root } : null))} />
+              <MkItem icon="diagram" label="Show Diagram Popup…" shortcut="⌥⌘U" onClick={act(() => showDiagram(entry.path, entry.isDirectory, true, root ? { panelId, root } : null))} />
+            </MkSub>
+          </>
+        )}
+      </MkMenu>
+    </Popover>
+  );
+}
+
+/** The same menu, for a row of a language's view (Packages, Project): renaming and the Trash asked here, since that tree has no row to rename in. */
+function ViewEntryMenu({ panelId, entry, at, onClose, onProblem }: { panelId: string; entry: DirEntry; at: { x: number; y: number }; onClose(): void; onProblem(text: string): void }) {
+  const [mode, setMode] = useState<'menu' | 'rename' | 'trash'>('menu');
+  const switching = useRef(false);
+  const renameEntry = useStore((s) => s.renameEntry);
+  const trashEntry = useStore((s) => s.trashEntry);
+  const dirtyCount = useStore((s) =>
+    Object.entries(s.buffers).filter(([path, b]) => (path === entry.path || path.startsWith(`${entry.path}/`)) && (b as { text?: string; savedText?: string }).text !== (b as { savedText?: string }).savedText).length,
+  );
+  if (mode === 'rename') {
     return (
       <Popover anchorPoint={at} onClose={onClose}>
         <AskName
-          title={askingFor.ask ?? 'Name'}
-          icon={askingFor.icon ? workbench?.icons[askingFor.icon] ?? null : null}
-          onDone={(name) => (name ? void runItem(askingFor, name) : onClose())}
+          title={`Rename ${entry.name}`}
+          icon={null}
+          initial={entry.name}
+          hint="Enter to rename · Esc to cancel"
+          onDone={(name) => {
+            onClose();
+            if (name && name !== entry.name) void renameEntry(entry.path, name).then((problem) => problem && onProblem(problem));
+          }}
         />
       </Popover>
     );
   }
-  const groups = [...new Set(contributed.map((item) => item.group || 'More'))];
-
+  if (mode === 'trash') {
+    return (
+      <TrashConfirm
+        entry={entry}
+        dirtyCount={dirtyCount}
+        onAnswer={(yes) => {
+          onClose();
+          if (yes) void trashEntry(entry.path).then((problem) => problem && onProblem(problem));
+        }}
+      />
+    );
+  }
+  // The menu closes itself before it asks for a rename or the Trash; the close
+  // waits a moment, so it is not taken for a dismissal when one of those follows.
   return (
-    <Popover anchorPoint={at} onClose={onClose}>
-      <div className="menu-heading">
-        <span style={{ color: entry.repo ? 'var(--git-new)' : undefined }}>{entry.name}</span>
-        {entry.repo && <span className="menu-heading-pid">its own repository</span>}
-      </div>
+    <EntryMenu
+      panelId={panelId}
+      entry={entry}
+      at={at}
+      onClose={() => window.setTimeout(() => !switching.current && onClose(), 0)}
+      onRename={() => {
+        switching.current = true;
+        setMode('rename');
+      }}
+      onTrash={() => {
+        switching.current = true;
+        setMode('trash');
+      }}
+    />
+  );
+}
+registerEntryMenu(ViewEntryMenu);
 
-      {entry.isDirectory ? (
-        <>
-          <MenuRow
-            label="Open in a new section"
-            hint="beside this one"
-            onClick={act(() => openFilePanel({ leafId, side: 'right', root: entry.path }))}
-          />
-          <MenuRow
-            label="Open in a new window"
-            hint="⌘N"
-            onClick={act(() => {
-              // The window opens empty and the folder is opened into it; there is
-              // no way to hand a new window a job before it has booted.
-              window.api.newWindow();
-              openFilePanel({ leafId, side: 'center', root: entry.path });
-            })}
-          />
-          <MenuRow
-            label="Show this folder here"
-            hint="change the root"
-            onClick={act(() => setPanelRoot(panelId, entry.path))}
-          />
-        </>
-      ) : (
-        <MenuRow label="Open" hint="in the editor" onClick={act(() => openFile(panelId, entry.path))} />
-      )}
+/*
+ * The explorer's own toolbar, the way IntelliJ's Project window has it: new,
+ * select the open file, expand all, collapse all. In a view a language adds
+ * (Packages, Project) the view does each one to its own tree.
+ */
 
-      {groups.map((group) => (
-        <div key={group}>
-          <div className="menu-separator" />
-          <div className="menu-group-title">{group}</div>
-          {contributed
-            .filter((item) => (item.group || 'More') === group)
-            .map((item) => (
-              <button
-                key={item.id}
-                className="menu-item"
-                onClick={() => (item.ask ? setAskingFor(item) : void runItem(item, null))}
-              >
-                <span className="menu-item-with-icon">
-                  {item.icon && workbench?.icons[item.icon] ? <CodeIcon spec={workbench.icons[item.icon]} size={13} /> : null}
-                  {item.title}
-                </span>
-              </button>
-            ))}
-        </div>
-      ))}
-      <div className="menu-separator" />
-      <MenuRow label="New file" hint={entry.isDirectory ? 'in here' : 'beside it'} onClick={make('file')} />
-      <MenuRow label="New folder" hint={entry.isDirectory ? 'in here' : 'beside it'} onClick={make('folder')} />
-      <div className="menu-separator" />
-      <MenuRow label="Rename" onClick={act(onRename)} />
-      <MenuRow
-        label="Duplicate"
-        onClick={act(async () => {
-          const problem = await duplicateEntry(entry.path);
-          if (problem) tell(panelId, problem);
-        })}
-      />
-      <MenuRow label="Move to Trash" danger onClick={act(onTrash)} />
-      <div className="menu-separator" />
-      <MenuRow
-        label={copying.length > 1 ? `Copy ${copying.length} items` : 'Copy'}
-        hint="⌘C"
-        onClick={act(() => void copyNow(panelId, copying))}
-      />
-      {pasteCount > 0 && (
-        <MenuRow
-          label={pasteCount === 1 ? 'Paste' : `Paste ${pasteCount} items`}
-          hint={entry.isDirectory ? 'into this folder' : 'beside it'}
-          onClick={act(() => void pasteNow(panelId, into))}
-        />
+/** The folders on screen, opened down to a few levels: everything there is, short of a whole repository. */
+async function expandEverything(panelId: string) {
+  const panel = asFilePanel(useStore.getState().panels[panelId]);
+  if (!panel?.root) return;
+  if (panel.explorerView && panel.explorerView !== 'files') {
+    explorerCommand(panelId, 'expandAll');
+    return;
+  }
+  const opened = new Set(panel.expanded);
+  let level = [panel.root];
+  for (let depth = 0; depth < 4 && level.length && opened.size < 600; depth += 1) {
+    const next: string[] = [];
+    for (const dir of level) {
+      if (!useStore.getState().dirs[dir]) await useStore.getState().loadDir(dir);
+      for (const entry of useStore.getState().dirs[dir]?.entries ?? []) {
+        if (!entry.isDirectory || entry.noise) continue;
+        opened.add(entry.path);
+        next.push(entry.path);
+      }
+    }
+    level = next.slice(0, 300);
+  }
+  useStore.getState().patchPanel(panelId, { expanded: [...opened] });
+}
+
+/** Open every folder above the file being edited, and bring its row into view. `quiet`: no flash, and no scroll when it is already in view. */
+async function locateOpenFile(panelId: string, quiet = false) {
+  const panel = asFilePanel(useStore.getState().panels[panelId]);
+  const active = panel?.active;
+  if (!panel?.root || !active || active === GIT_TAB) return;
+  if (panel.explorerView && panel.explorerView !== 'files') {
+    explorerCommand(panelId, 'locate');
+    return;
+  }
+  if (!active.startsWith(`${panel.root}/`)) return;
+  // Nothing to open when every folder above it already is.
+  if (quiet && panel.expanded.length) {
+    let up = active.slice(0, active.lastIndexOf('/'));
+    let all = true;
+    while (up.length > panel.root.length) {
+      if (!panel.expanded.includes(up)) {
+        all = false;
+        break;
+      }
+      up = up.slice(0, up.lastIndexOf('/'));
+    }
+    if (all && !panel.rootCollapsed) {
+      const row = document.querySelector<HTMLElement>(`[data-files-panel="${CSS.escape(panelId)}"] [data-files-path="${CSS.escape(active)}"]`);
+      const box = row?.closest('.files-tree-scroll')?.getBoundingClientRect();
+      const at = row?.getBoundingClientRect();
+      if (row && box && at && at.top >= box.top && at.bottom <= box.bottom) return;
+    }
+  }
+  const opened = new Set(panel.expanded);
+  let at = active.slice(0, active.lastIndexOf('/'));
+  const chain: string[] = [];
+  while (at.length > panel.root.length) {
+    chain.unshift(at);
+    at = at.slice(0, at.lastIndexOf('/'));
+  }
+  for (const dir of chain) {
+    opened.add(dir);
+    if (!useStore.getState().dirs[dir]) await useStore.getState().loadDir(dir);
+  }
+  useStore.getState().patchPanel(panelId, { expanded: [...opened], rootCollapsed: false });
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      const row = document.querySelector<HTMLElement>(`[data-files-panel="${CSS.escape(panelId)}"] [data-files-path="${CSS.escape(active)}"]`);
+      row?.scrollIntoView({ block: quiet ? 'nearest' : 'center' });
+      if (quiet) return;
+      row?.classList.add('is-flash');
+      window.setTimeout(() => row?.classList.remove('is-flash'), 900);
+    }),
+  );
+}
+
+/** New: a file or a folder, and whatever the installed languages add (a Java class, a package…). */
+function NewButton({ panelId, root }: { panelId: string; root: string }) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const workbench = useStore((s) => s.extensions.workbench);
+  const createEntry = useStore((s) => s.createEntry);
+  const [asking, setAsking] = useState<ReturnType<typeof contributedMenu>[number] | null>(null);
+  // Into the folder last clicked, or beside the file last clicked, or into the root.
+  const anchor = useStore((s) => s.filesPicked[panelId]?.anchor ?? null);
+  const into = pasteDir(anchor, root);
+  const target: DirEntry = { name: into.split('/').pop() ?? into, path: into, isDirectory: true, noise: false } as DirEntry;
+  const items = contributedMenu(workbench, target).filter((item) => (item.group || '') === 'New');
+  const make = async (kind: 'file' | 'folder') => {
+    setOpen(false);
+    const name = await freeName(into, kind === 'file' ? 'untitled.txt' : 'untitled folder');
+    pendingRenames.add(`${into}/${name}`);
+    const problem = await createEntry(panelId, into, name, kind);
+    if (problem) {
+      pendingRenames.delete(`${into}/${name}`);
+      tell(panelId, problem);
+    }
+  };
+  return (
+    <>
+      <button ref={buttonRef} className="files-root-action" title={`New, in ${target.name}`} aria-label="New file or folder" onClick={() => setOpen((o) => !o)}>
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+          <path d="M8 3v10M3 8h10" />
+        </svg>
+      </button>
+      {open && (
+        <Popover anchorEl={buttonRef.current} onClose={() => setOpen(false)}>
+          {asking ? (
+            <AskName
+              title={asking.ask ?? 'Name'}
+              icon={asking.icon ? workbench?.icons[asking.icon] ?? null : null}
+              onDone={(name) => {
+                setOpen(false);
+                const item = asking;
+                setAsking(null);
+                if (name) void runContributed(item, target, panelId, name).then((problem) => problem && tell(panelId, problem));
+              }}
+            />
+          ) : (
+            <>
+              <div className="popover-header"><span>New in {target.name}</span></div>
+              <MenuRow label="File" onClick={() => void make('file')} />
+              <MenuRow label="Folder" onClick={() => void make('folder')} />
+              {items.length > 0 && <div className="menu-separator" />}
+              {items.map((item) => (
+                <button key={item.id} className="menu-item" onClick={() => (item.ask ? setAsking(item) : (setOpen(false), void runContributed(item, target, panelId, null)))}>
+                  <span className="menu-item-with-icon">
+                    {item.icon && workbench?.icons[item.icon] ? <CodeIcon spec={workbench.icons[item.icon]} size={13} /> : null}
+                    {menuTitle(item, target)}
+                  </span>
+                </button>
+              ))}
+            </>
+          )}
+        </Popover>
       )}
-      <div className="menu-separator" />
-      <MenuRow label="Copy path" onClick={act(() => navigator.clipboard?.writeText(entry.path))} />
-      <MenuRow label="Show in Finder" onClick={act(() => window.api.files.reveal(entry.path))} />
-    </Popover>
+    </>
   );
 }
 
@@ -1499,9 +2060,22 @@ function DropZone({
   );
 }
 
+
 /** A name for something an extension is about to create: Enter creates it, Escape does not. */
-function AskName({ title, icon, onDone }: { title: string; icon: import('../global').IconSpec | null; onDone(name: string | null): void }) {
-  const [value, setValue] = useState('');
+function AskName({
+  title,
+  icon,
+  onDone,
+  initial = '',
+  hint = 'Enter to create · Esc to cancel',
+}: {
+  title: string;
+  icon: import('../global').IconSpec | null;
+  onDone(name: string | null): void;
+  initial?: string;
+  hint?: string;
+}) {
+  const [value, setValue] = useState(initial);
   return (
     <div className="ask-name">
       <div className="menu-heading">
@@ -1520,7 +2094,7 @@ function AskName({ title, icon, onDone }: { title: string; icon: import('../glob
           if (event.key === 'Escape') onDone(null);
         }}
       />
-      <p className="form-hint">Enter to create · Esc to cancel</p>
+      <p className="form-hint">{hint}</p>
     </div>
   );
 }
@@ -1586,6 +2160,34 @@ function TreeResizer({ panelId }: { panelId: string }) {
  * changed. The count is what makes the button findable — a bare glyph in a
  * corner is not read.
  */
+/**
+ * Services: the applications in this folder — or imported by its build — run
+ * the way IntelliJ's Services window runs them, docked under the editor.
+ */
+function ServicesButton({ panelId }: { panelId: string }) {
+  const available = useStore((s) => s.extensions.panels.some((panel) => panel.from === 'spring-boot' && !panel.error));
+  const root = useStore((s) => asFilePanel(s.panels[panelId])?.root ?? '');
+  const projectFiles = useStore((s) => s.extensions.workbench?.projectFiles);
+  const isProject = useIsBuildProject(root, projectFiles);
+  if (!available || !isProject) return null;
+  return (
+    <button
+      className="files-tool"
+      aria-label="Services"
+      title="Services — run, stop and watch the applications of this project"
+      onClick={() => {
+        const problem = openServices(panelId);
+        if (problem) tell(panelId, problem);
+      }}
+    >
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round">
+        <rect x="1.8" y="2.5" width="12.4" height="11" rx="2" />
+        <path d="M6.4 5.8v4.4L10.2 8z" fill="currentColor" />
+      </svg>
+    </button>
+  );
+}
+
 function GitButton({ panelId }: { panelId: string }) {
   const root = useStore((s) => asFilePanel(s.panels[panelId])?.root ?? '');
   const gitRoot = useStore((s) => asFilePanel(s.panels[panelId])?.gitRoot ?? null);
@@ -2149,7 +2751,7 @@ function Row({
     if (problem) tell(panelId, problem);
   };
 
-  const rowClass = `files-row${picked ? ' is-picked' : ''}${isOpen ? ' is-open' : ''}${entry.noise ? ' is-noise' : ''}${dragging ? ' is-dragging' : ''}${matched ? ' is-match' : ''}`;
+  const rowClass = `files-row${picked ? ' is-picked' : ''}${isOpen ? ' is-open' : ''}${entry.noise || look.excluded ? ' is-noise' : ''}${look.excluded ? ' is-excluded' : ''}${dragging ? ' is-dragging' : ''}${matched ? ' is-match' : ''}`;
   const rowStyle = { paddingLeft: 6 + depth * 12 };
   const onContextMenu = (event: React.MouseEvent) => {
     event.preventDefault();
@@ -2217,7 +2819,7 @@ function Row({
             {look.label}
           </span>
         )}
-        {look.hint && !renaming && <span className="files-hint">{look.hint}</span>}
+        {look.hint && !renaming && <span className="files-hint" style={look.markColor ? { color: look.markColor } : undefined}>{look.hint}</span>}
         {look.errors > 0 && <span className="files-errors" title={`${look.errors} error${look.errors === 1 ? '' : 's'} in this file`}>{look.errors}</span>}
         {look.git && <GitLetter mark={look.git} />}
         {!look.git && entry.isDirectory && look.gitBelow && <span className={`files-git-dot is-${look.gitBelow}`} title="Changes inside" />}
@@ -2574,7 +3176,25 @@ function OpenFile({
 
       <div className={`editor-wrap${kind && showing === 'both' ? ' is-split' : ''}`}>
         {(!kind || showing !== 'preview') && (
-          <Editor path={path} root={root} onSave={onSave} onSelection={onSelection} />
+          <>
+            <Editor
+              path={path}
+              root={root}
+              onFindInProject={(text, target) => (target ? void findUsages({ filesPanelId: panelId, name: text, path, declaration: target.declaration, qualified: target.qualified }) : findInFolder(panelId, text))}
+              onRenameFile={async (name) => {
+                const problem = await useStore.getState().renameEntry(path, name);
+                return problem ?? null;
+              }}
+              onSave={onSave}
+              onSelection={onSelection}
+              onRun={
+                servicesAvailable() && moduleOf(path)
+                  ? (debug) => void runService(panelId, moduleOf(path)!, { debug }).then((problem) => problem && tell(panelId, problem))
+                  : undefined
+              }
+            />
+            <SyncButton panelId={panelId} path={path} />
+          </>
         )}
         {kind && showing !== 'code' && <Preview path={path} text={buffer.text} kind={kind} />}
       </div>

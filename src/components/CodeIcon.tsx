@@ -147,7 +147,15 @@ export function CodeIcon({ spec, size = 14, open = false, title }: { spec: IconS
   return (
     <svg {...common}>
       {title && <title>{title}</title>}
-      {spec.path ? <path d={spec.path} fill={colour} /> : body}
+      {spec.path ? (
+        spec.outline ? (
+          <path d={spec.path} fill="none" stroke={colour} strokeWidth="1.3" strokeLinejoin="round" strokeLinecap="round" />
+        ) : (
+          <path d={spec.path} fill={colour} />
+        )
+      ) : (
+        body
+      )}
       {spec.overlay && <Overlay kind={spec.overlay} />}
     </svg>
   );

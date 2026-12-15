@@ -40,9 +40,13 @@
   .btn.small { padding: 2px 7px; font-size: 11px; }
 
   /* The list of services gives way in a narrow pane; the console is what is read. */
-  .body { display: grid; grid-template-columns: clamp(150px, 30%, 220px) minmax(0, 1fr); min-height: 0; overflow: hidden; }
+  .body { display: grid; grid-template-columns: var(--nav-w, 230px) 5px minmax(0, 1fr); min-height: 0; overflow: hidden; }
+  /* The line between the list and the service: dragged left and right. */
+  .split { cursor: col-resize; background: transparent; position: relative; margin-left: -3px; z-index: 2; }
+  .split::after { content: ''; position: absolute; top: 0; bottom: 0; left: 2px; width: 1px; background: var(--border); }
+  .split:hover::after, .split.is-dragging::after { background: var(--accent); width: 2px; }
 
-  nav { border-right: 1px solid var(--border); overflow: auto; background: var(--bg-panel); }
+  nav { overflow: auto; background: var(--bg-panel); min-width: 0; }
   nav .group { padding: 10px 12px 4px; color: var(--text-faint); font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   nav .item {
     display: grid; grid-template-columns: 10px 1fr auto; gap: 8px; align-items: center;
@@ -111,6 +115,16 @@
   #console .l { display: block; }
   #console .err { color: color-mix(in srgb, var(--danger) 80%, var(--text)); }
   #console .app { color: var(--text-faint); }
+  #console .issue { position: relative; }
+  #console .issue:hover { background: color-mix(in srgb, var(--danger) 8%, transparent); }
+  .ask-line {
+    position: absolute; right: 4px; top: 0; display: none; align-items: center; gap: 4px; padding: 0 7px; height: 18px;
+    border: 1px solid color-mix(in srgb, #d97757 50%, var(--border)); border-radius: 9px; background: var(--bg-panel);
+    color: var(--text); font: 11px system-ui, sans-serif; cursor: pointer; white-space: nowrap;
+  }
+  #console .issue:hover .ask-line { display: inline-flex; }
+  .ask-line:hover { background: color-mix(in srgb, #d97757 15%, var(--bg-panel)); }
+  #console .final { color: var(--text); margin-top: 6px; }
   .a-b { font-weight: 600; }
   .a-d { opacity: 0.6; }
   .a-i { font-style: italic; }
@@ -179,6 +193,128 @@
   .loading { color: var(--text-faint); padding: 14px 12px; }
   .faint { color: var(--text-faint); }
   input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
+
+  /* ---- The Services window, the way IntelliJ draws it ---- */
+  main { grid-template-rows: auto auto minmax(0, 1fr); }
+  .bar {
+    display: flex; align-items: center; gap: 1px; padding: 0 6px; min-height: 34px;
+    border-bottom: 1px solid var(--border); background: var(--bg-panel); flex-wrap: nowrap; overflow: hidden;
+  }
+  .ib {
+    width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+    border: none; border-radius: 5px; background: transparent; color: var(--text-dim); cursor: pointer; padding: 0;
+  }
+  .ib:hover { background: var(--bg-elevated); color: var(--text); }
+  .ib[disabled] { opacity: 0.35; pointer-events: none; }
+  .ib.go { color: #4fa356; }
+  .ib.stop { color: #db5c5c; }
+  .ib.on { background: var(--accent-soft); color: var(--accent); }
+  .ib svg { display: block; }
+  .bar .sep { width: 1px; height: 16px; background: var(--border-strong); margin: 0 5px; flex: 0 0 auto; }
+  .bar .tabs { display: flex; align-items: stretch; gap: 0; padding: 0; border: none; background: transparent; flex-wrap: nowrap; margin-left: 6px; min-width: 0; overflow: hidden; align-self: stretch; }
+  .bar .tabs .tab { display: inline-flex; align-items: center; gap: 5px; padding: 0 10px; font-size: 12.5px; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--text-dim); }
+  .bar .tabs .tab.is-on { color: var(--text); border-bottom-color: var(--accent); }
+  .bar .tabs .tab svg { flex: 0 0 auto; }
+  .bar .status { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; overflow: hidden; padding-left: 8px; }
+  .bar .status .pill, .bar .status .url { white-space: nowrap; }
+  .paneWrap { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 0; position: relative; }
+  .side { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 3px; border-left: 1px solid var(--border); background: var(--bg-panel); }
+  .side .sep { width: 16px; height: 1px; background: var(--border-strong); margin: 4px 0; }
+  .find { position: absolute; top: 6px; right: 46px; z-index: 3; }
+  .find input { font: inherit; font-size: 11.5px; color: var(--text); background: var(--bg-input); border: 1px solid var(--border); border-radius: 5px; padding: 3px 8px; width: 170px; opacity: 0.85; }
+  .find input:focus { outline: none; border-color: var(--accent); opacity: 1; }
+
+  /* The console: a Spring Boot log line in its parts. */
+  #console { font-size: 12px; line-height: 1.55; padding: 6px 12px 24px; }
+  #console.nowrap { white-space: pre; word-break: normal; }
+  .lg-ts { color: var(--text); }
+  .lg-lv { font-weight: 500; }
+  .lg-lv.TRACE, .lg-lv.DEBUG { color: #5f9a3b; }
+  .lg-lv.INFO { color: #59a869; }
+  .lg-lv.WARN { color: #c9a43a; }
+  .lg-lv.ERROR, .lg-lv.FATAL { color: #e0605f; }
+  .lg-pid { color: #b07fd0; }
+  .lg-sep { color: var(--text-faint); }
+  .lg-th { color: var(--text); }
+  .lg-lg { color: #2fa8a0; }
+  .lg-cls { text-decoration: underline dotted; text-underline-offset: 3px; }
+  .lg-at { color: var(--text-dim); }
+  .lg-src { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+  :root[data-theme='light'] .lg-lv.TRACE, :root[data-theme='light'] .lg-lv.DEBUG { color: #3c7a1c; }
+  :root[data-theme='light'] .lg-lv.INFO { color: #2f7d3e; }
+  :root[data-theme='light'] .lg-lv.WARN { color: #8f6b00; }
+  :root[data-theme='light'] .lg-pid { color: #8a4db3; }
+  :root[data-theme='light'] .lg-lg { color: #0f7f78; }
+
+  /* The list on the left: a Run Dashboard tree. */
+  nav .tree-head { display: flex; align-items: center; gap: 6px; padding: 6px 10px; cursor: pointer; font-size: 12.5px; color: var(--text); }
+  nav .tree-head:hover { background: var(--bg-elevated); }
+  nav .tree-head.is-selected { background: var(--accent-soft); }
+  nav .tree-head .caret { color: var(--text-faint); width: 10px; }
+  nav .item { grid-template-columns: 14px minmax(0, 1fr) auto; padding: 4px 10px 4px 26px; gap: 6px; border-left: none; }
+  nav .item.is-selected { background: var(--accent-soft); }
+  nav .item .label .n { font-weight: 600; color: var(--text); }
+  nav .item .label .s { display: none; }
+  nav .item .port { color: #5a8fe8; font-size: 12px; font-family: inherit; }
+  nav .item .port.off { color: var(--text-faint); }
+  nav .item .glyph { display: inline-flex; color: #4fa356; }
+  nav .item .glyph.busy { color: var(--warn, #d9a441); }
+  nav .item .glyph.bad { color: var(--danger); }
+  nav .item .glyph.idle { color: #4fa356; opacity: 0.85; }
+  :root[data-theme='light'] nav .item .port { color: #2f6fd8; }
+
+  /* The dashboard: every service, checked to be run together. */
+  nav .adding { border-bottom: 1px solid var(--border); padding: 4px 0 6px; max-height: 50%; overflow: auto; }
+  nav .adding-h { padding: 4px 12px; color: var(--text-faint); font-size: 11px; }
+  nav .adding-row { display: flex; align-items: center; gap: 6px; padding: 3px 12px; cursor: pointer; white-space: nowrap; overflow: hidden; }
+  nav .adding-row:hover { background: var(--bg-elevated); }
+  nav .adding-row .faint { font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+  nav .adding-row.all { color: var(--accent); }
+  nav .item .rm { width: 18px; height: 18px; opacity: 0; }
+  nav .item:hover .rm { opacity: 0.8; }
+  nav .item { grid-template-columns: 14px minmax(0, 1fr) auto 18px; }
+  nav > .bar { padding: 0 4px; min-height: 30px; }
+  .dash { padding: 8px 14px; display: grid; gap: 2px; align-content: start; }
+  .dash label { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: 4px; cursor: pointer; }
+  .dash label:hover { background: var(--bg-elevated); }
+
+  /* Trees for beans, health and the environment; a table for mappings. */
+  .tree { padding: 4px 0 24px; font-size: 12.5px; }
+  .tree .row { display: flex; align-items: center; gap: 6px; padding: 2px 10px; cursor: default; white-space: nowrap; }
+  .tree .row:hover { background: var(--bg-elevated); }
+  .tree .row.can { cursor: pointer; }
+  .tree .row .caret { width: 10px; color: var(--text-faint); flex: 0 0 auto; }
+  .tree .row .k { color: var(--text); }
+  .tree .row .v { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; }
+  .tree .row .faint { color: var(--text-faint); }
+  .tree .ok { color: #4fa356; font-weight: 700; }
+  .tree .bad { color: var(--danger); font-weight: 700; }
+  .tree .unk { color: var(--text-dim); font-weight: 700; }
+  .tree .ico { display: inline-flex; flex: 0 0 auto; }
+  table.maps { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  table.maps th { text-align: left; font-weight: 500; color: var(--text-dim); padding: 4px 10px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--bg); }
+  table.maps td { padding: 3px 10px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); border-right: 1px solid color-mix(in srgb, var(--border) 60%, transparent); white-space: nowrap; }
+  table.maps tr.handled td { background: color-mix(in srgb, #c9a43a 9%, transparent); }
+  table.maps .p { color: #5a8fe8; cursor: pointer; }
+  table.maps .p:hover { text-decoration: underline; }
+  table.maps .m { color: var(--text-faint); margin-left: 4px; }
+  /* Beans in columns. */
+  .act:has(.cols) { padding: 0; height: 100%; }
+  .cols { display: grid; grid-template-columns: minmax(120px, 180px) minmax(200px, 320px) minmax(0, 1fr); height: 100%; min-height: 0; }
+  .col { overflow: auto; border-right: 1px solid var(--border); min-height: 0; }
+  .col .cell { display: flex; align-items: center; gap: 6px; padding: 2px 8px; cursor: pointer; white-space: nowrap; font-size: 12.5px; }
+  .col .cell span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; flex: 1; }
+  .col .cell:hover { background: var(--bg-elevated); }
+  .col .cell.is-on { background: var(--accent-soft); }
+  .col .cell .more { color: var(--text-faint); font-size: 10px; flex: 0 0 auto; }
+  .bean-info { padding: 10px 14px; display: grid; gap: 6px; font-size: 12.5px; }
+  .bean-title { display: flex; align-items: center; gap: 8px; font-size: 13.5px; margin-bottom: 4px; }
+  .kv { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 10px; }
+  .kv .k { color: var(--text-faint); }
+  .kv .v { word-break: break-all; font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; line-height: 1.6; }
+  .bean-link { color: #5a8fe8; cursor: pointer; }
+  .bean-link:hover { text-decoration: underline; }
+  .center-note { display: flex; align-items: center; justify-content: center; height: 100%; color: var(--text-faint); padding: 30px; text-align: center; line-height: 1.6; }
 </style>
 
 <div id="app">
@@ -189,8 +325,9 @@
     <span id="stale" class="faint" hidden>the folder changed —</span>
     <button class="btn small" id="refresh" title="Look at the folder again">Refresh</button>
   </div>
-  <div class="body">
+  <div class="body" id="body">
     <nav id="nav"></nav>
+    <div class="split" id="split" title="Drag to resize"></div>
     <main id="main"></main>
   </div>
 </div>
@@ -218,11 +355,17 @@
     jdks: [],
     selected: null,
     tab: 'console',
+    /** Soft-wrapped console lines, the way an IDE's console toggles it. */
+    wrap: true,
+    /** On the dashboard: which services Run, Rerun and Stop act on. Unticked ones by folder. */
+    unchecked: {},
+    /** The Add services list, open. */
+    adding: false,
     follow: true,
     filter: '',
     /** Applications the person asked to restart: stop, and start again when it has stopped — with the debugger, when it had one. */
     restarting: {},
-    actuator: { tab: 'health', data: null, error: null, loading: false, filter: '', forRun: null, cache: {}, filterTimer: null },
+    actuator: { tab: 'health', data: null, error: null, loading: false, filter: '', forRun: null, cache: {}, filterTimer: null, open: {}, all: null, beanContext: null, bean: null },
     saveTimer: null,
     savedAt: 0,
     loadedAt: 0,
@@ -365,6 +508,8 @@
       debug: c.debug === true,
       debugPort: c.debugPort || 5005,
       debugSuspend: c.debugSuspend === true,
+      listed: c.listed === true,
+      exposeActuator: c.exposeActuator !== false,
     };
   }
 
@@ -406,6 +551,20 @@
       if (by && by.port) return by.port;
     }
     return app.port || 8080;
+  }
+
+  /**
+   * The port as the list shows it. An application whose port lives only in a
+   * profile's file (application-local.yml) is not on 8080 in any way that
+   * matters: shown with the profile it comes from, the local one first.
+   */
+  function portLabel(app) {
+    var config = configOf(app);
+    if (Number(config.port) > 0 || profileList(config.profiles).length || app.port) return ':' + expectedPort(app);
+    var names = Object.keys(app.byProfile || {}).filter(function (name) { return app.byProfile[name] && app.byProfile[name].port; });
+    names.sort(function (a, b) { return (a === 'local' ? -2 : a === 'dev' ? -1 : 0) - (b === 'local' ? -2 : b === 'dev' ? -1 : 0); });
+    if (!names.length) return ':' + expectedPort(app);
+    return ':' + app.byProfile[names[0]].port + ' ' + names[0];
   }
 
   /** The command the configuration amounts to, in words a person can check. */
@@ -454,6 +613,54 @@
 
 
   /* ---------------------------------------------------------------------- *
+   * Icons, drawn here in the shapes an IDE's Services window uses.
+   * ---------------------------------------------------------------------- */
+
+  var ICONS = {
+    run: '<path d="M4.5 3l8 5-8 5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
+    runFill: '<path d="M4.5 3l8 5-8 5z" fill="currentColor"/>',
+    rerun: '<path d="M12.5 6.5A4.8 4.8 0 1 0 13 9.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M13.4 2.6v4.2H9.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
+    rerunDebug: '<path d="M11.8 6A4.4 4.4 0 1 0 8 12.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M12.8 2.4v3.8H9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="12" cy="12" rx="2.1" ry="2.6" fill="currentColor"/><path d="M9.4 10.6h1M13.6 10.6h1M9.4 13.2h1M13.6 13.2h1" stroke="currentColor" stroke-width="1"/>',
+    debug: '<ellipse cx="8" cy="9" rx="3.2" ry="4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 5v8M4 7.5H2.5M12 7.5h1.5M4 11H2.5M12 11h1.5M6 4.2 5 2.8M10 4.2l1-1.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
+    stop: '<rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.4"/>',
+    camera: '<rect x="2" y="4.5" width="12" height="8.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="8.8" r="2.3" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.6 4.5l1-1.6h2.8l1 1.6" fill="none" stroke="currentColor" stroke-width="1.3"/>',
+    exit: '<rect x="2.5" y="2.5" width="8" height="11" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M7 8h7M11.5 5.5 14 8l-2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
+    gauge: '<path d="M2.5 11.5a5.5 5.5 0 1 1 11 0" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M8 11.5 10.8 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.5" r="1" fill="currentColor"/>',
+    terminal: '<rect x="2" y="3" width="12" height="10" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.8 6.3 6.8 8l-2 1.7M8.2 10h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
+    claude: '<path d="M8 1.8v3.4M8 10.8v3.4M1.8 8h3.4M10.8 8h3.4M3.6 3.6l2.4 2.4M10 10l2.4 2.4M3.6 12.4 6 10M10 6l2.4-2.4" stroke="#d97757" stroke-width="1.6" stroke-linecap="round"/>',
+    gear: '<circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
+    up: '<path d="M8 13V3M4 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
+    down: '<path d="M8 3v10M4 9l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
+    wrap: '<path d="M2.5 4h11M2.5 8h9a2 2 0 0 1 0 4H8M2.5 12h3M9.5 10.3 8 12l1.5 1.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
+    toEnd: '<path d="M2.5 4h11M2.5 7.5h7M8 10.2v4M6 12.3l2 2 2-2M11 10.5h2.5M11 14h2.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
+    save: '<path d="M3 2.5h8l2.5 2.5v8.5H3z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M5.5 2.5v3.5h5V2.5M5 13.5V9.5h6v4" fill="none" stroke="currentColor" stroke-width="1.3"/>',
+    trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 9h5.6l.7-9" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
+    refresh: '<path d="M13 8a5 5 0 1 1-1.5-3.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M13.2 2.5v3h-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
+    expand: '<path d="M5 6l3-3 3 3M5 10l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
+    collapse: '<path d="M5 3l3 3 3-3M5 13l3-3 3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
+    console: '',
+    plus: '<path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+    close: '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
+    beans: '<circle cx="8" cy="8" r="5.5" fill="none" stroke="#4fa356" stroke-width="1.3"/><path d="M4.3 11.7l7.4-7.4" stroke="#4fa356" stroke-width="1.3"/>',
+    health: '<path d="M1.5 8.5h3l1.5-4 2.5 8 2-5.5 1 1.5h3" fill="none" stroke="#e0784a" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
+    mappings: '<circle cx="7.5" cy="7.5" r="5" fill="none" stroke="#4fa356" stroke-width="1.3"/><path d="M2.5 7.5h10M7.5 2.5c-2 3-2 7 0 10M7.5 2.5c2 3 2 7 0 10" fill="none" stroke="#4fa356" stroke-width="1"/><circle cx="12" cy="12" r="2.4" fill="var(--bg)" stroke="var(--text-dim)" stroke-width="1"/>',
+    env: '<path d="M5.5 2.5C3.5 2.5 4 7 2.5 8c1.5 1 1 5.5 3 5.5M10.5 2.5c2 0 1.5 4.5 3 5.5-1.5 1-1 5.5-3 5.5" fill="none" stroke="#9b7be0" stroke-width="1.4" stroke-linecap="round"/>',
+    loggers: '<path d="M3 4h10M3 8h10M3 12h6" stroke="#5a8fe8" stroke-width="1.4" stroke-linecap="round"/>',
+    metrics: '<path d="M2.5 13.5h11M4 11V8M7 11V4.5M10 11V6.5M13 11V9" stroke="#c9a43a" stroke-width="1.5" stroke-linecap="round"/>',
+    threads: '<path d="M3 4h10M3 8h10M3 12h10" stroke="var(--text-dim)" stroke-width="1.3" stroke-dasharray="2 1.5"/>',
+    spring: '<path d="M12.8 3.2C9 2.5 4 4.5 3.3 9.2c-.3 2.2.8 3.8 2.6 4.1 4.4.7 7.4-4.4 6.9-10.1z" fill="none" stroke="#6db33f" stroke-width="1.3" stroke-linejoin="round"/><path d="M5 12c1.6-2.6 3.6-4.6 6-6" fill="none" stroke="#6db33f" stroke-width="1.2" stroke-linecap="round"/>',
+    prop: '<path d="M5.5 2.5C3.5 2.5 4 7 2.5 8c1.5 1 1 5.5 3 5.5M10.5 2.5c2 0 1.5 4.5 3 5.5-1.5 1-1 5.5-3 5.5" fill="none" stroke="#9b7be0" stroke-width="1.3" stroke-linecap="round"/>',
+    bean: '<circle cx="8" cy="8" r="4.5" fill="none" stroke="#4fa356" stroke-width="1.3"/><circle cx="8" cy="8" r="1.4" fill="#4fa356"/>',
+  };
+  function icon(name, size) {
+    var n = size || 16;
+    return '<svg width="' + n + '" height="' + n + '" viewBox="0 0 16 16" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
+  }
+  function ib(id, name, title, cls, disabled) {
+    return '<button class="ib' + (cls ? ' ' + cls : '') + '" id="' + id + '" title="' + esc(title) + '"' + (disabled ? ' disabled' : '') + '>' + icon(name) + '</button>';
+  }
+
+  /* ---------------------------------------------------------------------- *
    * Drawing.
    * ---------------------------------------------------------------------- */
 
@@ -462,6 +669,24 @@
     $('stale').hidden = !state.stale;
     drawNav();
     drawMain();
+  }
+
+  /** A service the list shows: added by hand, or running — a run started from the editor counts as added. */
+  function isListed(app) {
+    return configOf(app).listed || Boolean(runFor(app));
+  }
+
+  function listedApps() {
+    return state.apps.filter(isListed);
+  }
+
+  /** Add an application to Services, or take it off; the choice is kept with its run configuration. */
+  function setListed(app, on) {
+    var config = Object.assign({}, state.configs[app.dir] || {}, { listed: Boolean(on) });
+    state.configs[app.dir] = config;
+    call('spring.saveConfig', { app: app.dir, config: config }).catch(function (error) { say('Could not remember that (' + error.message + ')', true); });
+    if (!on && state.selected === app.dir) state.selected = '__dash__';
+    draw();
   }
 
   function drawNav() {
@@ -474,24 +699,41 @@
         '<code>@SpringBootApplication</code>.</div>';
       return;
     }
-    var html = '';
-    var groups = groupByReactor(state.apps);
-    var names = {};
-    for (var n = 0; n < state.apps.length; n += 1) names[state.apps[n].name] = (names[state.apps[n].name] || 0) + 1;
-    for (var g = 0; g < groups.length; g += 1) {
-      var group = groups[g];
-      if (groups.length > 1 || group.apps.length > 1) html += '<div class="group">' + esc(group.label) + '</div>';
-      for (var i = 0; i < group.apps.length; i += 1) {
-        var app = group.apps[i];
-        var run = runFor(app);
-        var cls = run ? statusClass(run.status) : '';
-        var port = run && run.port ? ':' + run.port : (':' + expectedPort(app));
-        html += '<div class="item' + (state.selected === app.dir ? ' is-selected' : '') + '" data-app="' + esc(app.dir) + '">' +
-          '<span class="dot ' + cls + '"></span>' +
-          '<span class="label"><span class="n">' + esc(app.name) + '</span>' +
-          '<span class="s">' + esc(run ? statusWords(run) : names[app.name] > 1 ? relativeTo(state.root, app.dir) : (app.modulePath || app.tool)) + '</span></span>' +
-          '<span class="port">' + esc(port) + '</span></div>';
-      }
+    var listed = listedApps();
+    var html = '<div class="bar" style="border-bottom:1px solid var(--border)">' +
+      ib('add', 'plus', 'Add services', state.adding ? 'on' : '') +
+      '<span class="sep"></span>' +
+      ib('navRunAll', 'rerun', 'Run the ticked services', 'go', !listed.length) +
+      ib('navStopAll', 'stop', 'Stop every running service', 'stop', !listed.some(function (a) { return isLive(runFor(a)); })) +
+      '</div>';
+    if (state.adding) {
+      var others = state.apps.filter(function (a) { return !isListed(a); });
+      html += '<div class="adding">' +
+        (others.length
+          ? '<div class="adding-h">Add to Services</div>' + others.map(function (a) {
+              return '<div class="adding-row" data-add="' + esc(a.dir) + '">' + icon('spring', 14) + '<span>' + esc(a.name) + '</span>' + (relativeTo(state.root, a.dir) !== a.name ? '<span class="faint">' + esc(relativeTo(state.root, a.dir)) + '</span>' : '') + '</div>';
+            }).join('') + '<div class="adding-row all" data-add="*">Add all ' + others.length + '</div>'
+          : '<div class="adding-h">Every application here is in Services.</div>') +
+        '</div>';
+    }
+    html += '<div class="tree-head' + (state.selected === '__dash__' ? ' is-selected' : '') + '" data-dash="1"><span class="caret">▾</span>' + icon('spring', 15) + '<span>Spring Boot</span></div>';
+    if (!listed.length) {
+      html += '<div class="empty">No services yet. <b>+</b> adds the applications of this project you want here. Running one adds it too.</div>';
+    }
+    for (var i = 0; i < listed.length; i += 1) {
+      var app = listed[i];
+      var run = runFor(app);
+      var cls = run ? statusClass(run.status) : '';
+      var port = run && run.port ? ':' + run.port + '/' : portLabel(app) + '/';
+      var glyph = run && cls === 'up' ? '<span class="glyph">' + icon('spring', 14) + '</span>'
+        : run && cls === 'busy' ? '<span class="glyph busy">' + icon('spring', 14) + '</span>'
+        : run && cls === 'bad' ? '<span class="glyph bad">' + icon('run', 14) + '</span>'
+        : '<span class="glyph idle">' + icon('run', 14) + '</span>';
+      html += '<div class="item' + (state.selected === app.dir ? ' is-selected' : '') + '" data-app="' + esc(app.dir) + '" title="' + esc(run ? statusWords(run) : relativeTo(state.root, app.dir)) + '">' +
+        glyph +
+        '<span class="label"><span class="n">' + esc(app.name) + '</span><span class="s"></span></span>' +
+        '<span class="port' + (run && cls === 'up' ? '' : ' off') + '">' + esc(port.replace(/ (\w+)\/$/, '/ $1')) + '</span>' +
+        '<button class="ib rm" data-rm="' + esc(app.dir) + '" title="Remove from Services">' + icon('close', 12) + '</button></div>';
     }
     nav.innerHTML = html;
   }
@@ -520,36 +762,57 @@
 
   function drawMain() {
     var main = $('main');
+    if (state.selected === '__dash__' || (!state.selected && listedApps().length)) { drawDash(); return; }
     var app = state.selected ? appById(state.selected) : null;
     if (!app) {
       main.innerHTML = state.apps.length
-        ? '<div class="console-empty">Pick an application on the left.</div>'
+        ? '<div class="center-note">' + (listedApps().length ? 'Pick a service on the left.' : 'Add a service with <b>+</b>, or run one with ▶ beside its <code>main</code>.') + '</div>'
         : '';
       return;
     }
     var run = runFor(app);
-    var live = isLive(run);
-
-    var tabs =
-      '<div class="tabs">' +
-        tab('console', 'Console') + tab('config', 'Run configuration') + tab('actuator', 'Actuator') +
-        '<span class="spacer"></span>' +
-        (state.tab === 'console'
-          ? '<span class="tools"><input id="filter" placeholder="filter lines" value="' + esc(state.filter) + '">' +
-            '<button class="btn small' + (state.follow ? ' on' : '') + '" id="follow" title="Keep the newest line in view">Follow</button>' +
-            '<button class="btn small" id="save"' + (run ? '' : ' disabled') + '>Save…</button>' +
-            '<button class="btn small" id="clear"' + (run && !live ? '' : ' disabled') + ' title="Forget this run and its console">Clear</button></span>'
-          : '') +
-      '</div>';
-
-    main.innerHTML = '<div id="head"></div>' + tabs + '<div id="reason"></div><div class="pane" id="pane"></div>';
+    main.innerHTML = '<div id="head"></div><div id="reason"></div>' +
+      '<div class="paneWrap"><div class="pane" id="pane"></div><div class="side" id="side"></div>' +
+      '<div class="find" id="find"' + (state.tab === 'config' ? ' hidden' : '') + '><input id="filter" placeholder="' + (state.tab === 'console' ? 'Filter the console' : 'Filter') + '" value="' + esc(state.tab === 'console' ? state.filter : state.actuator.filter) + '"></div></div>';
     drawHead();
 
     if (state.tab === 'console') drawConsole(app, run);
     else if (state.tab === 'config') drawConfig(app);
     else drawActuator(app, run);
 
+    drawSide(app, run);
     wireTools(app, run);
+  }
+
+  /** Run Dashboard: every service in the list, ticked to be run, rerun and stopped together. */
+  function drawDash() {
+    var main = $('main');
+    var listed = listedApps();
+    var html = '<div class="bar">' +
+      ib('dRun', 'rerun', 'Run the ticked services', 'go', !listed.length) +
+      ib('dRerun', 'rerunDebug', 'Rerun the ticked services', 'go', !listed.length) +
+      ib('dStop', 'stop', 'Stop the ticked services', 'stop', !listed.some(function (a) { return isLive(runFor(a)); })) +
+      '</div><div class="pane"><div class="dash">';
+    if (!listed.length) html += '<div class="center-note">No services yet. <b>+</b> on the left adds the ones you want here.</div>';
+    listed.forEach(function (a) {
+      var run = runFor(a);
+      var cls = run ? statusClass(run.status) : '';
+      html += '<label><input type="checkbox" data-check="' + esc(a.dir) + '"' + (state.unchecked[a.dir] ? '' : ' checked') + '>' +
+        '<span class="glyph" style="display:inline-flex;color:' + (cls === 'up' ? '#4fa356' : 'var(--text-faint)') + '">' + icon('spring', 14) + '</span>' +
+        '<span>' + esc(a.name) + '</span><span class="faint" style="font-size:11px">' + esc(run ? statusWords(run) : '') + '</span></label>';
+    });
+    main.innerHTML = html + '</div></div>';
+    var el;
+    if ((el = $('dRun'))) el.onclick = function () { runChecked(false); };
+    if ((el = $('dRerun'))) el.onclick = function () { rerunChecked(); };
+    if ((el = $('dStop'))) el.onclick = function () { stopAll(true); };
+    var boxes = main.querySelectorAll('[data-check]');
+    for (var i = 0; i < boxes.length; i += 1) {
+      boxes[i].onchange = function (event) {
+        var dir = event.currentTarget.getAttribute('data-check');
+        if (event.currentTarget.checked) delete state.unchecked[dir]; else state.unchecked[dir] = true;
+      };
+    }
   }
 
   /**
@@ -558,36 +821,66 @@
    * underneath keeps its lines and its scroll, the form keeps the field being
    * typed in.
    */
+  var TABS = [
+    ['console', 'Console', 'console'], ['a:beans', 'Beans', 'beans'], ['a:health', 'Health', 'health'],
+    ['a:mappings', 'Mappings', 'mappings'], ['a:env', 'Environment', 'env'], ['a:loggers', 'Loggers', 'loggers'],
+  ];
+
+  function tabIsOn(id) {
+    if (id === 'console' || id === 'config') return state.tab === id;
+    return state.tab === 'actuator' && 'a:' + state.actuator.tab === id;
+  }
+
+  function setTab(id) {
+    if (id.indexOf('a:') === 0) {
+      state.tab = 'actuator';
+      if (state.actuator.tab !== id.slice(2)) { state.actuator.tab = id.slice(2); state.actuator.data = null; state.actuator.error = null; state.actuator.filter = ''; }
+    } else state.tab = id;
+    remember();
+    drawMain();
+  }
+
   function drawHead() {
     var app = state.selected ? appById(state.selected) : null;
     var headEl = $('head');
     if (!app || !headEl) return;
     var run = runFor(app);
     var live = isLive(run);
+    var up = run && run.status === 'up';
     var cls = run ? statusClass(run.status) : '';
     var jdk = jdkFor(app);
-    var url = run && run.port && run.status === 'up' ? (run.scheme || 'http') + '://localhost:' + run.port + (run.contextPath || '') : '';
+    var url = up && run.port ? (run.scheme || 'http') + '://localhost:' + run.port + (run.contextPath || '') : '';
+    var starting = Boolean(state.starting[app.dir]);
+    var stopping = run && run.status === 'stopping';
+
+    var tabs = '<span class="tabs">' + TABS.map(function (t) {
+      return '<span class="tab' + (tabIsOn(t[0]) ? ' is-on' : '') + '" data-tab="' + t[0] + '">' + (t[2] && ICONS[t[2]] ? icon(t[2], 14) : '') + t[1] + '</span>';
+    }).join('') + '</span>';
 
     var head =
-      '<div class="head">' +
-        '<h2>' + esc(app.name) + '</h2>' +
-        '<span class="tag">' + esc(app.tool + (app.wrapper ? ' wrapper' : '')) + '</span>' +
-        (app.javaVersion ? '<span class="tag" title="' + esc(jdk ? jdk.home : 'no matching JDK found') + '">Java ' + esc(app.javaVersion) + (jdk ? ' → ' + esc(jdk.version || jdk.name) : ' — not found') + '</span>' : '') +
-        (app.module ? '<span class="tagline">' + esc(app.modulePath || app.module) + '</span>' : '') +
-        '<span class="pill ' + cls + '">' + esc(statusWords(run)) + '</span>' +
-        (url ? '<span class="url" id="url" title="Copy">' + esc(url) + '</span>' : '') +
-        (live && run.debugPort
-          ? '<span class="pill ' + (run.debugListening ? 'up' : 'busy') + '" title="' + esc(run.debugListening ? 'The JVM is listening for a debugger on localhost:' + run.debugPort + '. Attach IntelliJ with Remote JVM Debug, or jdb here.' : 'Starting with the debugger on localhost:' + run.debugPort) + '">debug :' + esc(run.debugPort) + '</span>'
-          : '') +
-        '<span class="spacer"></span>' +
+      '<div class="bar">' +
         (live
-          ? '<button class="btn bad" id="stop"' + (run.status === 'stopping' ? ' disabled' : '') + '>Stop</button>' +
-            '<button class="btn" id="restart"' + (run.status === 'stopping' ? ' disabled' : '') + '>Restart</button>' +
-            (run.debugPort ? '<button class="btn" id="jdb" title="The JDK\'s own debugger, in a terminal, attached to this JVM">jdb</button>' : '')
-          : '<button class="btn go" id="run"' + (state.starting[app.dir] ? ' disabled' : '') + '>Run</button>' +
-            '<button class="btn go" id="debug" title="Run with the JVM listening for a debugger on localhost"' + (state.starting[app.dir] ? ' disabled' : '') + '>Debug</button>') +
-        '<button class="btn" id="shell" title="A terminal in this folder, with this JDK">Shell</button>' +
-        '<button class="btn" id="ask"' + (run ? '' : ' disabled title="Run it first"') + '>Ask Claude</button>' +
+          ? ib('restart', 'rerun', 'Rerun ' + app.name, 'go', stopping) + ib('restartDebug', 'rerunDebug', 'Rerun in debug mode', 'go', stopping)
+          : ib('run', 'rerun', 'Run ' + app.name, 'go', starting) + ib('debug', 'rerunDebug', 'Debug ' + app.name, 'go', starting)) +
+        ib('stop', 'stop', 'Stop', 'stop', !live || stopping) +
+        '<span class="sep"></span>' +
+        ib('dump', 'camera', 'Thread dump', tabIsOn('a:threaddump') ? 'on' : '', !up) +
+        ib('browser', 'exit', url ? 'Open ' + url + ' in the browser' : 'Open in the browser, once it is up', '', !url) +
+        ib('metricsBtn', 'gauge', 'Metrics', tabIsOn('a:metrics') ? 'on' : '', !up) +
+        '<span class="sep"></span>' +
+        ib('shell', 'terminal', 'A terminal in this folder, with this JDK') +
+        (live && run.debugPort ? ib('debugger', 'debug', 'Debugger: breakpoints, stack and variables of this JVM on :' + run.debugPort) + ib('jdb', 'terminal', 'jdb in a terminal, attached to this JVM on :' + run.debugPort) : '') +
+        ib('ask', 'claude', 'Ask Claude about this run', '', !run) +
+        ib('cfg', 'gear', 'Run configuration', state.tab === 'config' ? 'on' : '') +
+        tabs +
+        '<span class="status">' +
+          (app.javaVersion ? '<span class="tag" title="' + esc(jdk ? jdk.home : 'no matching JDK found') + '">Java ' + esc(app.javaVersion) + (jdk ? ' → ' + esc(jdk.version || jdk.name) : ' — not found') + '</span>' : '') +
+          '<span class="pill ' + cls + '">' + esc(statusWords(run)) + '</span>' +
+          (url ? '<span class="url" id="url" title="Copy">' + esc(url) + '</span>' : '') +
+          (live && run.debugPort
+            ? '<span class="pill ' + (run.debugListening ? 'up' : 'busy') + '" title="' + esc(run.debugListening ? 'The JVM is listening for a debugger on localhost:' + run.debugPort + '. Attach IntelliJ with Remote JVM Debug, or jdb here.' : 'Starting with the debugger on localhost:' + run.debugPort) + '">debug :' + esc(run.debugPort) + '</span>'
+            : '') +
+        '</span>' +
       '</div>';
     headEl.innerHTML = head;
 
@@ -598,7 +891,6 @@
     var reasonEl = $('reason');
     if (reasonEl && reasonEl.innerHTML !== reason) reasonEl.innerHTML = reason;
 
-    // The tools' state, without rebuilding the row the filter is typed into.
     var el;
     if ((el = $('save'))) el.disabled = !run;
     if ((el = $('clear'))) el.disabled = !(run && !live);
@@ -618,24 +910,59 @@
     // A restart keeps the debugger if this run had one.
     if ((el = $('restart'))) el.onclick = function () { state.restarting[app.dir] = Boolean(run.debugPort); stop(run); draw(); };
     if ((el = $('jdb'))) el.onclick = function () { debuggerFor(app, run); };
+    if ((el = $('debugger'))) el.onclick = function () { host.emit('openDebugger', { id: run.id }); };
     if ((el = $('shell'))) el.onclick = function () { shell(app); };
     if ((el = $('ask'))) el.onclick = function () { ask(run); };
     if ((el = $('url'))) el.onclick = function () { host.emit('copy', { text: el.textContent }); say('Copied ' + el.textContent); };
+    if ((el = $('restartDebug'))) el.onclick = function () { state.restarting[app.dir] = true; stop(run); draw(); };
+    if ((el = $('dump'))) el.onclick = function () { setTab('a:threaddump'); };
+    if ((el = $('metricsBtn'))) el.onclick = function () { setTab('a:metrics'); };
+    if ((el = $('cfg'))) el.onclick = function () { setTab(state.tab === 'config' ? 'console' : 'config'); };
+    if ((el = $('browser'))) el.onclick = function () {
+      if (run && run.port) host.emit('openLocal', { port: run.port, path: (run.contextPath || '') + '/', scheme: run.scheme || 'http' });
+    };
+    var tabs = document.querySelectorAll('.bar .tab');
+    for (var i = 0; i < tabs.length; i += 1) {
+      tabs[i].onclick = function (event) { setTab(event.currentTarget.getAttribute('data-tab')); };
+    }
+  }
+
+  /** The tools down the right side, for what the pane is showing: the way an IDE's console has them. */
+  function drawSide(app, run) {
+    var side = $('side');
+    if (!side) return;
+    var live = isLive(run);
+    if (state.tab === 'console') {
+      side.innerHTML = ib('sTop', 'up', 'To the top') + ib('sEnd', 'down', 'To the end') +
+        ib('sWrap', 'wrap', 'Soft-wrap lines', state.wrap ? 'on' : '') + ib('follow', 'toEnd', 'Scroll to the end as it prints', state.follow ? 'on' : '') +
+        '<span class="sep"></span>' + ib('save', 'save', 'Save the console…', '', !run) + ib('clear', 'trash', 'Forget this run and its console', '', !(run && !live));
+    } else if (state.tab === 'actuator') {
+      side.innerHTML = ib('sRefresh', 'refresh', 'Ask again') + '<span class="sep"></span>' + ib('sExpand', 'expand', 'Expand all') + ib('sCollapse', 'collapse', 'Collapse all');
+    } else side.innerHTML = '';
+    var el;
+    if ((el = $('sTop'))) el.onclick = function () { var pane = $('pane'); if (pane) pane.scrollTop = 0; state.follow = false; drawSide(app, run); wireTools(app, run); };
+    if ((el = $('sEnd'))) el.onclick = function () { scrollToEnd(); };
+    if ((el = $('sWrap'))) el.onclick = function () { state.wrap = !state.wrap; var c = $('console'); if (c) c.classList.toggle('nowrap', !state.wrap); el.classList.toggle('on', state.wrap); };
+    if ((el = $('sRefresh'))) el.onclick = function () { if (run) { delete state.actuator.cache[run.id + '|' + state.actuator.tab]; state.actuator.data = null; drawActuator(app, run); } };
+    if ((el = $('sExpand'))) el.onclick = function () { state.actuator.open = {}; state.actuator.all = true; drawActuatorBody(run); };
+    if ((el = $('sCollapse'))) el.onclick = function () { state.actuator.open = {}; state.actuator.all = false; drawActuatorBody(run); };
   }
 
   /** The tab row and the console tools. Wired once per `drawMain`, and they read the state when clicked. */
   function wireTools(app, run) {
     var el;
-    var tabs = document.querySelectorAll('.tabs .tab');
-    for (var i = 0; i < tabs.length; i += 1) {
-      tabs[i].onclick = function (event) { state.tab = event.currentTarget.getAttribute('data-tab'); remember(); drawMain(); };
-    }
     if ((el = $('filter'))) {
       el.oninput = function () {
-        state.filter = el.value;
-        // A rebuild per keystroke is a rebuild of five thousand lines per keystroke.
-        clearTimeout(state.filterTimer);
-        state.filterTimer = setTimeout(function () { rebuildConsole(runFor(app)); }, 150);
+        var value = el.value;
+        if (state.tab === 'console') {
+          state.filter = value;
+          // A rebuild per keystroke is a rebuild of five thousand lines per keystroke.
+          clearTimeout(state.filterTimer);
+          state.filterTimer = setTimeout(function () { rebuildConsole(runFor(app)); }, 150);
+        } else {
+          clearTimeout(state.actuator.filterTimer);
+          state.actuator.filterTimer = setTimeout(function () { state.actuator.filter = value; drawActuatorBody(runFor(app)); }, 120);
+        }
       };
     }
     if ((el = $('follow'))) el.onclick = function () { state.follow = !state.follow; remember(); el.classList.toggle('on', state.follow); if (state.follow) scrollToEnd(); };
@@ -661,7 +988,14 @@
         '.<br><br>The console appears here, and the panel reads it: the port it takes, when it is up, and why when it is not.</div>';
       return;
     }
-    pane.innerHTML = '<pre id="console"></pre>';
+    pane.innerHTML = '<pre id="console"' + (state.wrap ? '' : ' class="nowrap"') + '></pre>';
+    // Ask Claude about one problem in the log: the line it starts on.
+    pane.onclick = function (event) {
+      var button = event.target.closest('.ask-line');
+      if (!button) return;
+      ask(runFor(app), button.getAttribute('data-ask'));
+      say('Claude is looking at that line.');
+    };
     rebuildConsole(run);
   }
 
@@ -685,8 +1019,21 @@
       if (filter && line.text.toLowerCase().indexOf(filter) < 0) continue;
       html += lineHtml(line);
     }
-    pre.innerHTML = html;
+    pre.innerHTML = html + finalLine(run);
     if (state.follow) scrollToEnd();
+  }
+
+  var SIGNALS = { SIGHUP: 1, SIGINT: 2, SIGQUIT: 3, SIGKILL: 9, SIGTERM: 15 };
+  /** How a finished run ended, the way an IDE's console says it, kept under the last line. */
+  function finalLine(run) {
+    if (!run || !run.done) return '';
+    var code = run.code;
+    var signal = run.signal;
+    var number = signal && SIGNALS[signal] ? SIGNALS[signal] : null;
+    var exit = code != null ? code : number ? 128 + number : null;
+    var text = 'Process finished' + (exit != null ? ' with exit code ' + exit : '') +
+      (signal ? ' (interrupted by signal ' + (number || '?') + ':' + signal + ')' : '');
+    return '<span class="l app final">\n' + esc(text) + '</span>';
   }
 
   function lineHtml(line) {
@@ -694,7 +1041,51 @@
     var text = line.text;
     var cr = text.lastIndexOf('\r');
     if (cr >= 0) text = text.slice(cr + 1);
-    return '<span class="l' + (line.stream === 'err' ? ' err' : line.stream === 'app' ? ' app' : '') + '">' + ansiToHtml(text) + '</span>';
+    var cls = 'l' + (line.stream === 'err' ? ' err' : line.stream === 'app' ? ' app' : '');
+    var parsed = line.stream === 'app' ? null : logHtml(text);
+    var issue = line.stream !== 'app' && isIssue(text);
+    return '<span class="' + cls + (issue ? ' issue' : '') + '">' + (parsed || ansiToHtml(text)) +
+      (issue ? '<button class="ask-line" data-ask="' + esc(text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').slice(0, 500)) + '" title="Ask Claude">' + icon('claude', 13) + '<span>Ask Claude</span></button>' : '') + '</span>';
+  }
+
+  /** A line worth asking about: an error, an exception, its cause, a failed start or build. */
+  function isIssue(raw) {
+    var text = raw.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
+    if (/^\s+at |^\s+\.\.\. \d+ (more|common)/.test(text)) return false;
+    return /\b(ERROR|FATAL)\b/.test(text) || /^(Caused by: |Exception in thread )/.test(text) ||
+      /^[\w.$]+(Exception|Error)(: |$)/.test(text) || /APPLICATION FAILED TO START|BUILD FAILURE|BUILD FAILED/.test(text);
+  }
+
+  /*
+   * A Spring Boot log line in its parts, coloured the way an IDE's console
+   * colours them: the level by how bad it is, the process id, the thread, the
+   * logger with its class underlined, and the message as it was written.
+   *
+   *   2026-12-15T12:51:51.596-07:00  INFO 88791 --- [app] [  restartedMain] c.t.gateway.Gateway : Started
+   */
+  var LOG_LINE = /^(\d{4}-\d\d-\d\d[T ][\d:.,]+(?:Z|[+-]\d\d:?\d\d)?)(\s+)(TRACE|DEBUG|INFO|WARN|ERROR|FATAL)(\s+)(\d+)(\s+---\s+)((?:\[[^\]]*\]\s*)+)(\S+)(\s+:\s)([\s\S]*)$/;
+  var STACK_LINE = /^(\s+at\s+)([\w$.<>\/]+)\(([^)]*)\)(.*)$/;
+  function logHtml(raw) {
+    var text = raw.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
+    var m = LOG_LINE.exec(text);
+    if (m) {
+      var logger = m[8];
+      var dot = logger.lastIndexOf('.');
+      var loggerHtml = dot > 0
+        ? esc(logger.slice(0, dot + 1)) + '<span class="lg-cls">' + esc(logger.slice(dot + 1)) + '</span>'
+        : '<span class="lg-cls">' + esc(logger) + '</span>';
+      return '<span class="lg-ts">' + esc(m[1]) + '</span>' + m[2] +
+        '<span class="lg-lv ' + m[3] + '">' + m[3] + '</span>' + m[4] +
+        '<span class="lg-pid">' + m[5] + '</span>' +
+        '<span class="lg-sep">' + esc(m[6]) + '</span>' +
+        '<span class="lg-th">' + esc(m[7]) + '</span>' +
+        '<span class="lg-lg" title="' + esc(logger) + '">' + loggerHtml + '</span>' +
+        '<span class="lg-sep">' + esc(m[9]) + '</span>' +
+        (m[3] === 'ERROR' || m[3] === 'FATAL' ? '<span class="lg-lv ERROR" style="font-weight:400">' + esc(m[10]) + '</span>' : esc(m[10]));
+    }
+    var st = STACK_LINE.exec(text);
+    if (st) return '<span class="lg-at">' + esc(st[1] + st[2]) + '(</span><span class="lg-src">' + esc(st[3]) + '</span><span class="lg-at">)' + esc(st[4]) + '</span>';
+    return null;
   }
 
   function scrollToEnd() {
@@ -829,6 +1220,8 @@
           '<label><input type="checkbox" name="debugSuspend"' + (config.debugSuspend ? ' checked' : '') + '> wait for a debugger before running</label>' +
           '<div class="hint" style="flex-basis:100%">On localhost only. The <b>Debug</b> button does this once; the port moves up if that one is taken. Attach IntelliJ with a Remote JVM Debug configuration, or press <b>jdb</b> once it is up.</div>' +
         '</div>' +
+        '<label class="k">Actuator</label><div><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="exposeActuator"' + (config.exposeActuator ? ' checked' : '') + '> open beans, mappings, environment and loggers to this panel when run from here</label>' +
+          '<div class="hint">Like an IDE does for its Services window: only for runs started here; environment values stay masked.</div></div>' +
         '<div class="command" id="command"></div>' +
         '<div></div><div class="saved" id="saved"></div>' +
       '</form>';
@@ -867,6 +1260,8 @@
       debug: form.elements.debug.checked,
       debugPort: Number(form.elements.debugPort.value) || 5005,
       debugSuspend: form.elements.debugSuspend.checked,
+      listed: configOf(app).listed,
+      exposeActuator: form.elements.exposeActuator ? form.elements.exposeActuator.checked : true,
     };
     state.configs[app.dir] = config;
     var build = form.querySelector('input[name=build]').parentNode;
@@ -884,7 +1279,7 @@
     // The sidebar's port for this application, without rebuilding the sidebar.
     var item = document.querySelector('nav .item[data-app="' + app.dir.replace(/"/g, '&quot;') + '"] .port');
     var current = runFor(app);
-    if (item) item.textContent = current && current.port ? ':' + current.port : ':' + expectedPort(app);
+    if (item) item.textContent = current && current.port ? ':' + current.port : portLabel(app);
   }
 
   /* ----- the actuator ----- */
@@ -894,36 +1289,47 @@
   function drawActuator(app, run) {
     var pane = $('pane');
     if (!run || run.status !== 'up') {
-      pane.innerHTML = '<div class="note">The actuator can be read once the application is up.' +
-        (app.actuator ? '' : ' This one does not seem to have <code>spring-boot-starter-actuator</code>; add it to read health, mappings, beans and loggers here.') + '</div>';
+      pane.innerHTML = '<div class="center-note">' + (app.actuator
+        ? 'Run ' + esc(app.name) + ' to see its ' + esc(tabLabel()) + ' here.'
+        : 'This application does not seem to have <code>spring-boot-starter-actuator</code>. Add it to read beans, health, mappings and the environment here.') + '</div>';
       return;
     }
-    var sub = '<div class="sub">';
-    for (var i = 0; i < ACTUATOR_TABS.length; i += 1) {
-      sub += '<button class="btn small' + (state.actuator.tab === ACTUATOR_TABS[i][0] ? ' on' : '') + '" data-act="' + ACTUATOR_TABS[i][0] + '">' + ACTUATOR_TABS[i][1] + '</button>';
-    }
-    sub += '<button class="btn small" id="act-refresh" title="Ask again">↻</button>';
-    sub += '<input id="act-filter" placeholder="filter" value="' + esc(state.actuator.filter) + '">';
-    sub += '</div>';
-    pane.innerHTML = sub + '<div class="act" id="act"></div>';
-    var buttons = pane.querySelectorAll('[data-act]');
-    for (var b = 0; b < buttons.length; b += 1) {
-      buttons[b].onclick = function (event) {
-        state.actuator.tab = event.currentTarget.getAttribute('data-act');
-        state.actuator.data = null; state.actuator.error = null; state.actuator.filter = '';
-        remember();
-        drawActuator(app, run);
-      };
-    }
-    $('act-refresh').onclick = function () { delete state.actuator.cache[run.id + '|' + state.actuator.tab]; state.actuator.data = null; drawActuator(app, run); };
-    $('act-filter').oninput = function () {
-      var value = this.value;
-      // A table of thousands of rows is not rebuilt per keystroke.
-      clearTimeout(state.actuator.filterTimer);
-      state.actuator.filterTimer = setTimeout(function () { state.actuator.filter = value; drawActuatorBody(run); }, 120);
+    pane.innerHTML = '<div class="act" id="act"></div>';
+    var act = $('act');
+    act.onclick = function (event) {
+      var ctxCell = event.target.closest('[data-ctx]');
+      if (ctxCell) { state.actuator.beanContext = ctxCell.getAttribute('data-ctx'); state.actuator.bean = null; drawActuatorBody(run); return; }
+      var beanCell = event.target.closest('[data-bean]');
+      if (beanCell) { state.actuator.bean = beanCell.getAttribute('data-bean'); drawActuatorBody(run); return; }
+      var row = event.target.closest('[data-node]');
+      if (row) {
+        var key = row.getAttribute('data-node');
+        state.actuator.open[key] = !isOpen(key, row.getAttribute('data-default') === '1');
+        drawActuatorBody(run);
+        return;
+      }
+      var path = event.target.closest('[data-path]');
+      if (path && run.port) host.emit('openLocal', { port: run.port, path: (run.contextPath || '') + path.getAttribute('data-path'), scheme: run.scheme || 'http' });
     };
     if (state.actuator.data && state.actuator.forRun === run.id && !state.actuator.error) drawActuatorBody(run);
     else loadActuator(run);
+  }
+
+  function tabLabel() {
+    var t = TABS.filter(function (x) { return x[0] === 'a:' + state.actuator.tab; })[0];
+    return t ? t[1].toLowerCase() : state.actuator.tab;
+  }
+
+  /** Whether a node of a tree is open: as the person left it, else as Expand all / Collapse all said, else its default. */
+  function isOpen(key, byDefault) {
+    if (state.actuator.open[key] !== undefined) return state.actuator.open[key];
+    if (state.actuator.all !== undefined && state.actuator.all !== null) return state.actuator.all;
+    return byDefault;
+  }
+
+  function node(key, depth, open, can, inner) {
+    return '<div class="row' + (can ? ' can' : '') + '" style="padding-left:' + (8 + depth * 16) + 'px"' + (can ? ' data-node="' + esc(key) + '" data-default="' + (open ? 1 : 0) + '"' : '') + '>' +
+      '<span class="caret">' + (can ? (isOpen(key, open) ? '▾' : '▸') : '') + '</span>' + inner + '</div>';
   }
 
   function loadActuator(run) {
@@ -964,11 +1370,12 @@
     var filter = state.actuator.filter.toLowerCase();
     var tabName = state.actuator.tab;
     var html = '';
-    if (tabName === 'health') html = healthHtml(data);
+    if (tabName === 'health') html = healthTree(data, filter);
+    else if (tabName === 'threaddump') html = threadsTree(data, filter);
     else if (tabName === 'info') html = '<pre class="d">' + esc(JSON.stringify(data, null, 2)) + '</pre>';
-    else if (tabName === 'mappings') html = mappingsHtml(data, filter);
-    else if (tabName === 'beans') html = beansHtml(data, filter);
-    else if (tabName === 'env') html = envHtml(data, filter);
+    else if (tabName === 'mappings') html = mappingsTable(data, filter);
+    else if (tabName === 'beans') html = beansTree(data, filter);
+    else if (tabName === 'env') html = envTree(data, filter);
     else if (tabName === 'loggers') html = loggersHtml(data, filter);
     else if (tabName === 'metrics') html = metricsHtml(data, filter);
     act.innerHTML = html || '<div class="faint">nothing</div>';
@@ -1112,6 +1519,183 @@
     return html;
   }
 
+  /* --- the actuator, drawn the way an IDE's Services window draws it --- */
+
+  function statusMark(status) {
+    if (status === 'UP') return '<span class="ok">✓</span>';
+    if (status === 'DOWN' || status === 'OUT_OF_SERVICE') return '<span class="bad">✗</span>';
+    return '<span class="unk">?</span>';
+  }
+
+  function healthTree(data, filter) {
+    if (!data) return '';
+    var html = '<div class="tree">';
+    html += node('h:application', 0, true, false, statusMark(data.status) + '<span class="k">application</span>');
+    if (data.groups && data.groups.length) html += node('h:groups', 1, false, false, '<span class="faint">groups:</span> <span class="k">[' + esc(data.groups.join(', ')) + ']</span>');
+    var parts = data.components || {};
+    if (!data.components && data.details) {
+      Object.keys(data.details).forEach(function (k) { if (isHealth(data.details[k])) parts[k] = data.details[k]; });
+    }
+    var walk = function (name, part, depth, key) {
+      if (filter && name.toLowerCase().indexOf(filter) < 0 && depth === 1) return '';
+      var nested = Object.assign({}, part.components);
+      var plain = {};
+      Object.keys(part.details || {}).forEach(function (k) {
+        if (isHealth(part.details[k])) nested[k] = part.details[k]; else plain[k] = part.details[k];
+      });
+      var can = Object.keys(nested).length > 0 || Object.keys(plain).length > 0;
+      var out = node(key, depth, false, can, statusMark(part.status) + '<span class="k">' + esc(name) + '</span>');
+      if (can && isOpen(key, false)) {
+        Object.keys(plain).forEach(function (k) {
+          var v = plain[k];
+          out += node(key + '/' + k, depth + 1, false, false, '<span class="faint">' + esc(k) + ':</span> <span class="v">' + esc(typeof v === 'object' ? JSON.stringify(v) : String(v)) + '</span>');
+        });
+        Object.keys(nested).sort().forEach(function (k) { out += walk(k, nested[k], depth + 1, key + '/' + k); });
+      }
+      return out;
+    };
+    Object.keys(parts).sort().forEach(function (name) { html += walk(name, parts[name], 1, 'h:' + name); });
+    return html + '</div>';
+  }
+
+  /**
+   * Beans the way an IDE's Services window shows them: the contexts, then the
+   * beans of the one picked, then what the bean picked is — its type, scope,
+   * where it was defined, what it depends on and what depends on it. A
+   * dependency is a link to that bean.
+   */
+  function beansTree(data, filter) {
+    var contexts = (data && data.contexts) || {};
+    var names = Object.keys(contexts);
+    if (!names.length) return '';
+    var ctx = state.actuator.beanContext && contexts[state.actuator.beanContext] ? state.actuator.beanContext : names[0];
+    var beans = contexts[ctx].beans || {};
+    var all = Object.keys(beans).sort(function (a, b) {
+      return shortClass(a).toLowerCase() < shortClass(b).toLowerCase() ? -1 : 1;
+    });
+    var list = all.filter(function (n) { return !filter || (n + ' ' + (beans[n].type || '')).toLowerCase().indexOf(filter) >= 0; });
+    var picked = state.actuator.bean && beans[state.actuator.bean] ? state.actuator.bean : null;
+    var html = '<div class="cols">';
+    html += '<div class="col ctx">' + names.map(function (n) {
+      return '<div class="cell' + (n === ctx ? ' is-on' : '') + '" data-ctx="' + esc(n) + '">' + icon('beans', 13) + '<span>' + esc(n) + '</span><span class="more">▸</span></div>';
+    }).join('') + '</div>';
+    html += '<div class="col list">' + list.slice(0, 3000).map(function (n) {
+      var label = beanLabel(n, beans[n]);
+      return '<div class="cell' + (n === picked ? ' is-on' : '') + '" data-bean="' + esc(n) + '" title="' + esc(beans[n].type || n) + '">' + classMark() + '<span>' + esc(label) + '</span><span class="more">▸</span></div>';
+    }).join('') + (list.length > 3000 ? '<div class="cell faint">… filter to see the rest</div>' : '') + '</div>';
+    html += '<div class="col info">' + (picked ? beanInfo(picked, beans) : '<div class="center-note">Nothing selected</div>') + '</div>';
+    return html + '</div>';
+  }
+
+  function classMark() {
+    return '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="#3d8fd1"/><text x="8" y="8.6" text-anchor="middle" dominant-baseline="central" font-size="8.6" font-weight="700" fill="#fff" font-family="system-ui,sans-serif">C</text></svg>';
+  }
+
+  /** A bean as an IDE names it: its class, and where it came from when the name says more. */
+  function beanLabel(name, bean) {
+    var type = bean.type ? shortClass(bean.type.replace(/\$\$.*$/, '')) : shortClass(name);
+    var inner = /\$([A-Z]\w*)$/.exec(bean.type || '');
+    if (inner) return inner[1] + ' in ' + shortClass(bean.type.replace(/\$.*$/, ''));
+    return type;
+  }
+
+  function beanInfo(name, beans) {
+    var b = beans[name];
+    var users = Object.keys(beans).filter(function (n) { return (beans[n].dependencies || []).indexOf(name) >= 0; });
+    var row = function (k, v) { return '<div class="kv"><span class="k">' + k + '</span><span class="v">' + v + '</span></div>'; };
+    var link = function (n) { return beans[n] ? '<span class="bean-link" data-bean="' + esc(n) + '">' + esc(beanLabel(n, beans[n])) + '</span>' : '<span class="faint">' + esc(n) + '</span>'; };
+    return '<div class="bean-info">' +
+      '<div class="bean-title">' + classMark() + '<b>' + esc(beanLabel(name, b)) + '</b></div>' +
+      row('Bean', esc(name)) +
+      row('Type', esc(b.type || '')) +
+      row('Scope', esc(b.scope || 'singleton')) +
+      (b.resource ? row('Defined in', esc(String(b.resource).replace(/^(file|class path resource) \[|\]$/g, ''))) : '') +
+      (b.aliases && b.aliases.length ? row('Aliases', esc(b.aliases.join(', '))) : '') +
+      row('Depends on', (b.dependencies || []).length ? (b.dependencies || []).map(link).join('<br>') : '<span class="faint">nothing</span>') +
+      row('Used by', users.length ? users.slice(0, 200).map(link).join('<br>') : '<span class="faint">nothing</span>') +
+      '</div>';
+  }
+
+  function mappingsTable(data, filter) {
+    var rows = [];
+    var contexts = (data && data.contexts) || {};
+    Object.keys(contexts).forEach(function (ctx) {
+      var m = contexts[ctx].mappings || {};
+      var groups = [m.dispatcherServlets || {}, m.dispatcherHandlers || {}];
+      groups.forEach(function (group) {
+        Object.keys(group).forEach(function (g) {
+          (group[g] || []).forEach(function (entry) {
+            var d = entry.details || {};
+            var c = d.requestMappingConditions || {};
+            var methods = c.methods || [];
+            var patterns = c.patterns || (entry.predicate ? [String(entry.predicate).replace(/^\{?(?:[A-Z]+ )?/, '').replace(/\}$/, '')] : ['']);
+            var handler = d.handlerMethod ? shortClass(d.handlerMethod.className) + '#' + d.handlerMethod.name : '';
+            patterns.forEach(function (p) { rows.push({ path: p, methods: methods, handler: handler }); });
+          });
+        });
+      });
+    });
+    rows.sort(function (a, b) { return a.path < b.path ? -1 : a.path > b.path ? 1 : 0; });
+    var html = '<table class="maps"><tr><th>Path ↑</th><th>Handler</th></tr>';
+    var n = 0;
+    rows.forEach(function (r) {
+      if (filter && (r.path + ' ' + r.handler + ' ' + r.methods.join(',')).toLowerCase().indexOf(filter) < 0) return;
+      n += 1;
+      var openable = !r.methods.length || r.methods.indexOf('GET') >= 0;
+      html += '<tr class="' + (r.handler ? 'handled' : '') + '"><td><span class="' + (openable && r.path.charAt(0) === '/' ? 'p" data-path="' + esc(r.path) + '" title="Open in the browser' : '') + '">' + esc(r.path) + '</span>' +
+        (r.methods.length ? '<span class="m">[' + esc(r.methods.join(', ')) + ']</span>' : '') + '</td><td>' + esc(r.handler) + '</td></tr>';
+    });
+    return html + '</table><div class="faint" style="padding:6px 10px">' + n + ' of ' + rows.length + '</div>';
+  }
+
+  function envTree(data, filter) {
+    if (!data) return '';
+    var html = '<div class="tree">';
+    html += node('e:profiles', 0, false, false, icon('spring', 14) + '<span class="faint">Active profiles:</span> <span class="k">' + esc((data.activeProfiles || []).join(', ') || 'none') + '</span>');
+    var sources = data.propertySources || [];
+    var hidden = 0;
+    sources.forEach(function (src) {
+      var props = src.properties || {};
+      var keys = Object.keys(props).sort();
+      var matching = keys.filter(function (k) {
+        var v = props[k] && props[k].value != null ? String(props[k].value) : '';
+        if (v === '******') hidden += 1;
+        return !filter || (k + '=' + v).toLowerCase().indexOf(filter) >= 0;
+      });
+      if (filter && !matching.length) return;
+      var key = 'e:' + src.name;
+      var isFile = /\.(ya?ml|properties)/.test(src.name);
+      var label = isFile ? (/\[([^\]]+)\]/.exec(src.name) || [0, src.name])[1].split('/').pop() : src.name;
+      html += node(key, 0, Boolean(filter), keys.length > 0, icon(isFile ? 'spring' : 'prop', 14) + '<span class="k" title="' + esc(src.name) + '">' + esc(label) + '</span>');
+      if (keys.length && isOpen(key, Boolean(filter))) {
+        matching.slice(0, 800).forEach(function (k) {
+          var v = props[k] && props[k].value != null ? String(props[k].value) : '';
+          html += node(key + '/' + k, 1, false, false, '<span class="k">' + esc(k) + '</span> <span class="faint">=</span> <span class="v">' + esc(v) + '</span>');
+        });
+      }
+    });
+    if (hidden) html += '<div class="note">Some values are hidden. Set <code>management.endpoint.env.show-values=always</code> to see them here.</div>';
+    return html + '</div>';
+  }
+
+  function threadsTree(data, filter) {
+    var threads = (data && data.threads) || [];
+    var html = '<div class="tree">';
+    threads.slice().sort(function (a, b) { return String(a.threadName).localeCompare(String(b.threadName)); }).forEach(function (t) {
+      if (filter && String(t.threadName).toLowerCase().indexOf(filter) < 0) return;
+      var key = 't:' + t.threadId;
+      var colour = t.threadState === 'RUNNABLE' ? 'ok' : t.threadState === 'BLOCKED' ? 'bad' : 'unk';
+      var frames = t.stackTrace || [];
+      html += node(key, 0, false, frames.length > 0, '<span class="' + colour + '">●</span><span class="k">' + esc(t.threadName) + '</span><span class="faint">' + esc(t.threadState) + '</span>');
+      if (frames.length && isOpen(key, false)) {
+        frames.slice(0, 60).forEach(function (f, i) {
+          html += node(key + '/' + i, 1, false, false, '<span class="lg-at">at ' + esc((f.className || '') + '.' + (f.methodName || '')) + '(</span><span class="lg-src">' + esc((f.fileName || '?') + ':' + (f.lineNumber || '?')) + '</span><span class="lg-at">)</span>');
+        });
+      }
+    });
+    return html + '</div>';
+  }
+
   var LEVELS = ['TRACE', 'DEBUG', 'INFO', 'WARN', 'ERROR', 'OFF'];
   function loggersHtml(data, filter) {
     if (!data || !data.loggers) return '';
@@ -1200,7 +1784,37 @@
    * Doing things.
    * ---------------------------------------------------------------------- */
 
+  /** The dashboard's Run: every ticked service that is not running already. */
+  function runChecked(debug) {
+    listedApps().forEach(function (a) {
+      if (state.unchecked[a.dir]) return;
+      var run = runFor(a);
+      if (isLive(run)) return;
+      start(a, debug);
+    });
+  }
+
+  function rerunChecked() {
+    listedApps().forEach(function (a) {
+      if (state.unchecked[a.dir]) return;
+      var run = runFor(a);
+      if (isLive(run)) { state.restarting[a.dir] = Boolean(run.debugPort); stop(run); }
+      else start(a, false);
+    });
+    draw();
+  }
+
+  function stopAll(onlyChecked) {
+    listedApps().forEach(function (a) {
+      if (onlyChecked && state.unchecked[a.dir]) return;
+      var run = runFor(a);
+      if (isLive(run)) stop(run);
+    });
+  }
+
   function start(app, debug) {
+    // Started is added: it stays in the list after it stops, the way a run configuration does.
+    if (!configOf(app).listed) setListed(app, true);
     var config = configOf(app);
     var old = runFor(app);
     // Onto its console — when it is the application on screen. A restart that
@@ -1272,9 +1886,9 @@
       .catch(function (error) { say(error.message, true); });
   }
 
-  function ask(run) {
+  function ask(run, focus) {
     if (!run) return;
-    call('spring.ask', { id: run.id }).then(function (result) {
+    call('spring.ask', focus ? { id: run.id, focus: focus } : { id: run.id }).then(function (result) {
       if (result && result.delivered === false) say('The briefing is waiting for Claude to start; it lands when the session is at its prompt.');
     }).catch(function (error) { say(error.message, true); });
   }
@@ -1307,6 +1921,11 @@
       var isUp = run.status === 'up';
       if (!before || (state.tab === 'actuator' && wasUp !== isUp)) { draw(); return; }
       if (state.tab === 'console' && !state.consoles[run.id]) loadConsole(run);
+      if (state.tab === 'console' && run.done && !(before && before.done)) {
+        // The log stays as it was; the end is said under it.
+        var pre = $('console');
+        if (pre && !pre.querySelector('.final')) { pre.insertAdjacentHTML('beforeend', finalLine(run)); if (state.follow) scrollToEnd(); }
+      }
       drawHead();
       drawNav();
       return;
@@ -1390,6 +2009,7 @@
       tab: state.tab,
       follow: state.follow,
       actuatorTab: state.actuator.tab,
+      navWidth: state.navWidth || null,
     });
   }
 
@@ -1399,9 +2019,40 @@
     if (saved.tab) state.tab = saved.tab;
     if (typeof saved.follow === 'boolean') state.follow = saved.follow;
     if (saved.actuatorTab) state.actuator.tab = saved.actuatorTab;
+    if (saved.navWidth) {
+      state.navWidth = saved.navWidth;
+      var body = $('body');
+      if (body) body.style.setProperty('--nav-w', saved.navWidth + 'px');
+    }
   }
 
   $('nav').addEventListener('click', function (event) {
+    var button = event.target.closest('button');
+    if (button && button.id === 'add') { state.adding = !state.adding; drawNav(); return; }
+    if (button && button.id === 'navRunAll') { runChecked(false); return; }
+    if (button && button.id === 'navStopAll') { stopAll(); return; }
+    if (button && button.getAttribute('data-rm')) {
+      var gone = appById(button.getAttribute('data-rm'));
+      if (gone) setListed(gone, false);
+      return;
+    }
+    var adding = event.target.closest('[data-add]');
+    if (adding) {
+      var which = adding.getAttribute('data-add');
+      state.apps.forEach(function (a) {
+        if (which === '*' ? !isListed(a) : a.dir === which) setListed(a, true);
+      });
+      state.adding = false;
+      if (which !== '*') state.selected = which;
+      draw();
+      return;
+    }
+    if (event.target.closest('[data-dash]')) {
+      state.selected = '__dash__';
+      remember();
+      draw();
+      return;
+    }
     var item = event.target.closest('.item');
     if (!item) return;
     state.selected = item.getAttribute('data-app');
@@ -1413,6 +2064,34 @@
   });
 
   $('refresh').onclick = function () { load(); };
+
+  /* The divider between the list and the service, dragged; the width is kept with the panel. */
+  (function () {
+    var split = $('split');
+    var body = $('body');
+    var apply = function (w) { body.style.setProperty('--nav-w', Math.round(w) + 'px'); };
+    if (state.navWidth) apply(state.navWidth);
+    split.addEventListener('pointerdown', function (event) {
+      event.preventDefault();
+      split.setPointerCapture(event.pointerId);
+      split.classList.add('is-dragging');
+      var left = body.getBoundingClientRect().left;
+      var move = function (e) {
+        var max = Math.max(160, body.getBoundingClientRect().width - 280);
+        state.navWidth = Math.min(max, Math.max(140, e.clientX - left));
+        apply(state.navWidth);
+      };
+      var up = function () {
+        split.classList.remove('is-dragging');
+        split.removeEventListener('pointermove', move);
+        split.removeEventListener('pointerup', up);
+        remember();
+      };
+      split.addEventListener('pointermove', move);
+      split.addEventListener('pointerup', up);
+    });
+    split.addEventListener('dblclick', function () { state.navWidth = 230; apply(230); remember(); });
+  })();
 
   host.on('spring', function (payload) {
     if (!payload) return;

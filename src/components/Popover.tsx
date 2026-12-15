@@ -89,6 +89,8 @@ export function Popover({ anchorEl, anchorPoint, menu, onClose, children }: Prop
       // Clicks on the trigger are its own business — otherwise the button would
       // close the menu here and immediately reopen it on click.
       if (ref.current?.contains(target) || anchorEl?.contains(target)) return;
+      // A submenu that opened beside the menu is the menu too.
+      if ((target instanceof Element ? target : target.parentElement)?.closest('[data-menu-flyout]')) return;
       onClose();
     }
     function onKey(event: KeyboardEvent) {

@@ -2389,6 +2389,25 @@ function signatureOf(model, decl) {
   }
 }
 
+/** The innermost class, record or enum around an offset. */
+function enclosingType(model, offset) {
+  var best = null;
+  model.decls.forEach(function (d) {
+    if (!/class|record|enum|interface/.test(d.kind) || d.bodyFrom === undefined) return;
+    if (d.bodyFrom <= offset && offset <= d.bodyTo && (!best || d.bodyFrom > best.bodyFrom)) best = d;
+  });
+  return best;
+}
+
+/** A type's own fields, in the order they are declared. */
+function fieldsOf(model, owner) {
+  return model.decls.filter(function (d) {
+    return d.owner === owner.id && (d.kind === 'property' || d.kind === 'constant');
+  }).map(function (d) {
+    return { name: d.name, type: d.type, mods: d.mods || [], isStatic: d.isStatic || (d.mods || []).indexOf('static') >= 0 };
+  });
+}
+
 /* --- completion --- */
 
 var KEYWORDS_STATEMENT = ['if', 'else', 'for', 'while', 'do', 'switch', 'case', 'default', 'return', 'break', 'continue',
@@ -2940,13 +2959,15 @@ function project(params, settings) {
     var mod = modules[dir];
     var roots = Object.keys(mod.roots).sort(function (a, b) { return rootRank(mod.roots[a]) - rootRank(mod.roots[b]); });
     if (mod.implicit && !roots.length) return;
-    var label = mod.name;
+    // the folder's name, and the artifact's in brackets when they differ: `projects-ms [projectsms]`
+    var folderName = dir ? dir.split('/').pop() : rootName;
+    var label = mod.info && mod.info.artifactId && mod.info.artifactId !== folderName ? folderName + ' [' + mod.info.artifactId + ']' : folderName;
     var modNode = {
       id: 'module:' + dir,
       label: label,
       detail: mod.kind === 'maven' ? 'Maven' + (mod.info && mod.info.version ? ' · ' + mod.info.version : '') : mod.kind === 'gradle' ? 'Gradle' : '',
       icon: mod.kind === 'maven' ? 'maven-project' : mod.kind === 'gradle' ? 'gradle-project' : 'java-project',
-      path: root + (dir ? '/' + dir : ''),
+      path: joinRoot(root, dir),
       isDirectory: true,
       children: [],
       expanded: dir === '' || Object.keys(modules).length <= 3,
@@ -2960,7 +2981,7 @@ function project(params, settings) {
         label: rdir.slice(dir ? dir.length + 1 : 0),
         detail: isResources ? (r.set === 'test' ? 'test resources' : 'resources') : r.set === 'main' ? 'sources' : 'test sources',
         icon: isResources ? (r.set === 'test' ? 'test-resources-root' : 'resources-root') : r.set === 'main' ? 'source-root' : 'test-root',
-        path: root + '/' + rdir,
+        path: joinRoot(root, rdir),
         isDirectory: true,
         children: isResources ? folderTree(root, rdir, inside) : packagesOf(root, rdir, inside, showEmptyMiddle),
         expanded: r.set === 'main' && !isResources,
@@ -2969,7 +2990,7 @@ function project(params, settings) {
       if (!isResources) packageTree.push(Object.assign({}, rootNode, { id: 'pkgroot:' + rdir, label: (mod.implicit ? '' : mod.name + ' › ') + rootNode.label, children: rootNode.children }));
     });
     if (mod.buildFile) {
-      modNode.children.push({ id: 'build:' + mod.buildFile, label: mod.buildFile.split('/').pop(), icon: mod.kind === 'maven' ? 'maven-file' : 'gradle-file', path: root + '/' + mod.buildFile, children: null });
+      modNode.children.push({ id: 'build:' + mod.buildFile, label: mod.buildFile.split('/').pop(), icon: mod.kind === 'maven' ? 'maven-file' : 'gradle-file', path: joinRoot(root, mod.buildFile), children: null });
     }
     if (mod.info && mod.info.dependencies && mod.info.dependencies.length) {
       modNode.children.push({
@@ -2993,7 +3014,12 @@ function project(params, settings) {
   moduleNodes.forEach(function (m) { byDir[m.dir] = m.node; });
   var topNodes = [];
   moduleNodes.forEach(function (m) {
-    if (m.dir === '') {
+    // the folder itself, and every module imported from beside it, side by side — the way IntelliJ
+    // lists them; a module inside one of those (a copy of a build pom, a submodule) stays inside it
+    var outsideTop = m.dir.indexOf('../') === 0 && !Object.keys(byDir).some(function (other) {
+      return other !== m.dir && other.indexOf('../') === 0 && m.dir.indexOf(other + '/') === 0;
+    });
+    if (m.dir === '' || outsideTop) {
       topNodes.push(m.node);
       return;
     }
@@ -3029,6 +3055,22 @@ function countLeadingModules(node) {
 function rootRank(r) {
   var set = r.set === 'main' ? 0 : r.set === 'test' ? 2 : 4;
   return set + (r.lang === 'resources' ? 1 : 0);
+}
+
+/** `a/b/../c` as `a/c`, keeping leading `..` that leave the root. */
+function normalizePath(rel) {
+  var out = [];
+  rel.split('/').forEach(function (part) {
+    if (!part || part === '.') return;
+    if (part === '..' && out.length && out[out.length - 1] !== '..') out.pop();
+    else out.push(part);
+  });
+  return out.join('/');
+}
+
+/** A path under the root, made whole: `/ws/build` + `../api` is `/ws/api`. */
+function joinRoot(root, rel) {
+  return '/' + normalizePath(root.replace(/^\//, '') + (rel ? '/' + rel : ''));
 }
 
 /** The packages of a source root, middle packages compacted the way IntelliJ shows them. */
@@ -3069,14 +3111,14 @@ function packagesOf(root, rdir, files, noCompact) {
         label: label,
         detail: '',
         icon: 'java-package',
-        path: root + '/' + rdir + '/' + name.split('.').join('/'),
+        path: joinRoot(root, rdir + '/' + name.split('.').join('/')),
         isDirectory: true,
         children: toNodes(walk, name),
       });
     });
     node.files.slice().sort(function (a, b) { return a.file.localeCompare(b.file); }).forEach(function (f) {
       if (!/\.java$/.test(f.file) && f.file !== 'module-info.java') return;
-      out.push({ id: 'file:' + f.path, label: f.file.replace(/\.java$/, ''), icon: 'java-file', path: root + '/' + f.path, describe: true, children: null });
+      out.push({ id: 'file:' + f.path, label: f.file.replace(/\.java$/, ''), icon: 'java-file', path: joinRoot(root, f.path), describe: true, children: null });
     });
     return out;
   };
@@ -3098,10 +3140,10 @@ function folderTree(root, rdir, files) {
   var toNodes = function (node, prefix) {
     var out = [];
     Object.keys(node.children).sort().forEach(function (name) {
-      out.push({ id: 'res:' + rdir + '/' + prefix + name, label: name, icon: 'folder', path: root + '/' + rdir + '/' + prefix + name, isDirectory: true, children: toNodes(node.children[name], prefix + name + '/') });
+      out.push({ id: 'res:' + rdir + '/' + prefix + name, label: name, icon: 'folder', path: joinRoot(root, rdir + '/' + prefix + name), isDirectory: true, children: toNodes(node.children[name], prefix + name + '/') });
     });
     node.files.forEach(function (f) {
-      out.push({ id: 'file:' + f.path, label: f.file, icon: null, path: root + '/' + f.path, children: null });
+      out.push({ id: 'file:' + f.path, label: f.file, icon: null, path: joinRoot(root, f.path), children: null });
     });
     return out;
   };
@@ -3224,8 +3266,19 @@ var provider = {
     var outline = function (s) {
       return { name: s.name, kind: s.kind, from: s.from, to: s.to, selFrom: s.selFrom, selTo: s.selTo, detail: s.detail || '', deprecated: Boolean(s.deprecated), children: (s.children || []).map(outline) };
     };
+    // What can be run from here: a main method, and the class that is a Spring Boot application.
+    var runnables = [];
+    model.decls.forEach(function (d) {
+      if (d.kind === 'method' && d.name === 'main' && d.type === 'void' && (d.mods.indexOf('static') >= 0 || model.implicitClass || (d.params || []).length === 0)) {
+        runnables.push({ from: d.from, to: d.to, kind: 'main', name: 'main' });
+      }
+      if ((d.kind === 'class' || d.kind === 'record') && (d.annotations || []).indexOf('SpringBootApplication') >= 0) {
+        runnables.push({ from: d.from, to: d.to, kind: 'application', name: d.name });
+      }
+    });
     return {
       version: doc.version,
+      runnables: runnables,
       tokens: semanticTokens(model),
       symbols: model.symbols.map(outline),
       diagnostics: model.diagnostics,
@@ -3272,6 +3325,8 @@ var provider = {
         if (imp.wildcard && !imp.isStatic) candidates.push(imp.name + '.' + parts[0]);
       });
       if (!model.packageName) candidates.push(parts[0]);
+      // java.lang is imported without being written.
+      if (parts.length === 1 || /^[A-Z]/.test(parts[0])) candidates.push('java.lang.' + parts.join('.'));
       return { external: { names: candidates, simpleName: tok.v } };
     }
     return null;
@@ -3345,8 +3400,358 @@ var provider = {
     return project(params, params.settings);
   },
 
+  /**
+   * Folders outside the one that was opened that its build imports: a pom's
+   * `<module>../sibling</module>`. Relative to the root; commented-out modules
+   * are not modules, so they are not here.
+   */
+  projectRoots: function (params) {
+    var out = [];
+    var buildFiles = params.buildFiles || {};
+    Object.keys(buildFiles).forEach(function (file) {
+      if (file.split('/').pop() !== 'pom.xml') return;
+      var dir = file.split('/').slice(0, -1).join('/');
+      (readBuildFile('maven', buildFiles[file]).modules || []).forEach(function (module) {
+        var rel = normalizePath((dir ? dir + '/' : '') + module.replace(/\/pom\.xml$/, ''));
+        if (rel.indexOf('../') === 0 && out.indexOf(rel) < 0) out.push(rel);
+      });
+    });
+    return out;
+  },
+
   newFile: function (params) {
     return newFile(params);
+  },
+
+  /**
+   * Rename the symbol under the caret everywhere this file uses it: the
+   * declaration and every reference the parser resolved to it. Answered as
+   * edits; a type that names its file says so, so the app can offer to rename
+   * the file too.
+   */
+  rename: function (params) {
+    var doc = documents.get(params.uri);
+    if (!doc) return { error: 'The file is not open' };
+    var name = String(params.newName || '');
+    if (!/^[A-Za-z_$][\w$]*$/.test(name)) return { error: "'" + name + "' is not a valid Java identifier" };
+    if (RESERVED.has(name)) return { error: "'" + name + "' is a reserved word" };
+    var model = modelFor(doc, params.settings);
+    var index = tokenAt(model, params.offset);
+    if (index < 0 || model.toks[index].k !== 'id') return { error: 'Put the caret on a name to rename it' };
+    var old = model.toks[index].v;
+    var refs = provider.references(params);
+    if (!refs.length) return { error: 'Nothing to rename here' };
+    var decl = declOfToken(model, index);
+    var file = (doc.path || '').split('/').pop() || '';
+    var renamesFile = Boolean(decl && /class|interface|enum|record|annotation/.test(decl.kind) && decl.owner === null && file === old + '.java');
+    return {
+      oldName: old,
+      edits: refs.map(function (r) { return { from: r.from, to: r.to, insert: name }; }),
+      renameFile: renamesFile ? name + '.java' : null,
+    };
+  },
+
+  /** What the caret is on, for the editor's menu: a name that can be renamed, a class that can be generated into. */
+  context: function (params) {
+    var doc = documents.get(params.uri);
+    if (!doc) return null;
+    var model = modelFor(doc, params.settings);
+    var index = tokenAt(model, params.offset);
+    var tok = index >= 0 ? model.toks[index] : null;
+    var owner = enclosingType(model, params.offset);
+    return {
+      name: tok && tok.k === 'id' ? tok.v : null,
+      declaration: Boolean(tok && model.refs[index] !== undefined && model.decls[model.refs[index]].tok === index),
+      inType: owner ? owner.name : null,
+      fields: owner ? fieldsOf(model, owner).map(function (f) { return f.name; }) : [],
+    };
+  },
+
+  /** Unused imports out, the rest sorted the way IntelliJ's default layout has them: statics last. */
+  optimizeImports: function (params) {
+    var doc = documents.get(params.uri);
+    if (!doc) return null;
+    var model = parse(doc.text, doc.path).run({ missingSemicolon: false, unusedImports: true });
+    if (!model.imports.length) return { text: doc.text, removed: 0 };
+    var unused = {};
+    model.diagnostics.forEach(function (d) {
+      if (d.code === 'unused-import' || d.code === 'duplicate-import') unused[d.from] = true;
+    });
+    var kept = model.imports.filter(function (imp) { return !unused[imp.from]; });
+    var seen = {};
+    kept = kept.filter(function (imp) {
+      var key = imp.name + (imp.wildcard ? '.*' : '') + (imp.isStatic ? 'S' : '') + (imp.isModule ? 'M' : '');
+      if (seen[key]) return false;
+      seen[key] = true;
+      return true;
+    });
+    var line = function (imp) {
+      return 'import ' + (imp.isModule ? 'module ' : imp.isStatic ? 'static ' : '') + imp.name + (imp.wildcard ? '.*' : '') + ';';
+    };
+    var plain = kept.filter(function (i) { return !i.isStatic && !i.isModule; }).map(line).sort();
+    var modules = kept.filter(function (i) { return i.isModule; }).map(line).sort();
+    var statics = kept.filter(function (i) { return i.isStatic; }).map(line).sort();
+    var block = [modules.join('\n'), plain.join('\n'), statics.join('\n')].filter(Boolean).join('\n\n');
+    var from = model.imports[0].from;
+    var to = model.imports[model.imports.length - 1].to;
+    if (!block) {
+      // No import left: the gap they leave closes to the one blank line between package and class.
+      var head = doc.text.slice(0, from).replace(/\s+$/, '');
+      var tail = doc.text.slice(to).replace(/^\s+/, '');
+      return { text: (head ? head + '\n\n' : '') + tail, removed: model.imports.length };
+    }
+    return { text: doc.text.slice(0, from) + block + doc.text.slice(to), removed: model.imports.length - kept.length };
+  },
+
+  /**
+   * Generate: a constructor, getters, setters, toString, equals and hashCode
+   * for the fields of the class around the caret — what IntelliJ's ⌘N does.
+   * Answered as text to insert before the class's closing brace.
+   */
+  generate: function (params) {
+    var doc = documents.get(params.uri);
+    if (!doc) return { error: 'The file is not open' };
+    var model = modelFor(doc, params.settings);
+    var owner = enclosingType(model, params.offset);
+    if (!owner) return { error: 'Put the caret inside a class' };
+    var fields = fieldsOf(model, owner).filter(function (f) { return !f.isStatic; });
+    var wanted = params.fields && params.fields.length ? fields.filter(function (f) { return params.fields.indexOf(f.name) >= 0; }) : fields;
+    var unit = '    ';
+    var cap = function (n) { return n.charAt(0).toUpperCase() + n.slice(1); };
+    var out = [];
+    var kind = params.kind;
+    if (kind === 'constructor') {
+      out.push(unit + 'public ' + owner.name + '(' + wanted.map(function (f) { return f.type + ' ' + f.name; }).join(', ') + ') {');
+      wanted.forEach(function (f) { out.push(unit + unit + 'this.' + f.name + ' = ' + f.name + ';'); });
+      out.push(unit + '}');
+    }
+    if (kind === 'getters' || kind === 'accessors') {
+      wanted.forEach(function (f) {
+        var prefix = f.type === 'boolean' ? 'is' : 'get';
+        out.push(unit + 'public ' + f.type + ' ' + prefix + cap(f.name) + '() {', unit + unit + 'return ' + f.name + ';', unit + '}', '');
+      });
+    }
+    if (kind === 'setters' || kind === 'accessors') {
+      wanted.filter(function (f) { return f.mods.indexOf('final') < 0; }).forEach(function (f) {
+        out.push(unit + 'public void set' + cap(f.name) + '(' + f.type + ' ' + f.name + ') {', unit + unit + 'this.' + f.name + ' = ' + f.name + ';', unit + '}', '');
+      });
+    }
+    if (kind === 'toString') {
+      out.push(unit + '@Override', unit + 'public String toString() {',
+        unit + unit + 'return "' + owner.name + '{" +' + wanted.map(function (f, i) {
+          return '\n' + unit + unit + unit + '"' + (i ? ', ' : '') + f.name + '=" + ' + f.name + ' +';
+        }).join('') + '\n' + unit + unit + unit + "'}';", unit + '}');
+    }
+    if (kind === 'equals') {
+      out.push(unit + '@Override', unit + 'public boolean equals(Object o) {',
+        unit + unit + 'if (this == o) return true;',
+        unit + unit + 'if (!(o instanceof ' + owner.name + ' that)) return false;',
+        unit + unit + 'return ' + (wanted.length ? wanted.map(function (f) {
+          return /^(int|long|short|byte|char|boolean|float|double)$/.test(f.type) ? f.name + ' == that.' + f.name : 'java.util.Objects.equals(' + f.name + ', that.' + f.name + ')';
+        }).join('\n' + unit + unit + unit + '&& ') : 'true') + ';',
+        unit + '}', '', unit + '@Override', unit + 'public int hashCode() {',
+        unit + unit + 'return java.util.Objects.hash(' + wanted.map(function (f) { return f.name; }).join(', ') + ');', unit + '}');
+    }
+    while (out.length && out[out.length - 1] === '') out.pop();
+    if (!out.length) return { error: 'Nothing to generate: the class has no fields' + (kind === 'setters' ? ' that can be set' : '') };
+    // Before the class's closing brace, after a blank line.
+    var at = owner.bodyTo - 1;
+    var before = doc.text.slice(0, at);
+    var lineStart = before.lastIndexOf('\n') + 1;
+    return { at: lineStart, text: '\n' + out.join('\n') + '\n' };
+  },
+
+  /**
+   * Every type a file declares, for a class diagram: what it extends and
+   * implements, its fields and methods, nested types flattened as Outer.Inner.
+   * Stateless: the file is read here, not opened.
+   */
+  types: function (params) {
+    var model = parse(params.text || '', params.path || '').run({});
+    var pkg = model.packageName || '';
+    var imports = (model.imports || []).map(function (i) { return typeof i === 'string' ? i : (i && (i.name || i.path)) || ''; }).filter(Boolean);
+    var byName = {};
+    model.decls.forEach(function (d) {
+      if (/^(class|interface|enum|record|annotation)$/.test(d.kind) && d.tok >= 0 && !byName[d.from]) byName[d.from] = d;
+    });
+    var out = [];
+    var walk = function (symbols, outer) {
+      symbols.forEach(function (s) {
+        if (!/^(class|interface|enum|record|annotation)$/.test(s.kind)) return;
+        var decl = byName[s.selFrom] || null;
+        var name = outer ? outer + '.' + s.name : s.name;
+        var fields = [], methods = [], constants = [];
+        s.children.forEach(function (c) {
+          if (c.kind === 'field' || c.kind === 'property') fields.push({ name: c.name, type: c.detail || '', modifiers: c.modifiers || [] });
+          else if (c.kind === 'method' || c.kind === 'constructor') methods.push({ name: c.name, signature: c.detail || '()', modifiers: c.modifiers || [], constructor: c.kind === 'constructor' });
+          else if (c.kind === 'enumMember') constants.push(c.name);
+        });
+        out.push({
+          name: name,
+          simple: s.name,
+          qualified: (pkg ? pkg + '.' : '') + name,
+          kind: s.kind,
+          modifiers: s.modifiers || [],
+          annotations: s.annotations || [],
+          extends: decl && decl.extendsList ? decl.extendsList.slice() : [],
+          implements: decl && decl.implementsList ? decl.implementsList.slice() : [],
+          fields: fields,
+          methods: methods,
+          constants: constants,
+          from: s.selFrom,
+          outer: outer || null,
+        });
+        walk(s.children, name);
+      });
+    };
+    walk(model.symbols, null);
+    return { packageName: pkg, imports: imports, types: out };
+  },
+
+  /**
+   * Find Usages, file by file: what each occurrence of a name is (an import, a
+   * `new`, a method's return type, a field, a parameter…) and where it sits
+   * (the class and the method around it), the way IntelliJ groups them.
+   * Occurrences inside comments and strings are left out, as IntelliJ does by
+   * default; so is the declaration itself, when `declaration` names it.
+   */
+  classify: function (params) {
+    var model = parse(params.text || '', params.path || '').run({});
+    var toks = model.toks;
+    var text = params.text || '';
+    var name = params.name;
+    var out = [];
+    // The tokens of each import line, to tell an import from code.
+    var importLines = {};
+    toks.forEach(function (t, i) {
+      if (t.k === 'kw' && t.v === 'import') {
+        for (var j = i; j < toks.length && toks[j].v !== ';'; j += 1) importLines[j] = true;
+      }
+    });
+    var enclosing = function (offset) {
+      var type = null, member = null, chain = [];
+      var walk = function (symbols, outer) {
+        symbols.forEach(function (s) {
+          if (offset < s.from || offset > s.to) return;
+          if (/^(class|interface|enum|record|annotation)$/.test(s.kind)) {
+            type = s;
+            chain.push(s.name);
+            walk(s.children, s);
+          } else if (s.kind === 'method' || s.kind === 'constructor') {
+            member = s;
+          } else if (s.kind === 'field' || s.kind === 'property') {
+            if (!member) member = s;
+          }
+        });
+      };
+      walk(model.symbols, null);
+      return { type: type, member: member, chain: chain };
+    };
+    var depthAngle = function (i) {
+      var depth = 0;
+      for (var j = i - 1; j >= 0 && j > i - 40; j -= 1) {
+        var v = toks[j].v;
+        if (v === '>') depth -= 1;
+        else if (v === '<') {
+          depth += 1;
+          if (depth > 0) return true;
+        } else if (v === ';' || v === '{' || v === '}' || v === '=' || v === '(') return false;
+      }
+      return false;
+    };
+    var parenDepth = function (i) {
+      // Inside a method's parameter list: an unclosed '(' after the member's name.
+      var depth = 0;
+      for (var j = i - 1; j >= 0; j -= 1) {
+        var v = toks[j].v;
+        if (v === ')') depth += 1;
+        else if (v === '(') {
+          if (depth === 0) return j;
+          depth -= 1;
+        } else if (v === '{' || v === ';' || v === '}') return -1;
+      }
+      return -1;
+    };
+    var kindOf = function (i) {
+      var prev = toks[i - 1], next = toks[i + 1], after = toks[i + 2];
+      if (importLines[i]) return 'Usage in import';
+      if (prev && prev.v === '@') return 'Annotation';
+      if (prev && prev.v === 'new') return 'New instance creation';
+      if (next && next.v === '.' && after && after.v === 'class') return 'Class literal';
+      for (var j = i - 1; j >= 0 && j > i - 30; j -= 1) {
+        var v = toks[j].v;
+        if (v === 'extends' || v === 'implements' || v === 'permits') return 'Usage in extends/implements clause';
+        if (v === 'throws') return 'Usage in throws list';
+        if (v === '{' || v === ';' || v === '}' || v === '(' || v === '=' || v === ')') break;
+      }
+      if (depthAngle(i)) return 'Type parameter';
+      var open = parenDepth(i);
+      if (open > 0 && toks[open - 1] && toks[open - 1].k === 'kw' && toks[open - 1].v === 'catch') return 'Catch clause parameter';
+      if (next && next.v === '(') return prev && prev.v === '.' ? 'Method call' : 'Method call';
+      if (next && next.v === '.') return 'Static member access';
+      if (next && next.v === '::') return 'Method reference';
+      // `Type name`: a declaration of something of this type.
+      var declared = next && next.k === 'id' ? next : next && next.v === '[' ? toks[i + 3] : next && next.v === '<' ? null : null;
+      if (declared && declared.k === 'id') {
+        var follow = toks[toks.indexOf(declared) + 1];
+        var where = enclosing(toks[i].s);
+        if (follow && follow.v === '(' && (!where.member || where.member.kind !== 'method' || where.member.selFrom === declared.s)) return 'Method return type';
+        if (open > 0) return 'Method parameter declaration';
+        if (where.member && (where.member.kind === 'method' || where.member.kind === 'constructor') && where.member.selFrom !== declared.s) return 'Local variable declaration';
+        return 'Field declaration';
+      }
+      if (prev && prev.v === '(' && next && next.v === ')') return 'Type cast';
+      if (prev && prev.v === 'instanceof') return 'instanceof check';
+      return 'Usage';
+    };
+    toks.forEach(function (t, i) {
+      if (t.k !== 'id' || t.v !== name) return;
+      if (params.declaration != null && t.s === params.declaration) return;
+      var where = enclosing(t.s);
+      var lineStart = text.lastIndexOf('\n', t.s - 1) + 1;
+      var lineEnd = text.indexOf('\n', t.s);
+      out.push({
+        from: t.s,
+        to: t.e,
+        line: text.slice(0, t.s).split('\n').length,
+        column: t.s - lineStart,
+        text: text.slice(lineStart, lineEnd < 0 ? text.length : lineEnd),
+        kind: kindOf(i),
+        type: where.chain.join('.') || null,
+        typeKind: where.type ? where.type.kind : null,
+        member: where.member ? where.member.name + (where.member.kind === 'field' || where.member.kind === 'property' ? '' : (where.member.detail || '()').replace(/:.*$/, '')) : null,
+        memberKind: where.member ? where.member.kind : null,
+      });
+    });
+    return { packageName: model.packageName || '', usages: out };
+  },
+
+  /**
+   * The class a line belongs to, as the JVM names it (`a.b.Outer$Inner`): what
+   * a debugger needs to set a breakpoint on that line.
+   */
+  classAt: function (params) {
+    var model = parse(params.text || '', params.path || '').run({});
+    var text = params.text || '';
+    var lines = params.lines || [params.line];
+    var starts = [0];
+    for (var i = 0; i < text.length; i += 1) if (text.charCodeAt(i) === 10) starts.push(i + 1);
+    var pkg = model.packageName ? model.packageName + '.' : '';
+    return lines.map(function (line) {
+      var at = starts[Math.max(0, Math.min(starts.length - 1, line - 1))];
+      while (at < text.length && (text[at] === ' ' || text[at] === '\t')) at += 1;
+      var chain = [];
+      var walk = function (symbols) {
+        symbols.forEach(function (s) {
+          if (!/^(class|interface|enum|record|annotation)$/.test(s.kind) || at < s.from || at > s.to) return;
+          chain.push(s.name);
+          walk(s.children);
+        });
+      };
+      walk(model.symbols);
+      if (!chain.length && model.symbols[0]) chain.push(model.symbols[0].name);
+      return chain.length ? pkg + chain.join('$') : null;
+    });
   },
 
   /** The qualified name of the type in a file, for "Copy Reference". */

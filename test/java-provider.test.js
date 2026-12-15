@@ -292,8 +292,8 @@ test('a Maven multi-module project becomes packages and a project tree', () => {
   };
   const result = J.project({ root: '/repo', files, buildFiles });
   const top = result.views.project[0];
-  assert.equal(top.label, 'acme');
-  const api = top.children.find((c) => c.label === 'acme-api');
+  assert.equal(top.label, 'repo [acme]');
+  const api = top.children.find((c) => c.label === 'api [acme-api]');
   assert.ok(api, 'the api module sits under the root module');
   assert.deepEqual(api.children.filter((c) => c.id.startsWith('root:')).map((c) => c.icon), ['source-root', 'resources-root', 'test-root']);
   const deps = api.children.find((c) => c.label === 'Dependencies');
@@ -323,4 +323,45 @@ test('it reads a sizeable file quickly enough to run on every pause in typing', 
   const model = J.parse(text, '/x/Big.java').run({});
   assert.deepEqual(errors(model), []);
   assert.ok(Date.now() - started < 400, `took ${Date.now() - started}ms`);
+});
+
+test('types: what a class diagram needs, nested types flattened', () => {
+  const { provider } = require('../extensions/java/provider.js');
+  const text = 'package a.b;\nimport x.y.Base;\npublic abstract class A<T> extends Base<T> implements Runnable, java.io.Serializable {\n  private int n;\n  protected A(int n) { this.n = n; }\n  public abstract void go(String s);\n  static class In implements Cloneable {}\n  enum E { ONE, TWO }\n}\n';
+  const answer = provider.types({ path: 'A.java', text });
+  assert.equal(answer.packageName, 'a.b');
+  assert.ok(answer.imports.includes('x.y.Base'));
+  const [a, inner, e] = answer.types;
+  assert.equal(a.qualified, 'a.b.A');
+  assert.deepEqual(a.extends, ['Base<T>']);
+  assert.deepEqual(a.implements, ['Runnable', 'java.io.Serializable']);
+  assert.deepEqual(a.modifiers, ['public', 'abstract']);
+  assert.deepEqual(a.fields.map((f) => [f.name, f.type]), [['n', 'int']]);
+  assert.deepEqual(a.methods.map((m) => [m.name, m.constructor]), [['A', true], ['go', false]]);
+  assert.equal(inner.name, 'A.In');
+  assert.equal(inner.outer, 'A');
+  assert.deepEqual(inner.implements, ['Cloneable']);
+  assert.deepEqual(e.constants, ['ONE', 'TWO']);
+});
+
+test('classify: what each usage of a name is, and where it sits', () => {
+  const { provider } = require('../extensions/java/provider.js');
+  const text = 'package a;\nimport x.Ov;\npublic class S { private Ov f; Ov make(Ov p) { Ov local = new Ov(); Ov.of(); // Ov\n return (Ov) p; } class K extends Ov {} }\n';
+  const { packageName, usages } = provider.classify({ path: 'S.java', text, name: 'Ov' });
+  assert.equal(packageName, 'a');
+  assert.deepEqual(usages.map((u) => u.kind), [
+    'Usage in import',
+    'Field declaration',
+    'Method return type',
+    'Method parameter declaration',
+    'Local variable declaration',
+    'New instance creation',
+    'Static member access',
+    'Type cast',
+    'Usage in extends/implements clause',
+  ]);
+  const made = usages.find((u) => u.kind === 'New instance creation');
+  assert.equal(made.type, 'S');
+  assert.equal(made.member, 'make(Ov)');
+  assert.equal(usages.at(-1).type, 'S.K');
 });

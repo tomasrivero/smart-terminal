@@ -181,14 +181,40 @@ export function CommitView({ panelId }: { panelId: string }) {
                     {state?.branch && <span className="cv-branch">{state.branch}</span>}
                   </div>
                   {!closed &&
-                    files.map((file) => (
-                      <div key={file.path} className="cv-row is-file" title={`${file.path} — double-click for the changes`} onDoubleClick={() => void showGitDiff(file.absolute)}>
-                        <input type="checkbox" checked={ticked.has(key(repo, file))} onChange={(event) => setMany([key(repo, file)], event.target.checked)} />
-                        <FileIcon name={file.name} isDirectory={false} style="colour" />
-                        <span className={`cv-file ${letterClass(file)}`}>{file.name}</span>
-                        <span className="cv-dir">{file.dir}</span>
-                      </div>
-                    ))}
+                    // Grouped by folder, as IntelliJ shows a module's files under its directory.
+                    [...new Set(files.map((file) => file.dir))].sort().map((dir) => {
+                      const inDir = files.filter((file) => file.dir === dir);
+                      const dirKeys = inDir.map((file) => key(repo, file));
+                      const dirOn = dirKeys.every((k) => ticked.has(k));
+                      const dirPart = dirKeys.some((k) => ticked.has(k));
+                      const dirKey = `${repo}\u0000dir:${dir}`;
+                      const dirClosed = folded.has(dirKey);
+                      return (
+                        <div key={dir || '.'}>
+                          {dir && (
+                            <div className="cv-row is-dir">
+                              <button className={`cv-chevron${dirClosed ? '' : ' is-open'}`} onClick={() => setFolded((f) => new Set(f.has(dirKey) ? [...f].filter((r) => r !== dirKey) : [...f, dirKey]))}>
+                                ›
+                              </button>
+                              <input type="checkbox" checked={dirOn} ref={(el) => { if (el) el.indeterminate = dirPart && !dirOn; }} onChange={(event) => setMany(dirKeys, event.target.checked)} />
+                              <FileIcon name={dir.split('/').pop() ?? dir} isDirectory style="colour" />
+                              <span className="cv-name">{dir}</span>
+                              <span className="cv-count">
+                                {inDir.length} {inDir.length === 1 ? 'file' : 'files'}
+                              </span>
+                            </div>
+                          )}
+                          {!dirClosed &&
+                            inDir.map((file) => (
+                              <div key={file.path} className={`cv-row is-file${dir ? ' is-nested' : ''}`} title={`${file.path} — double-click for the changes`} onDoubleClick={() => void showGitDiff(file.absolute)}>
+                                <input type="checkbox" checked={ticked.has(key(repo, file))} onChange={(event) => setMany([key(repo, file)], event.target.checked)} />
+                                <FileIcon name={file.name} isDirectory={false} style="colour" />
+                                <span className={`cv-file ${letterClass(file)}`}>{file.name}</span>
+                              </div>
+                            ))}
+                        </div>
+                      );
+                    })}
                 </div>
               );
             })}

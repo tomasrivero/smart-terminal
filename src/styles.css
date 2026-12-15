@@ -5430,3 +5430,16 @@ button.ci-toast-main { cursor: pointer; }
 .cv-actions button:disabled { opacity: 0.5; }
 .cv-note { font-size: var(--fs-sm); color: var(--danger); }
 .cv-note.is-good { color: #5fb865; }
+
+/* Commit: the app's inputs are full width; a tick box here is a box. */
+.cv input[type='checkbox'] { width: 14px; height: 14px; flex: none; padding: 0; margin: 0; border: 0; background: none; accent-color: var(--accent); }
+.cv-row { justify-content: flex-start; }
+.cv-row > b, .cv-row > .cv-name, .cv-row > .cv-file { flex: none; }
+.cv-row.is-root { padding-left: 24px; }
+.cv-row.is-repo { padding-left: 8px; }
+.cv-row.is-dir { padding-left: 26px; }
+.cv-row.is-file { padding-left: 44px; }
+.cv-row.is-file.is-nested { padding-left: 62px; }
+.cv-chevron { display: inline-flex; justify-content: center; width: 14px; flex: none; background: none; border: 0; padding: 0; }
+.cv-amend { justify-content: flex-start; width: fit-content; cursor: default; }
+.cv-message { width: 100%; }

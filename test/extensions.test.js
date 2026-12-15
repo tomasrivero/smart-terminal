@@ -55,7 +55,8 @@ test('the real manifests in the repository are all valid', () => {
       (manifest.contributes.previews?.length ?? 0) +
       (manifest.contributes.panels?.length ?? 0) +
       (manifest.contributes.terminal?.features?.length ?? 0) +
-      (manifest.contributes.terminal?.palettes?.length ?? 0);
+      (manifest.contributes.terminal?.palettes?.length ?? 0) +
+      (manifest.contributes.languages?.length ?? 0);
     assert.ok(contributes > 0, `${manifest.id} contributes nothing`);
   }
 });

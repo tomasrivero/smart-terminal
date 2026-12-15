@@ -200,6 +200,13 @@ contextBridge.exposeInMainWorld('api', {
     trash: (file) => ipcRenderer.invoke('files:trash', { file }),
   },
 
+  /** What language extensions need from the disk, asked for by the explorer on their behalf. */
+  lang: {
+    heads: (items) => ipcRenderer.invoke('lang:heads', { items }),
+    probe: (dirs, names) => ipcRenderer.invoke('lang:probe', { dirs, names }),
+    walk: (root, options) => ipcRenderer.invoke('lang:walk', { root, ...(options ?? {}) }),
+    locate: (root, tails) => ipcRenderer.invoke('lang:locate', { root, tails }),
+  },
   extensions: {
     list: () => ipcRenderer.invoke('extensions:list'),
     install: (id) => ipcRenderer.invoke('extensions:install', id),

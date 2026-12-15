@@ -214,7 +214,13 @@ export interface FilePanel {
    */
   find?: string;
   /** Which view the side column shows: the folder's files, or a search inside them. */
-  sideView?: 'explorer' | 'search';
+  sideView?: 'explorer' | 'search' | 'outline';
+  /**
+   * How the explorer shows the folder: its files as they are on disk
+   * (`files`), or a view a language extension contributes — Java's packages,
+   * or the project's modules, source roots and dependencies.
+   */
+  explorerView?: string;
   /** The folder itself folded away in the explorer, the way an editor's root section folds. */
   rootCollapsed?: boolean;
   /** Folders opened in the tree, so it keeps its shape across a restart. */
@@ -514,6 +520,16 @@ export interface Settings {
   /** Whether an open folder is drawn differently from a shut one. */
   folderStyle: 'plain' | 'open-shut';
   /**
+   * How code looks in the editor: which colour theme, the person's own themes,
+   * and the typography and guides around it. Saved with the rest of the
+   * settings, so it follows the person rather than the file.
+   */
+  codeStyle: CodeStyleSettings;
+  /** Settings language extensions declare, by extension id then key: `{ java: { 'format.indentSize': 4 } }`. */
+  languageConfig: Record<string, Record<string, unknown>>;
+  /** Language extensions the person has switched off for the editor, by language id, without uninstalling them. */
+  languagesOff: string[];
+  /**
    * Which lists the sidebar shows. Both by default: they are different things —
    * a session is work in progress, a folder is a place — and someone running
    * twenty sessions and one folder wants a different sidebar from someone
@@ -717,4 +733,31 @@ export interface JenkinsPlace {
     kind?: 'smart' | 'jenkins';
     name?: string;
   };
+}
+
+/** The editor's look. Theme ids are `app` (follows the window), an extension's, or `custom:<id>`. */
+export interface CodeStyleSettings {
+  theme: string;
+  /** A light and a dark theme to follow the window's appearance with, when `followAppearance` is on. */
+  followAppearance: boolean;
+  lightTheme: string;
+  darkTheme: string;
+  custom: import('../global').CodeTheme[];
+  fontFamily: string;
+  lineHeight: number;
+  letterSpacing: number;
+  ligatures: boolean;
+  indentGuides: boolean;
+  /** Squiggles under errors and warnings, and the markers in the gutter. */
+  diagnostics: boolean;
+  /** Highlight every use of the symbol under the caret. */
+  symbolHighlight: boolean;
+  /** Fold markers in the gutter. */
+  folding: boolean;
+  /** Show the symbols of a file under it in the explorer. */
+  explorerMembers: boolean;
+  /** Ask the language extension what a file is, and draw it that way in the explorer. */
+  explorerContent: boolean;
+  /** Changes from git beside each name in the explorer. */
+  explorerGit: boolean;
 }

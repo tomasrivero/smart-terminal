@@ -19,6 +19,46 @@ import { readAll } from '../terminals/registry';
 import { FILE_MIME } from '../lib/drag';
 import { isInside, nameProblem, parentOf } from '../lib/fileOps';
 import { mediaKind, mediaUrl, type MediaKind } from '../lib/media';
+import { CodeIcon } from './CodeIcon';
+import {
+  ContributedView,
+  ExplorerViews,
+  GitLetter,
+  LanguageStatus,
+  MemberRows,
+  OutlineView,
+  SymbolCrumbs,
+  contributedMenu,
+  runContributed,
+  setRevealHook,
+  useDeletedIn,
+  useRowLook,
+} from './LanguageViews';
+import { onNavigate } from '../lib/languages/analysisStore';
+import { forgetDescriptions, setDescribeSettings } from '../lib/languages/explorer';
+import { settingsFor } from '../lib/languages/config';
+
+/*
+ * A language's provider describes files with the person's settings for it, and
+ * a definition in another file is opened in the panel it was asked from — the
+ * first one showing the folder it is in.
+ */
+setDescribeSettings((extensionId) => {
+  const state = useStore.getState();
+  return settingsFor(extensionId, state.extensions.workbench, state.settings.languageConfig);
+});
+setRevealHook((path, from, to) => {
+  const text = useStore.getState().buffers[path]?.text;
+  if (text === undefined || useStore.getState().buffers[path]?.loading) return false;
+  const before = text.slice(0, from);
+  const line = before.split('\n').length;
+  const col = from - (before.lastIndexOf('\n') + 1);
+  const endBefore = text.slice(0, to);
+  const sameLine = endBefore.split('\n').length === line;
+  // revealLine counts columns from 1, and its end is exclusive.
+  revealLine(path, line, col + 1, sameLine ? to - (endBefore.lastIndexOf('\n') + 1) + 1 : col + 1);
+  return true;
+});
 
 /**
  * Entries whose row should open for renaming the moment it appears — a file
@@ -157,6 +197,30 @@ export function FilesPanel({ panelId }: { panelId: string }) {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
+  // A definition in another file: this panel opens it when it is showing the folder that file is in.
+  const panelRoot = panel?.root ?? null;
+  useEffect(() => {
+    if (!panelRoot) return;
+    const stop = onNavigate((target) => {
+      if (!target.path.startsWith(`${panelRoot}/`)) return false;
+      void useStore.getState().openFile(panelId, target.path);
+      return true;
+    });
+    return () => {
+      stop();
+    };
+  }, [panelId, panelRoot]);
+  // Something changed under the folder: what the languages said about those files is stale.
+  useEffect(() => {
+    if (!panelRoot) return;
+    const stop = window.api.git.onChanged(({ root: changed, kind }) => {
+      if (kind === 'tree' && (changed.startsWith(panelRoot) || panelRoot.startsWith(changed))) forgetDescriptions(changed);
+    });
+    return () => {
+      stop();
+    };
+  }, [panelRoot]);
+
   if (!panel) return null;
   const active = panel.active;
 
@@ -182,8 +246,11 @@ export function FilesPanel({ panelId }: { panelId: string }) {
         */}
         <div className="files-side-view" hidden={(panel.sideView ?? 'explorer') !== 'explorer'}>
           <RootSection panelId={panelId} root={panel.root} homedir={homedir} />
+          <ExplorerViews panelId={panelId} />
           {!panel.rootCollapsed &&
-            (panel.find?.trim() ? (
+            (panel.explorerView && panel.explorerView !== 'files' ? (
+              <ContributedView key={`${panel.root}:${panel.explorerView}`} panelId={panelId} viewId={panel.explorerView} />
+            ) : panel.find?.trim() ? (
               <NarrowedTree panelId={panelId} root={panel.root} query={panel.find} />
             ) : (
               <DropZone panelId={panelId} dir={panel.root} className="files-tree-scroll">
@@ -194,6 +261,11 @@ export function FilesPanel({ panelId }: { panelId: string }) {
         <div className="files-side-view" hidden={panel.sideView !== 'search'}>
           <SearchView panelId={panelId} root={panel.root} />
         </div>
+        {panel.sideView === 'outline' && (
+          <div className="files-side-view">
+            <OutlineView panelId={panelId} />
+          </div>
+        )}
         {notice && (
           <div className={`git-notice is-floating${notice.good ? '' : ' is-bad'}`} onClick={() => setNotice(null)}>
             {notice.text}
@@ -632,7 +704,21 @@ function SideHeader({ panelId }: { panelId: string }) {
             <path d="M10.4 10.4L14 14" />
           </svg>
         </button>
-        <span className="files-side-title">{view === 'search' ? 'Search' : 'Explorer'}</span>
+        <button
+          role="tab"
+          aria-selected={view === 'outline'}
+          className={`files-side-view-btn${view === 'outline' ? ' is-on' : ''}`}
+          title="Structure of the open file"
+          onClick={() => patch(panelId, { sideView: 'outline' })}
+        >
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round">
+            <path d="M2.5 3.5h3M5 8h4M5 12.5h4M2.5 3.5v9h2.5M2.5 8H5" />
+            <circle cx="11.5" cy="8" r="1.4" />
+            <circle cx="11.5" cy="12.5" r="1.4" />
+          </svg>
+        </button>
+        {/* The tab icons say where you are; a word beside them only got cut in half. */}
+        <span className="files-side-title is-compact">{view === 'search' ? 'Search' : view === 'outline' ? 'Structure' : 'Explorer'}</span>
       </div>
       <div className="files-head-tools">
         <GitButton panelId={panelId} />
@@ -1201,6 +1287,29 @@ function EntryMenu({
       }
     });
 
+  // What installed extensions add here: New › Java Class, Copy Reference…
+  const workbench = useStore((s) => s.extensions.workbench);
+  const contributed = contributedMenu(workbench, entry);
+  const [askingFor, setAskingFor] = useState<(typeof contributed)[number] | null>(null);
+  const runItem = async (item: (typeof contributed)[number], name: string | null) => {
+    onClose();
+    const problem = await runContributed(item, entry, panelId, name);
+    if (problem) tell(panelId, problem);
+    else if (item.command === 'qualifiedName') tell(panelId, 'Copied the reference.', true);
+  };
+  if (askingFor) {
+    return (
+      <Popover anchorPoint={at} onClose={onClose}>
+        <AskName
+          title={askingFor.ask ?? 'Name'}
+          icon={askingFor.icon ? workbench?.icons[askingFor.icon] ?? null : null}
+          onDone={(name) => (name ? void runItem(askingFor, name) : onClose())}
+        />
+      </Popover>
+    );
+  }
+  const groups = [...new Set(contributed.map((item) => item.group || 'More'))];
+
   return (
     <Popover anchorPoint={at} onClose={onClose}>
       <div className="menu-heading">
@@ -1235,6 +1344,26 @@ function EntryMenu({
         <MenuRow label="Open" hint="in the editor" onClick={act(() => openFile(panelId, entry.path))} />
       )}
 
+      {groups.map((group) => (
+        <div key={group}>
+          <div className="menu-separator" />
+          <div className="menu-group-title">{group}</div>
+          {contributed
+            .filter((item) => (item.group || 'More') === group)
+            .map((item) => (
+              <button
+                key={item.id}
+                className="menu-item"
+                onClick={() => (item.ask ? setAskingFor(item) : void runItem(item, null))}
+              >
+                <span className="menu-item-with-icon">
+                  {item.icon && workbench?.icons[item.icon] ? <CodeIcon spec={workbench.icons[item.icon]} size={13} /> : null}
+                  {item.title}
+                </span>
+              </button>
+            ))}
+        </div>
+      ))}
       <div className="menu-separator" />
       <MenuRow label="New file" hint={entry.isDirectory ? 'in here' : 'beside it'} onClick={make('file')} />
       <MenuRow label="New folder" hint={entry.isDirectory ? 'in here' : 'beside it'} onClick={make('folder')} />
@@ -1366,6 +1495,32 @@ function DropZone({
       }}
     >
       {children}
+    </div>
+  );
+}
+
+/** A name for something an extension is about to create: Enter creates it, Escape does not. */
+function AskName({ title, icon, onDone }: { title: string; icon: import('../global').IconSpec | null; onDone(name: string | null): void }) {
+  const [value, setValue] = useState('');
+  return (
+    <div className="ask-name">
+      <div className="menu-heading">
+        <span className="menu-item-with-icon">
+          {icon && <CodeIcon spec={icon} size={13} />}
+          {title}
+        </span>
+      </div>
+      <input
+        autoFocus
+        className="files-rename"
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') onDone(value.trim() || null);
+          if (event.key === 'Escape') onDone(null);
+        }}
+      />
+      <p className="form-hint">Enter to create · Esc to cancel</p>
     </div>
   );
 }
@@ -1884,6 +2039,7 @@ function Dir({ panelId, path, depth }: { panelId: string; path: string; depth: n
   );
   const loadDir = useStore((s) => s.loadDir);
   const narrowing = useContext(FindNarrowing);
+  const deleted = useDeletedIn(panelId, path);
 
   useEffect(() => {
     if (!listing) loadDir(path);
@@ -1900,7 +2056,8 @@ function Dir({ panelId, path, depth }: { panelId: string; path: string; depth: n
   // What survives the search, if one is on. A folder is kept because something
   // inside it matched, and is then opened so that something can be seen.
   const rows = narrowing ? listing.entries.filter((entry) => narrowing.keep.has(entry.path)) : listing.entries;
-  if (!rows.length) return null;
+  const ghosts = narrowing ? [] : deleted.filter((file) => !listing.entries.some((entry) => entry.path === file.absolute));
+  if (!rows.length && !ghosts.length) return null;
 
   return (
     <>
@@ -1913,6 +2070,15 @@ function Dir({ panelId, path, depth }: { panelId: string; path: string; depth: n
           expanded={narrowing ? entry.isDirectory : expanded.includes(entry.path)}
           matched={narrowing ? narrowing.matched.has(entry.path) : false}
         />
+      ))}
+      {/* Deleted, and git still remembers it: not in the folder, but not silently gone either. */}
+      {ghosts.map((file) => (
+        <div key={`ghost:${file.absolute}`} className="files-row is-ghost" style={{ paddingLeft: 6 + depth * 12 }} title={`${file.path} — deleted, not committed yet`}>
+          <span className="files-chevron" />
+          <FileIcon name={file.name} isDirectory={false} style="outline" />
+          <span className="files-name">{file.name}</span>
+          <span className="files-git is-deleted">D</span>
+        </div>
       ))}
     </>
   );
@@ -1966,6 +2132,10 @@ function Row({
   const [renaming, setRenaming] = useState(false);
   const [asking, setAsking] = useState(false);
   const [dragging, setDragging] = useState(false);
+  // What the installed languages say it is: its icon, its name, git, its members.
+  const look = useRowLook(panelId, entry, expanded);
+  const [membersOpen, setMembersOpen] = useState(false);
+  const hasMembers = Boolean(look.symbols?.length);
 
   // Just created under a placeholder name: straight into renaming it.
   useEffect(() => {
@@ -1997,17 +2167,37 @@ function Row({
           <svg className={`files-chevron${expanded ? ' is-open' : ''}`} width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5">
             <path d="M4.5 2.5L8 6l-3.5 3.5" />
           </svg>
+        ) : hasMembers ? (
+          <svg
+            className={`files-chevron${membersOpen ? ' is-open' : ''}`}
+            width="12"
+            height="12"
+            viewBox="0 0 12 12"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            onClick={(event) => {
+              event.stopPropagation();
+              setMembersOpen((open) => !open);
+            }}
+          >
+            <path d="M4.5 2.5L8 6l-3.5 3.5" />
+          </svg>
         ) : (
           <span className="files-chevron" />
         )}
-        <FileIcon
-          name={entry.name}
-          isDirectory={entry.isDirectory}
-          open={expanded}
-          style={iconStyle}
-          folderColour={folderColour}
-          folderStyle={folderStyle}
-        />
+        {look.icon && iconStyle !== 'none' ? (
+          <CodeIcon spec={look.icon} open={expanded} />
+        ) : (
+          <FileIcon
+            name={entry.name}
+            isDirectory={entry.isDirectory}
+            open={expanded}
+            style={iconStyle}
+            folderColour={folderColour}
+            folderStyle={folderStyle}
+          />
+        )}
         {renaming ? (
           <RenameBox name={entry.name} isDirectory={entry.isDirectory} onDone={commitRename} />
         ) : (
@@ -2016,14 +2206,21 @@ function Row({
             // In colour mode the name takes the icon's tint too, faintly — an icon
             // on its own is a small target for the eye at this size.
             style={
-              iconStyle === 'colour' && !entry.isDirectory
-                ? { color: colourFor(entry.name, false, 'colour') }
-                : undefined
+              look.git || (look.gitBelow && entry.isDirectory)
+                ? undefined
+                : iconStyle === 'colour' && !entry.isDirectory && !look.icon
+                  ? { color: colourFor(entry.name, false, 'colour') }
+                  : undefined
             }
+            data-git={look.git?.tone ?? (entry.isDirectory ? look.gitBelow ?? undefined : undefined)}
           >
-            {entry.name}
+            {look.label}
           </span>
         )}
+        {look.hint && !renaming && <span className="files-hint">{look.hint}</span>}
+        {look.errors > 0 && <span className="files-errors" title={`${look.errors} error${look.errors === 1 ? '' : 's'} in this file`}>{look.errors}</span>}
+        {look.git && <GitLetter mark={look.git} />}
+        {!look.git && entry.isDirectory && look.gitBelow && <span className={`files-git-dot is-${look.gitBelow}`} title="Changes inside" />}
         {/* Its own checkout, not just a folder: a submodule, a sibling
             repository, something vendored in. Worth knowing before you open it. */}
         {entry.repo && (
@@ -2073,7 +2270,7 @@ function Row({
           dir={entry.path}
           className={rowClass}
           style={rowStyle}
-          title={entry.path}
+          title={look.tooltip ?? entry.path}
           path={entry.path}
           draggable={!renaming}
           onDragStart={onDragStart}
@@ -2090,7 +2287,7 @@ function Row({
         <div
           className={rowClass}
           style={rowStyle}
-          title={entry.path}
+          title={look.tooltip ?? entry.path}
           data-files-path={entry.path}
           draggable={!renaming}
           onDragStart={onDragStart}
@@ -2128,6 +2325,9 @@ function Row({
         />
       )}
       {entry.isDirectory && expanded && <Dir panelId={panelId} path={entry.path} depth={depth + 1} />}
+      {!entry.isDirectory && membersOpen && look.symbols && (
+        <MemberRows symbols={look.symbols} depth={depth + 1} path={entry.path} panelId={panelId} />
+      )}
     </>
   );
 }
@@ -2328,6 +2528,7 @@ function OpenFile({
             {index < all.length - 1 && <i>›</i>}
           </span>
         ))}
+        <SymbolCrumbs path={path} />
         {kind && (
           <span className="file-view">
             <button className={showing === 'code' ? 'is-on' : ''} onClick={() => setShowing('code')}>
@@ -2373,7 +2574,7 @@ function OpenFile({
 
       <div className={`editor-wrap${kind && showing === 'both' ? ' is-split' : ''}`}>
         {(!kind || showing !== 'preview') && (
-          <Editor path={path} onSave={onSave} onSelection={onSelection} />
+          <Editor path={path} root={root} onSave={onSave} onSelection={onSelection} />
         )}
         {kind && showing !== 'code' && <Preview path={path} text={buffer.text} kind={kind} />}
       </div>
@@ -2405,6 +2606,7 @@ function OpenFile({
             })}
           </span>
         )}
+        <LanguageStatus path={path} />
         <span className={dirty ? 'files-status-dirty' : undefined}>{dirty ? 'unsaved · ⌘S' : 'saved'}</span>
       </footer>
     </>

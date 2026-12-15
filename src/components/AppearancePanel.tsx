@@ -16,6 +16,7 @@ import {
 } from '../lib/looks';
 import { RESOURCE_DEFAULT_SHARE, defaultLimits } from '../lib/housekeeping';
 import type { Settings } from '../state/types';
+import { CodeStyleSection, LanguagesSection } from './CodeStyleSection';
 
 /**
  * Monospaced fonts worth offering. Only the ones actually installed are shown —
@@ -44,12 +45,14 @@ const FONT_CANDIDATES = [
 /** What follows the chosen font, so a missing glyph still lands somewhere sane. */
 const FALLBACK = '"SF Mono", Menlo, ui-monospace, monospace';
 
-type Section = 'look' | 'terminal' | 'files' | 'sessions' | 'resources' | 'conversations';
+type Section = 'look' | 'terminal' | 'files' | 'code' | 'languages' | 'sessions' | 'resources' | 'conversations';
 
 const SECTIONS: Array<[Section, string, string]> = [
   ['look', 'Look', 'Theme, accent, text size'],
   ['terminal', 'Terminal', 'Font, cursor, colours'],
   ['files', 'Files', 'Icons and previews'],
+  ['code', 'Code style', 'Colours, fonts, guides'],
+  ['languages', 'Languages', 'What each language does'],
   ['sessions', 'Sessions', 'Naming, messages, monitor'],
   ['resources', 'Resources', 'CPU and memory limits'],
   ['conversations', 'Conversations', 'What is kept'],
@@ -105,6 +108,8 @@ export function AppearancePanel() {
             {section === 'look' && <LookSection />}
             {section === 'terminal' && <TerminalSection />}
             {section === 'files' && <FilesSection />}
+            {section === 'code' && <CodeStyleSection />}
+            {section === 'languages' && <LanguagesSection />}
             {section === 'sessions' && <SessionsSection />}
             {section === 'resources' && <ResourcesSection />}
             {section === 'conversations' && <ConversationsSection />}
@@ -117,7 +122,7 @@ export function AppearancePanel() {
 
 /* ---------- pieces every section is made of ---------- */
 
-function Group({ title, hint, children }: { title: string; hint?: ReactNode; children: ReactNode }) {
+export function Group({ title, hint, children }: { title: string; hint?: ReactNode; children: ReactNode }) {
   return (
     <section className="settings-group">
       <h3>{title}</h3>
@@ -128,7 +133,7 @@ function Group({ title, hint, children }: { title: string; hint?: ReactNode; chi
 }
 
 /** A setting on one row: what it is on the left, the control on the right. */
-function Row({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children: ReactNode }) {
+export function Row({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children: ReactNode }) {
   return (
     <div className="settings-row">
       <div className="settings-row-text">
@@ -141,7 +146,7 @@ function Row({ label, hint, children }: { label: ReactNode; hint?: ReactNode; ch
 }
 
 /** An on/off setting, drawn as a switch like every other one in the app. */
-function Toggle({
+export function Toggle({
   label,
   hint,
   checked,
@@ -172,7 +177,7 @@ function Toggle({
   );
 }
 
-function Segmented<T extends string | number>({
+export function Segmented<T extends string | number>({
   value,
   options,
   onChange,
@@ -402,7 +407,7 @@ function ResourceLimits() {
   );
 }
 
-function Slider({
+export function Slider({
   value,
   min,
   max,
@@ -432,7 +437,7 @@ function Slider({
   );
 }
 
-function useSettings() {
+export function useSettings() {
   return [useStore((s) => s.settings), useStore((s) => s.updateSettings)] as const;
 }
 
@@ -960,7 +965,7 @@ function firstFamily(stack: string) {
  * out exactly as wide as plain monospace, and the same again against serif, was
  * never drawn in X.
  */
-function useInstalledFonts(): string[] {
+export function useInstalledFonts(): string[] {
   return useMemo(() => {
     const context = document.createElement('canvas').getContext('2d');
     if (!context) return FONT_CANDIDATES;

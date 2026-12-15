@@ -21,9 +21,11 @@ import { isInside, nameProblem, parentOf } from '../lib/fileOps';
 import { mediaKind, mediaUrl, type MediaKind } from '../lib/media';
 import { CodeIcon } from './CodeIcon';
 import { MkHeading, MkItem, MkMenu, MkSep, MkSub } from './MenuKit';
+import { findUsages } from '../lib/usages';
 import { canDiagram } from './ClassDiagram';
 import {
   canReference,
+  copyReferenceText,
   compareFiles,
   compareWithClipboard,
   compareWithEditor,
@@ -1556,7 +1558,13 @@ function EntryMenu({
             label="Find Usages"
             shortcut="⌥F7"
             detail={entry.name.replace(/\.[^.]+$/, '')}
-            onClick={act(() => findInFolder(panelId, isJava ? entry.name.replace(/\.[^.]+$/, '') : entry.name))}
+            onClick={act(async () => {
+              const name = entry.name.replace(/\.[^.]+$/, '');
+              if (!isJava) return findInFolder(panelId, entry.name);
+              // The file's own class: its full name keeps namesakes elsewhere out.
+              const reference = canReference(entry.path) ? await copyReferenceText(entry.path) : null;
+              void findUsages({ filesPanelId: panelId, name, path: entry.path, qualified: reference, declaration: null });
+            })}
           />
         )}
         <MkItem icon="rename" label="Rename…" shortcut="⇧F6" onClick={act(onRename)} />
@@ -3069,7 +3077,7 @@ function OpenFile({
             <Editor
               path={path}
               root={root}
-              onFindInProject={(text) => findInFolder(panelId, text)}
+              onFindInProject={(text, target) => (target ? void findUsages({ filesPanelId: panelId, name: text, path, declaration: target.declaration, qualified: target.qualified }) : findInFolder(panelId, text))}
               onRenameFile={async (name) => {
                 const problem = await useStore.getState().renameEntry(path, name);
                 return problem ?? null;

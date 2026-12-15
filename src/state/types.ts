@@ -333,8 +333,14 @@ export interface SettingsPanel {
   kind: 'settings';
 }
 
+/** The Find window: Find Usages' results, under the folder they were searched in. */
+export interface UsagesPanel {
+  id: string;
+  kind: 'usages';
+}
+
 /** What a section can hold besides a terminal. */
-export type Panel = FilePanel | MonitorPanel | ExtensionsPanel | ExtensionViewPanel | HousekeepingPanel | SettingsPanel;
+export type Panel = FilePanel | MonitorPanel | ExtensionsPanel | ExtensionViewPanel | HousekeepingPanel | SettingsPanel | UsagesPanel;
 
 /**
  * Git's place in the content row. A file path is always absolute, so this can

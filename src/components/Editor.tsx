@@ -346,7 +346,7 @@ export function languageExtensions(
   path: string,
   root: string | null,
   run?: (debug: boolean) => void,
-  hooks: { findInProject?: (text: string) => void; renameFile?: (name: string) => Promise<string | null> } = {},
+  hooks: { findInProject?: (text: string, target?: { declaration: number | null; qualified: string | null }) => void; renameFile?: (name: string) => Promise<string | null> } = {},
 ): Extension[] {
   const rule = extensionLanguageFor(path);
   if (rule && rule.source) {
@@ -400,7 +400,7 @@ interface Props {
   /** Run what this file can run; given, the editor draws ▶ beside it. */
   onRun?: (debug: boolean) => void;
   /** Find Usages across the folder. */
-  onFindInProject?: (text: string) => void;
+  onFindInProject?: (text: string, target?: { declaration: number | null; qualified: string | null }) => void;
   /** Rename this file: a renamed class takes its file with it. */
   onRenameFile?: (name: string) => Promise<string | null>;
   /** Called on ⌘S and on Ctrl+S — both, deliberately. */
@@ -477,7 +477,7 @@ export function Editor({ path, root = null, onSave, onSelection, onRun, onFindIn
           syntaxHighlighting(previewHighlight),
           editorTheme,
           ...languageExtensions(path, root, onRun ? (debug) => runRef.current?.(debug) : undefined, {
-            findInProject: (text) => hooksRef.current.onFindInProject?.(text),
+            findInProject: (text, target) => hooksRef.current.onFindInProject?.(text, target),
             renameFile: async (name) => (hooksRef.current.onRenameFile ? hooksRef.current.onRenameFile(name) : 'This file cannot be renamed from here.'),
           }),
           ...(useStore.getState().settings.codeStyle.indentGuides ? [indentGuides()] : []),

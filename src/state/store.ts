@@ -191,6 +191,7 @@ export function panelLabel(panel: Panel | undefined | null): string {
   if (panel?.kind === 'extensions') return 'Extensions';
   if (panel?.kind === 'housekeeping') return 'Housekeeping';
   if (panel?.kind === 'settings') return 'Settings';
+  if (panel?.kind === 'usages') return 'Find';
   if (panel?.kind === 'extension') return panel.title;
   const root = panel?.kind === 'files' ? panel.root : '';
   return root.split('/').filter(Boolean).pop() ?? 'section';
@@ -776,6 +777,8 @@ interface State {
   openHousekeeping(tab?: 'sessions' | 'worktrees' | 'app' | 'health' | 'log' | null): void;
   /** Settings as a tab, or the one already open brought forward; the window closes. */
   openSettingsTab(): void;
+  /** The Find window, as a tab; placed by whoever opens it. */
+  openUsagesPanel(): void;
   /** The tab the last open asked for; the panel reads it on mount and when it changes, then clears it. */
   housekeepingTab: 'sessions' | 'worktrees' | 'app' | 'health' | 'log' | null;
   clearHousekeepingTab(): void;
@@ -3571,6 +3574,23 @@ export const useStore = create<State>((set, get) => ({
 
   clearHousekeepingTab() {
     if (get().housekeepingTab !== null) set({ housekeepingTab: null });
+  },
+
+  openUsagesPanel() {
+    const state = get();
+    if (Object.values(state.panels).some((panel) => panel.kind === 'usages')) return;
+    const panelId = crypto.randomUUID();
+    const targetLeafId = state.activeLeafId || allLeaves(state.layout)[0]?.id;
+    set((prev) => {
+      const panels = { ...prev.panels, [panelId]: { id: panelId, kind: 'usages' as const } };
+      const target = landingLeaf(prev.layout, targetLeafId);
+      if (!target) {
+        const leaf = makeLeaf([panelId]);
+        return { panels, layout: leaf, activeLeafId: leaf.id };
+      }
+      return { panels, layout: insertTab(prev.layout, target, panelId), activeLeafId: target };
+    });
+    schedulePersist(get);
   },
 
   openSettingsTab() {

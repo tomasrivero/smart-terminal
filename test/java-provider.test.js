@@ -343,3 +343,25 @@ test('types: what a class diagram needs, nested types flattened', () => {
   assert.deepEqual(inner.implements, ['Cloneable']);
   assert.deepEqual(e.constants, ['ONE', 'TWO']);
 });
+
+test('classify: what each usage of a name is, and where it sits', () => {
+  const { provider } = require('../extensions/java/provider.js');
+  const text = 'package a;\nimport x.Ov;\npublic class S { private Ov f; Ov make(Ov p) { Ov local = new Ov(); Ov.of(); // Ov\n return (Ov) p; } class K extends Ov {} }\n';
+  const { packageName, usages } = provider.classify({ path: 'S.java', text, name: 'Ov' });
+  assert.equal(packageName, 'a');
+  assert.deepEqual(usages.map((u) => u.kind), [
+    'Usage in import',
+    'Field declaration',
+    'Method return type',
+    'Method parameter declaration',
+    'Local variable declaration',
+    'New instance creation',
+    'Static member access',
+    'Type cast',
+    'Usage in extends/implements clause',
+  ]);
+  const made = usages.find((u) => u.kind === 'New instance creation');
+  assert.equal(made.type, 'S');
+  assert.equal(made.member, 'make(Ov)');
+  assert.equal(usages.at(-1).type, 'S.K');
+});

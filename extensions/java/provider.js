@@ -3608,6 +3608,124 @@ var provider = {
     return { packageName: pkg, imports: imports, types: out };
   },
 
+  /**
+   * Find Usages, file by file: what each occurrence of a name is (an import, a
+   * `new`, a method's return type, a field, a parameter…) and where it sits
+   * (the class and the method around it), the way IntelliJ groups them.
+   * Occurrences inside comments and strings are left out, as IntelliJ does by
+   * default; so is the declaration itself, when `declaration` names it.
+   */
+  classify: function (params) {
+    var model = parse(params.text || '', params.path || '').run({});
+    var toks = model.toks;
+    var text = params.text || '';
+    var name = params.name;
+    var out = [];
+    // The tokens of each import line, to tell an import from code.
+    var importLines = {};
+    toks.forEach(function (t, i) {
+      if (t.k === 'kw' && t.v === 'import') {
+        for (var j = i; j < toks.length && toks[j].v !== ';'; j += 1) importLines[j] = true;
+      }
+    });
+    var enclosing = function (offset) {
+      var type = null, member = null, chain = [];
+      var walk = function (symbols, outer) {
+        symbols.forEach(function (s) {
+          if (offset < s.from || offset > s.to) return;
+          if (/^(class|interface|enum|record|annotation)$/.test(s.kind)) {
+            type = s;
+            chain.push(s.name);
+            walk(s.children, s);
+          } else if (s.kind === 'method' || s.kind === 'constructor') {
+            member = s;
+          } else if (s.kind === 'field' || s.kind === 'property') {
+            if (!member) member = s;
+          }
+        });
+      };
+      walk(model.symbols, null);
+      return { type: type, member: member, chain: chain };
+    };
+    var depthAngle = function (i) {
+      var depth = 0;
+      for (var j = i - 1; j >= 0 && j > i - 40; j -= 1) {
+        var v = toks[j].v;
+        if (v === '>') depth -= 1;
+        else if (v === '<') {
+          depth += 1;
+          if (depth > 0) return true;
+        } else if (v === ';' || v === '{' || v === '}' || v === '=' || v === '(') return false;
+      }
+      return false;
+    };
+    var parenDepth = function (i) {
+      // Inside a method's parameter list: an unclosed '(' after the member's name.
+      var depth = 0;
+      for (var j = i - 1; j >= 0; j -= 1) {
+        var v = toks[j].v;
+        if (v === ')') depth += 1;
+        else if (v === '(') {
+          if (depth === 0) return j;
+          depth -= 1;
+        } else if (v === '{' || v === ';' || v === '}') return -1;
+      }
+      return -1;
+    };
+    var kindOf = function (i) {
+      var prev = toks[i - 1], next = toks[i + 1], after = toks[i + 2];
+      if (importLines[i]) return 'Usage in import';
+      if (prev && prev.v === '@') return 'Annotation';
+      if (prev && prev.v === 'new') return 'New instance creation';
+      if (next && next.v === '.' && after && after.v === 'class') return 'Class literal';
+      for (var j = i - 1; j >= 0 && j > i - 30; j -= 1) {
+        var v = toks[j].v;
+        if (v === 'extends' || v === 'implements' || v === 'permits') return 'Usage in extends/implements clause';
+        if (v === 'throws') return 'Usage in throws list';
+        if (v === '{' || v === ';' || v === '}' || v === '(' || v === '=' || v === ')') break;
+      }
+      if (depthAngle(i)) return 'Type parameter';
+      var open = parenDepth(i);
+      if (open > 0 && toks[open - 1] && toks[open - 1].k === 'kw' && toks[open - 1].v === 'catch') return 'Catch clause parameter';
+      if (next && next.v === '(') return prev && prev.v === '.' ? 'Method call' : 'Method call';
+      if (next && next.v === '.') return 'Static member access';
+      if (next && next.v === '::') return 'Method reference';
+      // `Type name`: a declaration of something of this type.
+      var declared = next && next.k === 'id' ? next : next && next.v === '[' ? toks[i + 3] : next && next.v === '<' ? null : null;
+      if (declared && declared.k === 'id') {
+        var follow = toks[toks.indexOf(declared) + 1];
+        var where = enclosing(toks[i].s);
+        if (follow && follow.v === '(' && (!where.member || where.member.kind !== 'method' || where.member.selFrom === declared.s)) return 'Method return type';
+        if (open > 0) return 'Method parameter declaration';
+        if (where.member && (where.member.kind === 'method' || where.member.kind === 'constructor') && where.member.selFrom !== declared.s) return 'Local variable declaration';
+        return 'Field declaration';
+      }
+      if (prev && prev.v === '(' && next && next.v === ')') return 'Type cast';
+      if (prev && prev.v === 'instanceof') return 'instanceof check';
+      return 'Usage';
+    };
+    toks.forEach(function (t, i) {
+      if (t.k !== 'id' || t.v !== name) return;
+      if (params.declaration != null && t.s === params.declaration) return;
+      var where = enclosing(t.s);
+      var lineStart = text.lastIndexOf('\n', t.s - 1) + 1;
+      var lineEnd = text.indexOf('\n', t.s);
+      out.push({
+        from: t.s,
+        to: t.e,
+        line: text.slice(0, t.s).split('\n').length,
+        column: t.s - lineStart,
+        text: text.slice(lineStart, lineEnd < 0 ? text.length : lineEnd),
+        kind: kindOf(i),
+        type: where.chain.join('.') || null,
+        typeKind: where.type ? where.type.kind : null,
+        member: where.member ? where.member.name + (where.member.kind === 'field' || where.member.kind === 'property' ? '' : (where.member.detail || '()').replace(/:.*$/, '')) : null,
+        memberKind: where.member ? where.member.kind : null,
+      });
+    });
+    return { packageName: model.packageName || '', usages: out };
+  },
+
   /** The qualified name of the type in a file, for "Copy Reference". */
   qualifiedName: function (params) {
     var d = describe(params.path, params.text);

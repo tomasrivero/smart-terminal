@@ -63,6 +63,7 @@ export function PanelTab({
   const shop = panel.kind === 'extensions';
   const housekeeping = panel.kind === 'housekeeping';
   const settings = panel.kind === 'settings';
+  const usages = panel.kind === 'usages';
   // A view an extension brought. It carries its own name — the cluster, for a
   // Kubernetes tab — and without this it wore the folder icon and the word
   // "Files", which is neither what it is nor what it shows.
@@ -76,6 +77,8 @@ export function PanelTab({
         ? 'Housekeeping'
       : settings
         ? 'Settings'
+      : usages
+        ? 'Find'
       : view
         ? view.title
         : (root.split('/').filter(Boolean).pop() ?? 'Files');
@@ -93,6 +96,8 @@ export function PanelTab({
               ? 'What is on disk, and giving it back'
             : settings
               ? 'How the app looks and behaves'
+            : usages
+              ? 'Find Usages'
             : view
               ? nameTip(view.title, view.root)
               : root
@@ -143,6 +148,11 @@ export function PanelTab({
           <path d="M1.4 8h2.3l1.4-3.9L7.2 10l1.5-3.2 1 1.2h2.9" />
         ) : housekeeping ? (
           <path d="M3 3.5h8M4 3.5l.7 8h4.6l.7-8M5.8 3.5V2.2h2.4v1.3" />
+        ) : usages ? (
+          <>
+            <circle cx="6" cy="6" r="3.8" />
+            <path d="m8.8 8.8 3.4 3.4" />
+          </>
         ) : settings ? (
           <>
             <circle cx="7" cy="7" r="2" />
@@ -153,17 +163,17 @@ export function PanelTab({
         )}
       </svg>
       <span className="tab-title">{cutName(name, nameMax)}</span>
-      {!monitor && !view && !shop && !housekeeping && !settings && unsaved && <span className="file-tab-dirty" title="unsaved changes" />}
+      {!monitor && !view && !shop && !housekeeping && !settings && !usages && unsaved && <span className="file-tab-dirty" title="unsaved changes" />}
       {/*
         The same two colours the Git tab uses for the same two things, so a
         folder tab and the panel behind it are never saying different things:
         amber for work that is only in the working tree, green for commits that
         are only on this machine.
       */}
-      {!monitor && !view && !shop && !housekeeping && !settings && git.state === 'uncommitted' && (
+      {!monitor && !view && !shop && !housekeeping && !settings && !usages && git.state === 'uncommitted' && (
         <span className="tab-git-dot" title={git.title} aria-label={git.title} />
       )}
-      {!monitor && !view && !shop && !housekeeping && !settings && git.state === 'unpushed' && (
+      {!monitor && !view && !shop && !housekeeping && !settings && !usages && git.state === 'unpushed' && (
         <span className="tab-git-up" title={git.title} aria-label={git.title}>
           ↑{git.count}
         </span>

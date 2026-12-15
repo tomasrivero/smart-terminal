@@ -48,7 +48,8 @@ export interface SupportOptions {
   /** Run what this file can run (a main, an application); `debug` with a debugger attached. Absent: no ▶ in the gutter. */
   run?: (debug: boolean) => void;
   /** Look for a name in every file of the folder: Find Usages beyond this file. */
-  findInProject?: (text: string) => void;
+  /** Find Usages: `target` says where the name is declared and, for a class, its full name. */
+  findInProject?: (text: string, target?: { declaration: number | null; qualified: string | null }) => void;
   /** Rename the file itself, after renaming the type it is named after. */
   renameFile?: (newName: string) => Promise<string | null>;
 }
@@ -438,7 +439,25 @@ export function languageSupport(options: SupportOptions): Extension {
     const word = wordAt(view, view.state.selection.main.head);
     if (!word) return false;
     const text = view.state.sliceDoc(word.from, word.to);
-    if (options.findInProject) options.findInProject(text);
+    if (!options.findInProject) return true;
+    void (async () => {
+      // Where it is declared, so the declaration is not counted; for a class, its full name, so namesakes are not.
+      const answer = can('definition')
+        ? await client
+            .request<{ from?: number; references?: unknown; external?: { names: string[] } } | null>('definition', { uri, offset: word.from, settings: options.settings() })
+            .catch(() => null)
+        : null;
+      const declaration = answer && 'references' in answer ? word.from : answer && typeof answer.from === 'number' ? answer.from : null;
+      let qualified: string | null = null;
+      if (/^[A-Z]/.test(text)) {
+        if (answer && 'external' in answer && answer.external) qualified = answer.external.names[0] ?? null;
+        else if (can('qualifiedName')) {
+          const own = await client.request<{ clipboard?: string } | null>('qualifiedName', { path, text: view.state.doc.toString() }).catch(() => null);
+          if (own?.clipboard?.endsWith(`.${text}`)) qualified = own.clipboard;
+        }
+      }
+      options.findInProject!(text, { declaration, qualified });
+    })();
     return true;
   };
 

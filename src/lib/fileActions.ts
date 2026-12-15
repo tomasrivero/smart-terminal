@@ -60,6 +60,16 @@ export async function copyReference(path: string): Promise<string> {
   return copy(answer?.clipboard ?? path, 'the reference');
 }
 
+/** The qualified name, without copying it. */
+export async function copyReferenceText(path: string): Promise<string | null> {
+  const rule = languageFor(path);
+  if (!hasCapability(rule, 'qualifiedName')) return null;
+  const read = await window.api.lang.heads([{ path }]);
+  const text = read.ok ? read.files[0]?.text ?? '' : '';
+  const answer = await clientFor(rule!).request<{ clipboard?: string } | null>('qualifiedName', { path, text }).catch(() => null);
+  return answer?.clipboard && answer.clipboard !== path ? answer.clipboard : null;
+}
+
 export function canReference(path: string) {
   return hasCapability(languageFor(path), 'qualifiedName');
 }

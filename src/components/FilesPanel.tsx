@@ -23,6 +23,7 @@ import { mediaKind, mediaUrl, type MediaKind } from '../lib/media';
 import { CodeIcon } from './CodeIcon';
 import { MkHeading, MkItem, MkMenu, MkSep, MkSub } from './MenuKit';
 import { findUsages } from '../lib/usages';
+import { CodeAssistanceButton } from './ToolWindows';
 import { canDiagram } from './ClassDiagram';
 import {
   canReference,
@@ -827,6 +828,7 @@ function SideHeader({ panelId }: { panelId: string }) {
         <span className="files-side-title is-compact">{view === 'search' ? 'Search' : view === 'outline' ? 'Structure' : view === 'commit' ? 'Commit' : 'Explorer'}</span>
       </div>
       <div className="files-head-tools">
+        <CodeAssistanceButton panelId={panelId} />
         <ServicesButton panelId={panelId} />
         <GitButton panelId={panelId} />
         <TerminalButton panelId={panelId} />

@@ -124,6 +124,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sessionMessaging: 'group',
   fileIcons: 'colour',
   folderColour: '#7aa2f7',
+  codeAssistance: {},
   codeStyle: {
     theme: 'app',
     followAppearance: false,

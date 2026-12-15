@@ -195,7 +195,7 @@ const SECTION_KEYS: Record<Section, Array<keyof Settings>> = {
 };
 
 /** Not shared with a team: this machine's limits, its profiles, where its sidebar is. */
-const MACHINE_KEYS = new Set<keyof Settings>(['limitCores', 'limitMemoryGb', 'maxRunningClaude', 'defaultProfileId', 'advisorProfileId', 'sidebarVisible', 'sidebarWidth']);
+const MACHINE_KEYS = new Set<keyof Settings>(['codeAssistance', 'limitCores', 'limitMemoryGb', 'maxRunningClaude', 'defaultProfileId', 'advisorProfileId', 'sidebarVisible', 'sidebarWidth']);
 
 function restoreDefaults(section: Section) {
   const settings = useStore.getState().settings;

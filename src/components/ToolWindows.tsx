@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { asFilePanel, useStore } from '../state/store';
 import { Popover } from './Popover';
+import { useIsBuildProject } from './LanguageViews';
 import { MkItem, MkMenu, MkSep } from './MenuKit';
 import { allLeaves, leafOfTab } from '../state/layout';
 import { openServices } from '../lib/languages/services';
@@ -234,5 +235,92 @@ export function ToolWindowTop() {
         </Popover>
       )}
     </div>
+  );
+}
+
+/*
+ * The stripe belongs to code: shown while the pane in front is a code project
+ * (a folder a language recognises as its project) or one of its tool windows,
+ * and gone over a terminal, a monitor or a plain folder.
+ */
+const NO_FILES: never[] = [];
+export function useCodeContext(): boolean {
+  const front = useStore((s) => {
+    const leaf = allLeaves(s.layout).find((one) => one.id === s.activeLeafId);
+    return leaf?.active ? s.panels[leaf.active] ?? null : null;
+  });
+  const lastRoot = useStore((s) => {
+    // A tool window in front still belongs to the project it was opened from.
+    const files = Object.values(s.panels).find((panel) => panel.kind === 'files' && asFilePanel(panel)?.root);
+    return files ? asFilePanel(files)?.root ?? '' : '';
+  });
+  const projectFiles = useStore((s) => s.extensions.workbench?.projectFiles ?? NO_FILES);
+  const root = front?.kind === 'files' ? asFilePanel(front)?.root ?? '' : '';
+  const forced = useStore((s) => s.settings.codeAssistance ?? {});
+  const isProject = useIsBuildProject(root, projectFiles);
+  const toolProject = useIsBuildProject(isToolPanel(front ?? undefined) ? lastRoot : '', projectFiles);
+  if (!front) return false;
+  const decide = (folder: string, detected: boolean) => (forced[folder] === 'on' ? true : forced[folder] === 'off' ? false : detected);
+  if (front.kind === 'files') return Boolean(root) && decide(root, isProject);
+  return isToolPanel(front) && decide(lastRoot, toolProject);
+}
+
+/** Code Assistance for one folder: Auto (what it is decides), On, or Off. */
+export function CodeAssistanceButton({ panelId }: { panelId: string }) {
+  const root = useStore((s) => asFilePanel(s.panels[panelId])?.root ?? '');
+  const projectFiles = useStore((s) => s.extensions.workbench?.projectFiles ?? NO_FILES);
+  const detected = useIsBuildProject(root, projectFiles);
+  const forced = useStore((s) => s.settings.codeAssistance?.[root] ?? null);
+  const anchor = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const on = forced === 'on' || (forced !== 'off' && detected);
+  const set = (value: 'on' | 'off' | null) => {
+    setOpen(false);
+    const all = { ...(useStore.getState().settings.codeAssistance ?? {}) };
+    if (value) all[root] = value;
+    else delete all[root];
+    useStore.getState().updateSettings({ codeAssistance: all });
+  };
+  if (!root) return null;
+  return (
+    <>
+      <button
+        ref={anchor}
+        className={`files-tool${on ? ' is-on' : ''}`}
+        aria-label="Code Assistance"
+        title={`Code Assistance: ${on ? 'on' : 'off'}${forced ? ' (set for this folder)' : detected ? ' (a code project)' : ' (not a code project)'}`}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M5.5 4 1.8 8l3.7 4M10.5 4l3.7 4-3.7 4" />
+        </svg>
+      </button>
+      {open && (
+        <Popover anchorEl={anchor.current} onClose={() => setOpen(false)} menu>
+          <MkMenu>
+            <div className="mk-heading">
+              <span className="mk-heading-title">Code Assistance</span>
+              <span className="mk-heading-detail">{root.split('/').pop()}</span>
+            </div>
+            <MkItem label="Auto" detail={detected ? 'a code project: on' : 'not a code project: off'} checked={!forced} onClick={() => set(null)} />
+            <MkItem label="On for this folder" checked={forced === 'on'} onClick={() => set('on')} />
+            <MkItem label="Off for this folder" checked={forced === 'off'} onClick={() => set('off')} />
+          </MkMenu>
+        </Popover>
+      )}
+    </>
+  );
+}
+
+/** The stripe on its own, for when the sidebar is folded away: there over code, absent otherwise. */
+export function CodeRail() {
+  const code = useCodeContext();
+  if (!code) return null;
+  return (
+    <nav className="tool-rail" aria-label="Tool windows">
+      <ToolWindowTop />
+      <span className="activity-spacer" />
+      <ToolWindowButtons />
+    </nav>
   );
 }

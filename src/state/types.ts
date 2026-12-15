@@ -546,6 +546,8 @@ export interface Settings {
    * and the typography and guides around it. Saved with the rest of the
    * settings, so it follows the person rather than the file.
    */
+  /** Code Assistance (the IDE's tool windows) per folder: forced on or off; a folder not listed is decided by what it is. */
+  codeAssistance: Record<string, 'on' | 'off'>;
   codeStyle: CodeStyleSettings;
   /** Settings language extensions declare, by extension id then key: `{ java: { 'format.indentSize': 4 } }`. */
   languageConfig: Record<string, Record<string, unknown>>;

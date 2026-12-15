@@ -5477,3 +5477,13 @@ button.ci-toast-main { cursor: pointer; }
 .us-empty-row input { flex: 1; font-family: var(--editor-font, ui-monospace, monospace); }
 .us-empty-help { margin: 4px 0 0; padding-left: 18px; color: var(--text-dim); font-size: var(--fs-sm); line-height: 1.7; }
 .us-empty-help kbd { font-family: inherit; padding: 0 4px; border: 1px solid var(--border); border-radius: 3px; }
+
+.us-shell { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.us-query { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-bottom: 1px solid var(--border); color: var(--text-dim); flex: none; }
+.us-query-label { font-size: var(--fs-sm); white-space: nowrap; }
+.us-query input { flex: 0 1 320px; height: 26px; padding: 2px 8px; font-family: var(--editor-font, ui-monospace, monospace); font-size: var(--fs-md); color: var(--text); }
+.us-query-qualified { color: var(--text-faint); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.us-query-sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; }
+.us-query input.us-narrow { flex: 0 1 240px; font-family: inherit; }
+.us-query-count { color: var(--text-faint); font-size: var(--fs-sm); white-space: nowrap; }

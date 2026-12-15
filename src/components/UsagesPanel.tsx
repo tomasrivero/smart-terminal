@@ -227,9 +227,18 @@ function SearchView({ search }: { search: UsageSearch }) {
   const [grouping, setGrouping] = useState<Grouping>({ kind: true, module: true, pkg: true, structure: true });
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
+  const [picked, setPicked] = useState(false);
+  const [query, setQuery] = useState(search.name);
+  const [narrow, setNarrow] = useState('');
   const [showPreview, setShowPreview] = useState(true);
   const [split, setSplit] = useState(0.44);
-  const tree = useMemo(() => group(search.hits, grouping), [search.hits, grouping]);
+  // Narrowed without searching again: by the line's text, the file or its folder.
+  const shown = useMemo(() => {
+    const want = narrow.trim().toLowerCase();
+    if (!want) return search.hits;
+    return search.hits.filter((hit) => hit.text.toLowerCase().includes(want) || hit.relative.toLowerCase().includes(want) || (hit.type ?? '').toLowerCase().includes(want) || hit.kind.toLowerCase().includes(want));
+  }, [search.hits, narrow]);
+  const tree = useMemo(() => group(shown, grouping), [shown, grouping]);
   const body = useRef<HTMLDivElement>(null);
 
   const rows: Array<{ node: TreeNode; depth: number }> = [];
@@ -239,7 +248,7 @@ function SearchView({ search }: { search: UsageSearch }) {
       if (node.children.length && !closed.has(node.key)) visit(node.children, depth + 1);
     }
   };
-  const rootNode: TreeNode = { key: 'root', label: 'Usages in Project Files', icon: 'root', count: search.hits.length, children: tree };
+  const rootNode: TreeNode = { key: 'root', label: narrow.trim() ? `Usages in Project Files matching “${narrow.trim()}”` : 'Usages in Project Files', icon: 'root', count: shown.length, children: tree };
   visit([rootNode], 0);
   const lineRows = rows.filter((row) => row.node.hit);
   const selectedHit = rows.find((row) => row.node.key === selected)?.node.hit ?? null;
@@ -251,14 +260,17 @@ function SearchView({ search }: { search: UsageSearch }) {
     if (!lineRows.length) return;
     const at = lineRows.findIndex((row) => row.node.key === selected);
     const next = lineRows[(at + delta + lineRows.length) % lineRows.length];
+    setPicked(true);
     setSelected(next.node.key);
     requestAnimationFrame(() => body.current?.querySelector('.us-row.is-selected')?.scrollIntoView({ block: 'nearest' }));
   };
   useEffect(() => {
-    // The first usage, picked as soon as there is one, so the preview is never empty for nothing.
-    if (!selected && lineRows[0]) setSelected(lineRows[0].node.key);
+    // The first usage in the tree, so the preview is never empty for nothing — and kept the first
+    // while results still arrive and reorder, unless one was picked.
+    if (picked || !lineRows[0]) return;
+    if (selected !== lineRows[0].node.key) setSelected(lineRows[0].node.key);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search.hits.length]);
+  }, [search.hits.length, search.loading, grouping]);
 
   const tool = (title: string, on: boolean | null, onClick: () => void, glyph: ReactNode) => (
     <button className={`us-tool${on ? ' is-on' : ''}`} title={title} aria-pressed={on ?? undefined} onClick={onClick}>
@@ -269,7 +281,33 @@ function SearchView({ search }: { search: UsageSearch }) {
   );
   const allKeys = () => rows.filter((row) => row.node.children.length).map((row) => row.node.key);
 
+  const again = () => {
+    const wanted = query.trim();
+    if (!wanted) return;
+    void findUsages({ filesPanelId: search.filesPanelId, name: wanted, path: search.targetPath, qualified: wanted === search.name ? search.qualified : null });
+  };
   return (
+    <div className="us-shell">
+    <div className="us-query">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+        <circle cx="7" cy="7" r="4.3" />
+        <path d="m10.2 10.2 3.6 3.6" />
+      </svg>
+      <span className="us-query-label">Usages of</span>
+      <input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && again()} spellCheck={false} />
+      {search.qualified && query === search.name && <span className="us-query-qualified">{search.qualified}</span>}
+      <button className="ghost-btn tiny" disabled={!query.trim()} onClick={again}>
+        Find
+      </button>
+      <span className="us-query-sep" />
+      <span className="us-query-label">Filter results</span>
+      <input className="us-narrow" placeholder="text, file or folder" value={narrow} onChange={(event) => setNarrow(event.target.value)} spellCheck={false} />
+      {narrow && (
+        <span className="us-query-count">
+          {shown.length} of {search.hits.length}
+        </span>
+      )}
+    </div>
     <div className="us-view">
       <div className="us-tools">
         {tool('Rerun', null, () => void findUsages({ filesPanelId: search.filesPanelId, name: search.name, path: search.targetPath, qualified: search.qualified }), <path d="M13.2 8A5.2 5.2 0 1 1 11.6 4.3M13.4 2.3v2.9h-2.9" />)}
@@ -309,6 +347,7 @@ function SearchView({ search }: { search: UsageSearch }) {
                 className={`us-row${isSelected ? ' is-selected' : ''}${node.icon === 'root' ? ' is-root' : ''}`}
                 style={{ paddingLeft: 8 + depth * 16 }}
                 onClick={() => {
+                  setPicked(true);
                   setSelected(node.key);
                   if (node.children.length && !node.hit) {
                     // A click on a group's arrow folds it; elsewhere it is picked.
@@ -374,6 +413,7 @@ function SearchView({ search }: { search: UsageSearch }) {
           </>
         )}
       </div>
+    </div>
     </div>
   );
 }

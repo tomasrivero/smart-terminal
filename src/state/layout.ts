@@ -12,6 +12,28 @@ export const makeLeaf = (tabs: string[] = []): LeafNode => ({
 export const isLeaf = (node: LayoutNode): node is LeafNode => node.type === 'leaf';
 export const isSplit = (node: LayoutNode): node is SplitNode => node.type === 'split';
 
+/** Which neighbour a pane sits beside, and on which side of it: kept so a pane that closes can come back there. */
+export function placementOf(node: LayoutNode, leafId: string): { leafId: string; side: 'left' | 'right' | 'top' | 'bottom' } | null {
+  if (node.type === 'leaf') return null;
+  const index = node.children.findIndex((child) => child.type === 'leaf' && child.id === leafId);
+  if (index >= 0) {
+    const before = node.children[index - 1];
+    const after = node.children[index + 1];
+    const neighbour = before ?? after;
+    if (!neighbour) return null;
+    const anchor = before ? allLeaves(before)[allLeaves(before).length - 1] : allLeaves(after!)[0];
+    if (!anchor) return null;
+    const stacked = node.direction !== 'row';
+    const side = before ? (stacked ? 'bottom' : 'right') : stacked ? 'top' : 'left';
+    return { leafId: anchor.id, side };
+  }
+  for (const child of node.children) {
+    const found = placementOf(child, leafId);
+    if (found) return found;
+  }
+  return null;
+}
+
 export function allLeaves(node: LayoutNode): LeafNode[] {
   return isLeaf(node) ? [node] : node.children.flatMap(allLeaves);
 }

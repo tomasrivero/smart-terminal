@@ -41,6 +41,12 @@ export interface MinimizedTab {
   leafId: string | null;
   /** Minimized together, and restored together: one click brings the set back. */
   groupId: string | null;
+  /**
+   * Where its pane sat, for when that pane is gone by the time it comes back (it
+   * was alone in it): a neighbouring pane and the side of it, so a tool window
+   * put to the right comes back to the right.
+   */
+  anchor?: { leafId: string; side: 'left' | 'right' | 'top' | 'bottom' } | null;
 }
 
 /** `login` runs `claude auth login` so a profile can be signed in from inside the app. */

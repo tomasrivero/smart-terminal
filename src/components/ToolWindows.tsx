@@ -31,12 +31,35 @@ function panelOf(tool: Tool): Panel | undefined {
   return panels.find((panel) => panel.kind === tool);
 }
 
+/**
+ * A tool window sits under the editor, as IntelliJ docks them: one that came
+ * back into the same section as the folder (beside the code, as a tab) is
+ * moved down under it.
+ */
+function placeBelow(panelId: string) {
+  const state = useStore.getState();
+  const leaf = leafOfTab(state.layout, panelId);
+  const files = frontFilesPanel();
+  if (!leaf || !files) return;
+  const filesLeaf = leafOfTab(state.layout, files);
+  if (!filesLeaf) return;
+  // Already in a section of its own, or beside another tool window: where it belongs.
+  const besideCode = leaf.id === filesLeaf.id || leaf.tabs.some((id) => state.panels[id]?.kind === 'files' || state.sessions[id]);
+  if (besideCode) state.moveTab(panelId, filesLeaf.id, 'bottom');
+}
+
 function toggle(tool: Tool) {
   const store = useStore.getState();
   const panel = panelOf(tool);
   if (panel) {
-    if (store.minimized.some((entry) => entry.sessionId === panel.id)) {
+    const aside = store.minimized.find((entry) => entry.sessionId === panel.id);
+    if (aside) {
+      // Back where it was left; only when that section is gone does it go under the code, its default.
+      const homeGone = !aside.leafId || !allLeaves(store.layout).some((leaf) => leaf.id === aside.leafId);
+      const anchor = aside.anchor && allLeaves(store.layout).some((leaf) => leaf.id === aside.anchor!.leafId) ? aside.anchor : null;
       store.restoreMinimized(panel.id);
+      if (homeGone && anchor) useStore.getState().moveTab(panel.id, anchor.leafId, anchor.side);
+      else if (homeGone) placeBelow(panel.id);
       return;
     }
     const leaf = leafOfTab(store.layout, panel.id);
@@ -45,6 +68,7 @@ function toggle(tool: Tool) {
       return;
     }
     if (leaf) {
+      // Wherever it was put, it stays: brought forward there.
       store.focusPanel(leaf.id, panel.id);
       return;
     }

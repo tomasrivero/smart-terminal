@@ -11,7 +11,7 @@ import { launchPlan } from '../lib/launcher';
 import { forgetPanel, releasePanelHolds, whereEachPanelWas } from '../lib/panelHolds';
 import { baseOf, movedPath, moveProblem, nameProblem, parentOf } from '../lib/fileOps';
 import { arrangeGroup, moveGroupTo } from './groups';
-import { closePane, movePane, panePlace, restorePaneAt, splitEmpty, splitOffTabs, swapPanes } from './layout';
+import { placementOf, closePane, movePane, panePlace, restorePaneAt, splitEmpty, splitOffTabs, swapPanes } from './layout';
 import { GIT_TAB , RemoteStatus } from './types';
 import type {
   Advice,
@@ -2116,6 +2116,8 @@ export const useStore = create<State>((set, get) => ({
             sessionId,
             leafId: from?.id ?? null,
             groupId: prev.sessions[sessionId]?.groupId ?? null,
+            // Alone in its pane, the pane goes with it: remember beside what, to come back there.
+            anchor: from && from.tabs.length === 1 ? placementOf(prev.layout, from.id) : null,
           },
         ],
         activeLeafId: leaves.some((leaf) => leaf.id === prev.activeLeafId)

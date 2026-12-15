@@ -92,6 +92,38 @@ comment docComment docTag operator punctuation bracket …`, modifiers
 `declaration static readonly abstract deprecated defaultLibrary documentation`.
 A theme can style `method.static` or `*.deprecated`.
 
+## Builds and services, declared as data
+
+An extension with no provider — Spring Boot — still adds to the explorer, by
+declaring what an entry does rather than bringing code to do it:
+
+```jsonc
+"menus": { "explorer": [
+  { "id": "spring-boot.build", "title": "Build Module", "group": "Module",
+    "action": { "build": { "tool": "maven", "goals": ["compile"], "fromReactor": true, "alsoMake": true } },
+    "when": { "folder": ".*", "marker": "pom.xml" } },          // only on a folder holding a pom.xml
+  { "id": "spring-boot.run", "title": "Run Application", "group": "Run",
+    "action": { "service": "run" }, "when": { "folder": ".*", "marker": "pom.xml" } }
+] },
+"explorer": { "sync": { "files": ["pom.xml"], "title": "Load Maven changes",
+                         "action": { "build": { "tool": "maven", "goals": ["dependency:resolve"], "reload": true } } } }
+```
+
+The app resolves a `build`: a module the opened folder's pom aggregates — even
+from beside it, `<module>../timelog-ms</module>` — runs from that reactor with
+`-pl :artifactId` (and `-am` when `alsoMake`), anything else in its own folder;
+every word is checked by `buildCommand` and it runs in the terminal docked under
+the folder. `reload` reads every project view again afterwards. `service` runs,
+debugs or shows the folder's applications in Services (the Spring Boot panel,
+docked under the editor). `sync` puts a button over the build file once it has
+changed since it was last loaded.
+
+A language provider adds two answers for this: `projectRoots({buildFiles})`
+names the folders outside the root its build imports, which the app walks too
+so the Project view shows every module; and `analyze` may return `runnables`
+(`{from, kind: 'main' | 'application', name}`), drawn as ▶ in the gutter when
+Services can run them.
+
 ## Performance
 
 - Providers start on first use and stop after a quiet minute with nothing open,

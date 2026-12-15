@@ -292,8 +292,8 @@ test('a Maven multi-module project becomes packages and a project tree', () => {
   };
   const result = J.project({ root: '/repo', files, buildFiles });
   const top = result.views.project[0];
-  assert.equal(top.label, 'acme');
-  const api = top.children.find((c) => c.label === 'acme-api');
+  assert.equal(top.label, 'repo [acme]');
+  const api = top.children.find((c) => c.label === 'api [acme-api]');
   assert.ok(api, 'the api module sits under the root module');
   assert.deepEqual(api.children.filter((c) => c.id.startsWith('root:')).map((c) => c.icon), ['source-root', 'resources-root', 'test-root']);
   const deps = api.children.find((c) => c.label === 'Dependencies');

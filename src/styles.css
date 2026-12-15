@@ -4650,7 +4650,7 @@ button.ci-toast-main { cursor: pointer; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.files-root-section-actions { display: flex; align-items: center; gap: 1px; opacity: 0; transition: opacity 80ms; }
+.files-root-section-actions { display: flex; align-items: center; gap: 1px; opacity: 0.7; transition: opacity 80ms; }
 .files-root-section:hover .files-root-section-actions,
 .files-root-section:focus-within .files-root-section-actions { opacity: 1; }
 .files-root-action {
@@ -4950,3 +4950,56 @@ button.ci-toast-main { cursor: pointer; }
 .code-theme-name { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 10px 8px; font-size: var(--fs-sm); }
 .code-theme-name small { color: var(--accent); font-size: var(--fs-xs); }
 .code-style-preview { height: 320px; }
+
+/* The "Load Maven changes" button over a build file. */
+.editor-wrap { position: relative; }
+.sync-float { position: absolute; top: 10px; right: 18px; z-index: 6; display: flex; align-items: center; gap: 2px; }
+.sync-float-btn {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: var(--r-pill);
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border)); background: var(--bg-panel); color: var(--text);
+  font-size: var(--fs-sm); cursor: pointer; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+}
+.sync-float-btn:hover { background: var(--accent-soft); }
+.sync-float-btn svg { color: var(--accent); }
+.sync-float-btn.is-busy svg { animation: sync-spin 1s linear infinite; }
+@keyframes sync-spin { to { transform: rotate(360deg); } }
+.sync-float-close { border: none; background: none; color: var(--text-faint); cursor: pointer; font-size: 15px; padding: 0 4px; }
+.sync-float-problem { position: absolute; top: 32px; right: 0; white-space: nowrap; font-size: var(--fs-xs); color: var(--danger); }
+.files-row.is-flash { animation: row-flash 0.9s ease-out; }
+@keyframes row-flash { from { background: color-mix(in srgb, var(--accent) 40%, transparent); } to { background: transparent; } }
+.menu-item-icon { display: inline-flex; width: 14px; justify-content: center; flex: 0 0 auto; }
+.menu-submenu { justify-content: space-between; }
+.menu-submenu.is-open { background: var(--bg-hover); }
+.menu-submenu-items { padding-left: 10px; border-left: 2px solid var(--border); margin: 2px 0 4px 14px; }
+
+/* Background Tasks: builds the app runs, with their progress, in the corner. */
+.bg-tasks { position: fixed; right: 14px; bottom: 10px; z-index: 900; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; }
+.bg-tasks > * { pointer-events: auto; }
+.bg-tasks-pill {
+  display: inline-flex; align-items: center; gap: 8px; max-width: 460px; padding: 4px 10px; border-radius: var(--r-pill);
+  border: 1px solid var(--border); background: var(--bg-panel); color: var(--text-dim); font-size: var(--fs-sm); cursor: pointer;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+.bg-tasks-pill:hover { color: var(--text); border-color: var(--border-strong); }
+.bg-tasks-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.bg-tasks-more { color: var(--accent); font-variant-numeric: tabular-nums; }
+.bg-tasks-state { color: var(--text-faint); }
+.bg-tasks-pill.is-failed .bg-tasks-state { color: var(--danger); }
+.bg-tasks-panel { width: 480px; max-height: 60vh; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-panel); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4); overflow: hidden; }
+.bg-tasks-head { display: flex; align-items: center; justify-content: center; position: relative; padding: 9px 12px; font-weight: 600; font-size: var(--fs-md); border-bottom: 1px solid var(--border); }
+.bg-tasks-x { position: absolute; right: 8px; border: none; background: none; color: var(--text-faint); cursor: pointer; }
+.bg-tasks-list { overflow: auto; padding: 4px 0; }
+.bg-task { padding: 8px 14px; display: grid; gap: 5px; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
+.bg-task-top { display: flex; align-items: center; gap: 8px; }
+.bg-task-title { flex: 1; font-size: var(--fs-md); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bg-task-btn { width: 18px; height: 18px; border-radius: 50%; border: none; background: var(--bg-hover); color: var(--text-dim); cursor: pointer; font-size: 9px; }
+.bg-task-btn:hover { background: color-mix(in srgb, var(--danger) 25%, transparent); color: var(--text); }
+.bg-task-sub { display: flex; gap: 10px; align-items: center; color: var(--text-faint); font-size: var(--fs-xs); font-family: var(--editor-font, ui-monospace, monospace); }
+.bg-task-sub .link-btn { margin-left: auto; font-family: inherit; }
+.bg-task.is-failed .bg-task-sub { color: var(--danger); }
+.bg-task-out { margin: 0; max-height: 220px; overflow: auto; padding: 6px 8px; background: var(--bg); border-radius: var(--r-sm); font-size: 11px; line-height: 1.45; color: var(--text-dim); white-space: pre-wrap; word-break: break-all; }
+.bg-bar { display: block; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text-faint) 25%, transparent); overflow: hidden; position: relative; }
+.bg-bar.is-small { width: 90px; flex: 0 0 auto; }
+.bg-bar > span { display: block; height: 100%; background: var(--accent); border-radius: 2px; transition: width 0.3s; }
+.bg-bar.is-busy > span { width: 35%; position: absolute; animation: bg-busy 1.2s ease-in-out infinite; }
+@keyframes bg-busy { 0% { left: -35%; } 100% { left: 100%; } }

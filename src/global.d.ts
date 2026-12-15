@@ -779,20 +779,61 @@ export interface WorkbenchContributions {
   markers: Array<{ file: string; icon: string | null; label: string; from: string }>;
   views: Array<{ id: string; title: string; language: string; from: string }>;
   projectFiles: Array<{ language: string; extensions: string[]; names: string[]; read: string[]; from: string }>;
+  /** Build files whose changes are loaded on request: the "Load Maven changes" button. */
+  sync?: Array<{ files: string[]; command: string; action?: BuildAction | null; args: Record<string, unknown>; language: string; title: string; from: string }>;
   menus: Array<{
     id: string;
     title: string;
     group: string;
     icon: string | null;
     command: string;
+    /** A build declared as data, for an extension with no provider to ask. */
+    action?: BuildAction | null;
     language: string;
     args: Record<string, unknown>;
     ask: string | null;
-    when: { folder: string | null; file: string | null };
+    when: { folder: string | null; file: string | null; marker?: string | null; badge?: string | null };
     from: string;
   }>;
   codeThemes: CodeTheme[];
   configuration: Array<{ extension: string; title: string; properties: Record<string, ConfigProperty> }>;
+}
+
+/** A build the app runs in the background, as Background Tasks shows it. */
+export interface BuildTask {
+  id: string;
+  title: string;
+  command: string;
+  cwd: string;
+  status: 'running' | 'done' | 'failed' | 'cancelled';
+  module: string | null;
+  stage: string | null;
+  done: number;
+  total: number;
+  result: 'success' | 'failure' | null;
+  error: string | null;
+  exitCode: number | null;
+  startedAt: number;
+  endedAt: number | null;
+  reload: boolean;
+  gone?: boolean;
+}
+
+/** A build an extension declares: the app resolves the module and checks every word. */
+export interface BuildAction {
+  /** Run, debug or show the folder's applications in Services, instead of a build. */
+  service?: 'run' | 'debug' | 'open';
+  build?: {
+    tool: 'maven' | 'gradle';
+    goals: string[];
+    extra: string[];
+    /** A module the opened folder's pom aggregates is run from that reactor with -pl. */
+    fromReactor: boolean;
+    /** With -am: the modules it depends on are built too. */
+    alsoMake: boolean;
+    /** The build's shape may change: read the project views again. */
+    reload: boolean;
+  };
 }
 
 export interface ConfigProperty {
@@ -1202,6 +1243,14 @@ declare global {
       workspace: {
         load(): Promise<PersistedWorkspace>;
         save(state: PersistedWorkspace): void;
+      };
+      tasks: {
+        start(args: { tool: 'mvn' | 'gradle'; args: string[]; cwd: string; title?: string; reload?: boolean; wrapper?: boolean }): Promise<{ ok: boolean; task?: BuildTask; error?: string }>;
+        list(): Promise<{ ok: boolean; tasks: BuildTask[] }>;
+        output(id: string): Promise<{ ok: boolean; lines: string[] }>;
+        cancel(id: string): Promise<{ ok: boolean }>;
+        dismiss(id: string): Promise<{ ok: boolean }>;
+        onChanged(fn: (task: BuildTask | { id: string; gone: true }) => void): () => void;
       };
       lang: {
         heads(items: Array<{ path: string; mtimeMs?: number }>): Promise<{

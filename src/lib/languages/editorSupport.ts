@@ -1,5 +1,6 @@
 import { EditorState, StateEffect, StateField, RangeSetBuilder, Prec, type Extension, type Text } from '@codemirror/state';
-import { Decoration, EditorView, ViewPlugin, hoverTooltip, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { Decoration, EditorView, GutterMarker, ViewPlugin, gutter, hoverTooltip, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { RangeSet } from '@codemirror/state';
 import { foldService, indentService, getIndentUnit, codeFolding, foldGutter, foldKeymap, indentUnit } from '@codemirror/language';
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, snippetCompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
 import { setDiagnostics, lintGutter, lintKeymap, type Diagnostic } from '@codemirror/lint';
@@ -30,6 +31,8 @@ export interface SupportOptions {
   root: string | null;
   settings(): Record<string, unknown>;
   look(): { diagnostics: boolean; symbolHighlight: boolean; folding: boolean };
+  /** Run what this file can run (a main, an application); `debug` with a debugger attached. Absent: no ▶ in the gutter. */
+  run?: (debug: boolean) => void;
 }
 
 type SemanticToken = [number, number, string, string];
@@ -39,6 +42,62 @@ interface Analysis {
   symbols: OutlineSymbol[];
   diagnostics: Array<{ from: number; to: number; severity: 'error' | 'warning' | 'info' | 'hint'; message: string; tags?: string[]; code?: string }>;
   folding: Array<{ from: number; to: number; kind?: string }>;
+  runnables?: Array<{ from: number; to: number; kind: string; name: string }>;
+}
+
+/* --- ▶ in the gutter, beside what can be run ------------------------------ */
+
+const setRunnables = StateEffect.define<Array<{ from: number; kind: string; name: string }>>();
+const runnablesField = StateField.define<Array<{ from: number; kind: string; name: string }>>({
+  create: () => [],
+  update(value, tr) {
+    for (const effect of tr.effects) if (effect.is(setRunnables)) return effect.value;
+    return tr.docChanged ? value.map((r) => ({ ...r, from: tr.changes.mapPos(r.from) })) : value;
+  },
+});
+
+class RunMarker extends GutterMarker {
+  constructor(readonly label: string) {
+    super();
+  }
+  eq(other: RunMarker) {
+    return other.label === this.label;
+  }
+  toDOM() {
+    const dom = document.createElement('div');
+    dom.className = 'cm-run-marker';
+    dom.title = `${this.label} — click to run, ⌥-click to debug`;
+    dom.innerHTML = '<svg width="11" height="11" viewBox="0 0 12 12"><path d="M3 1.8 10.2 6 3 10.2z" fill="currentColor"/></svg>';
+    return dom;
+  }
+}
+
+function runGutter(run: (debug: boolean) => void): Extension {
+  return [
+    runnablesField,
+    gutter({
+      class: 'cm-run-gutter',
+      markers: (view) => {
+        const list = view.state.field(runnablesField, false) ?? [];
+        // one per line: the application's line, or the main's
+        const byLine = new Map<number, string>();
+        for (const r of list) {
+          if (r.from > view.state.doc.length) continue;
+          const line = view.state.doc.lineAt(r.from).from;
+          if (!byLine.has(line)) byLine.set(line, r.kind === 'application' ? `Run ${r.name}` : 'Run main()');
+        }
+        return RangeSet.of([...byLine.entries()].sort((a, b) => a[0] - b[0]).map(([at, label]) => new RunMarker(label).range(at)));
+      },
+      domEventHandlers: {
+        mousedown(_view, _line, event) {
+          const target = event.target as HTMLElement;
+          if (!target.closest('.cm-run-marker')) return false;
+          run((event as MouseEvent).altKey);
+          return true;
+        },
+      },
+    }),
+  ];
 }
 
 /* --- semantic colour ----------------------------------------------------- */
@@ -223,6 +282,7 @@ export function languageSupport(options: SupportOptions): Extension {
         const look = options.look();
         const effects: StateEffect<unknown>[] = [setSemantic.of(semanticDecorations(view.state.doc, result.tokens ?? []))];
         effects.push(setFolds.of((result.folding ?? []).map((f) => ({ from: f.from, to: f.to }))));
+        if (options.run) effects.push(setRunnables.of((result.runnables ?? []).map((r) => ({ from: r.from, kind: r.kind, name: r.name }))));
         view.dispatch({ effects });
         const diagnostics: Diagnostic[] = look.diagnostics
           ? (result.diagnostics ?? [])
@@ -312,6 +372,7 @@ export function languageSupport(options: SupportOptions): Extension {
     extensions.push(providerFolds, codeFolding({ placeholderText: '⋯' }), foldGutter({ openText: '⌄', closedText: '›' }));
   }
   if (options.look().diagnostics && can('diagnostics')) extensions.push(lintGutter());
+  if (options.run) extensions.push(runGutter(options.run));
 
   if (can('completion')) {
     extensions.push(

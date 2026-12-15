@@ -2940,13 +2940,15 @@ function project(params, settings) {
     var mod = modules[dir];
     var roots = Object.keys(mod.roots).sort(function (a, b) { return rootRank(mod.roots[a]) - rootRank(mod.roots[b]); });
     if (mod.implicit && !roots.length) return;
-    var label = mod.name;
+    // the folder's name, and the artifact's in brackets when they differ: `projects-ms [projectsms]`
+    var folderName = dir ? dir.split('/').pop() : rootName;
+    var label = mod.info && mod.info.artifactId && mod.info.artifactId !== folderName ? folderName + ' [' + mod.info.artifactId + ']' : folderName;
     var modNode = {
       id: 'module:' + dir,
       label: label,
       detail: mod.kind === 'maven' ? 'Maven' + (mod.info && mod.info.version ? ' · ' + mod.info.version : '') : mod.kind === 'gradle' ? 'Gradle' : '',
       icon: mod.kind === 'maven' ? 'maven-project' : mod.kind === 'gradle' ? 'gradle-project' : 'java-project',
-      path: root + (dir ? '/' + dir : ''),
+      path: joinRoot(root, dir),
       isDirectory: true,
       children: [],
       expanded: dir === '' || Object.keys(modules).length <= 3,
@@ -2960,7 +2962,7 @@ function project(params, settings) {
         label: rdir.slice(dir ? dir.length + 1 : 0),
         detail: isResources ? (r.set === 'test' ? 'test resources' : 'resources') : r.set === 'main' ? 'sources' : 'test sources',
         icon: isResources ? (r.set === 'test' ? 'test-resources-root' : 'resources-root') : r.set === 'main' ? 'source-root' : 'test-root',
-        path: root + '/' + rdir,
+        path: joinRoot(root, rdir),
         isDirectory: true,
         children: isResources ? folderTree(root, rdir, inside) : packagesOf(root, rdir, inside, showEmptyMiddle),
         expanded: r.set === 'main' && !isResources,
@@ -2969,7 +2971,7 @@ function project(params, settings) {
       if (!isResources) packageTree.push(Object.assign({}, rootNode, { id: 'pkgroot:' + rdir, label: (mod.implicit ? '' : mod.name + ' › ') + rootNode.label, children: rootNode.children }));
     });
     if (mod.buildFile) {
-      modNode.children.push({ id: 'build:' + mod.buildFile, label: mod.buildFile.split('/').pop(), icon: mod.kind === 'maven' ? 'maven-file' : 'gradle-file', path: root + '/' + mod.buildFile, children: null });
+      modNode.children.push({ id: 'build:' + mod.buildFile, label: mod.buildFile.split('/').pop(), icon: mod.kind === 'maven' ? 'maven-file' : 'gradle-file', path: joinRoot(root, mod.buildFile), children: null });
     }
     if (mod.info && mod.info.dependencies && mod.info.dependencies.length) {
       modNode.children.push({
@@ -2993,7 +2995,12 @@ function project(params, settings) {
   moduleNodes.forEach(function (m) { byDir[m.dir] = m.node; });
   var topNodes = [];
   moduleNodes.forEach(function (m) {
-    if (m.dir === '') {
+    // the folder itself, and every module imported from beside it, side by side — the way IntelliJ
+    // lists them; a module inside one of those (a copy of a build pom, a submodule) stays inside it
+    var outsideTop = m.dir.indexOf('../') === 0 && !Object.keys(byDir).some(function (other) {
+      return other !== m.dir && other.indexOf('../') === 0 && m.dir.indexOf(other + '/') === 0;
+    });
+    if (m.dir === '' || outsideTop) {
       topNodes.push(m.node);
       return;
     }
@@ -3029,6 +3036,22 @@ function countLeadingModules(node) {
 function rootRank(r) {
   var set = r.set === 'main' ? 0 : r.set === 'test' ? 2 : 4;
   return set + (r.lang === 'resources' ? 1 : 0);
+}
+
+/** `a/b/../c` as `a/c`, keeping leading `..` that leave the root. */
+function normalizePath(rel) {
+  var out = [];
+  rel.split('/').forEach(function (part) {
+    if (!part || part === '.') return;
+    if (part === '..' && out.length && out[out.length - 1] !== '..') out.pop();
+    else out.push(part);
+  });
+  return out.join('/');
+}
+
+/** A path under the root, made whole: `/ws/build` + `../api` is `/ws/api`. */
+function joinRoot(root, rel) {
+  return '/' + normalizePath(root.replace(/^\//, '') + (rel ? '/' + rel : ''));
 }
 
 /** The packages of a source root, middle packages compacted the way IntelliJ shows them. */
@@ -3069,14 +3092,14 @@ function packagesOf(root, rdir, files, noCompact) {
         label: label,
         detail: '',
         icon: 'java-package',
-        path: root + '/' + rdir + '/' + name.split('.').join('/'),
+        path: joinRoot(root, rdir + '/' + name.split('.').join('/')),
         isDirectory: true,
         children: toNodes(walk, name),
       });
     });
     node.files.slice().sort(function (a, b) { return a.file.localeCompare(b.file); }).forEach(function (f) {
       if (!/\.java$/.test(f.file) && f.file !== 'module-info.java') return;
-      out.push({ id: 'file:' + f.path, label: f.file.replace(/\.java$/, ''), icon: 'java-file', path: root + '/' + f.path, describe: true, children: null });
+      out.push({ id: 'file:' + f.path, label: f.file.replace(/\.java$/, ''), icon: 'java-file', path: joinRoot(root, f.path), describe: true, children: null });
     });
     return out;
   };
@@ -3098,10 +3121,10 @@ function folderTree(root, rdir, files) {
   var toNodes = function (node, prefix) {
     var out = [];
     Object.keys(node.children).sort().forEach(function (name) {
-      out.push({ id: 'res:' + rdir + '/' + prefix + name, label: name, icon: 'folder', path: root + '/' + rdir + '/' + prefix + name, isDirectory: true, children: toNodes(node.children[name], prefix + name + '/') });
+      out.push({ id: 'res:' + rdir + '/' + prefix + name, label: name, icon: 'folder', path: joinRoot(root, rdir + '/' + prefix + name), isDirectory: true, children: toNodes(node.children[name], prefix + name + '/') });
     });
     node.files.forEach(function (f) {
-      out.push({ id: 'file:' + f.path, label: f.file, icon: null, path: root + '/' + f.path, children: null });
+      out.push({ id: 'file:' + f.path, label: f.file, icon: null, path: joinRoot(root, f.path), children: null });
     });
     return out;
   };
@@ -3224,8 +3247,19 @@ var provider = {
     var outline = function (s) {
       return { name: s.name, kind: s.kind, from: s.from, to: s.to, selFrom: s.selFrom, selTo: s.selTo, detail: s.detail || '', deprecated: Boolean(s.deprecated), children: (s.children || []).map(outline) };
     };
+    // What can be run from here: a main method, and the class that is a Spring Boot application.
+    var runnables = [];
+    model.decls.forEach(function (d) {
+      if (d.kind === 'method' && d.name === 'main' && d.type === 'void' && (d.mods.indexOf('static') >= 0 || model.implicitClass || (d.params || []).length === 0)) {
+        runnables.push({ from: d.from, to: d.to, kind: 'main', name: 'main' });
+      }
+      if ((d.kind === 'class' || d.kind === 'record') && (d.annotations || []).indexOf('SpringBootApplication') >= 0) {
+        runnables.push({ from: d.from, to: d.to, kind: 'application', name: d.name });
+      }
+    });
     return {
       version: doc.version,
+      runnables: runnables,
       tokens: semanticTokens(model),
       symbols: model.symbols.map(outline),
       diagnostics: model.diagnostics,
@@ -3343,6 +3377,25 @@ var provider = {
 
   project: function (params) {
     return project(params, params.settings);
+  },
+
+  /**
+   * Folders outside the one that was opened that its build imports: a pom's
+   * `<module>../sibling</module>`. Relative to the root; commented-out modules
+   * are not modules, so they are not here.
+   */
+  projectRoots: function (params) {
+    var out = [];
+    var buildFiles = params.buildFiles || {};
+    Object.keys(buildFiles).forEach(function (file) {
+      if (file.split('/').pop() !== 'pom.xml') return;
+      var dir = file.split('/').slice(0, -1).join('/');
+      (readBuildFile('maven', buildFiles[file]).modules || []).forEach(function (module) {
+        var rel = normalizePath((dir ? dir + '/' : '') + module.replace(/\/pom\.xml$/, ''));
+        if (rel.indexOf('../') === 0 && out.indexOf(rel) < 0) out.push(rel);
+      });
+    });
+    return out;
   },
 
   newFile: function (params) {

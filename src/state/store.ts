@@ -141,6 +141,7 @@ const DEFAULT_SETTINGS: Settings = {
     explorerMembers: false,
     explorerContent: true,
     explorerGit: true,
+    explorerFollow: true,
   },
   languageConfig: {},
   languagesOff: [],

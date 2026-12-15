@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { DirEntry, GitFile, IconSpec, WorkbenchContributions } from '../global';
+import { Popover } from './Popover';
+import type { BuildAction, DirEntry, GitFile, IconSpec, WorkbenchContributions } from '../global';
 import { asFilePanel, useStore } from '../state/store';
 import { CodeIcon, badgeOverlay } from './CodeIcon';
 import {
@@ -13,11 +14,16 @@ import {
   type DescribedSymbol,
   type EntryLook,
   type GitMark,
+  knownMarkers,
+  knownDescription,
 } from '../lib/languages/explorer';
 import { clientFor, hasCapability, languageById, languageFor } from '../lib/languages/host';
 import { settingsFor } from '../lib/languages/config';
-import { symbolPath, useAnalysis, type OutlineSymbol, pendingReveals } from '../lib/languages/analysisStore';
+import { symbolPath, useAnalysis, useProjectEpoch, type OutlineSymbol, pendingReveals } from '../lib/languages/analysisStore';
 import { editorActions } from '../lib/languages/editorSupport';
+import { buildCommand, shellQuote } from '../lib/extensionHost';
+import { resolveBuild } from '../lib/languages/buildActions';
+import { moduleOf, openServices, runService } from '../lib/languages/services';
 
 /**
  * The explorer's language-aware parts, kept out of FilesPanel so the panel
@@ -356,6 +362,17 @@ interface ViewNode {
 
 const ROW_HEIGHT = 22;
 
+/** `/ws/build` and `../api` as `/ws/api`. */
+function joinPath(root: string, rel: string): string {
+  const parts = root.split('/').filter(Boolean);
+  for (const part of rel.split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') parts.pop();
+    else parts.push(part);
+  }
+  return `/${parts.join('/')}`;
+}
+
 /**
  * A view a language contributes, as a virtualised tree: only the rows on
  * screen are in the document, so a project with ten thousand classes scrolls
@@ -375,6 +392,7 @@ export function ContributedView({ panelId, viewId }: { panelId: string; viewId: 
   const [scrollTop, setScrollTop] = useState(0);
   const [height, setHeight] = useState(600);
   const [reload, setReload] = useState(0);
+  const epoch = useProjectEpoch((s) => s.epoch);
   const scroller = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -393,6 +411,28 @@ export function ContributedView({ panelId, viewId }: { panelId: string; viewId: 
       if (!walked.ok) {
         setProblem(walked.error ?? 'The folder could not be read.');
         return;
+      }
+      /*
+       * What the build imports from beside the folder — a pom's
+       * `<module>../sibling</module>` — walked too, and named relative to the
+       * root, so the provider sees one project. Asked again of what came in,
+       * a few rounds deep, for an aggregator of aggregators.
+       */
+      if (hasCapability(rule, 'projectRoots')) {
+        const done = new Set<string>();
+        for (let round = 0; round < 3; round += 1) {
+          const extra = await clientFor(rule).request<string[]>('projectRoots', { root, buildFiles: walked.buildFiles }).catch(() => []);
+          const fresh = (extra ?? []).filter((rel) => !done.has(rel));
+          if (!fresh.length || !alive) break;
+          for (const rel of fresh) {
+            done.add(rel);
+            const more = await window.api.lang.walk(joinPath(root, rel), { extensions: files.extensions, names: files.names, read: files.read });
+            if (!more.ok) continue;
+            for (const file of more.files) walked.files.push(`${rel}/${file}`);
+            for (const [file, text] of Object.entries(more.buildFiles)) walked.buildFiles[`${rel}/${file}`] = text;
+            if (more.cut) walked.cut = true;
+          }
+        }
       }
       try {
         const answer = await clientFor(rule).request<{ views: Record<string, ViewNode[]> }>('project', {
@@ -420,7 +460,7 @@ export function ContributedView({ panelId, viewId }: { panelId: string; viewId: 
     return () => {
       alive = false;
     };
-  }, [root, viewId, view, workbench, languageConfig, reload]);
+  }, [root, viewId, view, workbench, languageConfig, reload, epoch]);
 
   // Something was created, renamed or removed under the folder: read it again, a moment later.
   useEffect(() => {
@@ -445,6 +485,45 @@ export function ContributedView({ panelId, viewId }: { panelId: string; viewId: 
     return () => observer.disconnect();
   }, []);
 
+  // The toolbar over the tree: expand everything, fold everything, find the open file.
+  useEffect(() => {
+    commandListeners.set(panelId, (command) => {
+      if (!nodes) return;
+      if (command === 'collapseAll') setOpen(new Set());
+      else if (command === 'expandAll') {
+        const all = new Set<string>();
+        const visit = (items: ViewNode[]) => items.forEach((n) => {
+          if (n.children && n.children.length) {
+            all.add(n.id);
+            visit(n.children);
+          }
+        });
+        visit(nodes);
+        setOpen(all);
+      } else if (command === 'locate' && activePath) {
+        const chain: string[] = [];
+        const find = (items: ViewNode[], trail: string[]): boolean => {
+          for (const n of items) {
+            if (n.path === activePath) {
+              chain.push(...trail);
+              return true;
+            }
+            if (n.children && find(n.children, [...trail, n.id])) return true;
+          }
+          return false;
+        };
+        if (!find(nodes, [])) return;
+        setOpen((prev) => new Set([...prev, ...chain]));
+        locating.current = activePath;
+      }
+    });
+    return () => {
+      commandListeners.delete(panelId);
+    };
+  }, [panelId, nodes, activePath]);
+  const locating = useRef<string | null>(null);
+  const [menu, setMenu] = useState<{ node: ViewNode; at: { x: number; y: number } } | null>(null);
+
   const flat = useMemo(() => {
     const out: Array<{ node: ViewNode; depth: number }> = [];
     const walk = (items: ViewNode[], depth: number) => {
@@ -456,6 +535,14 @@ export function ContributedView({ panelId, viewId }: { panelId: string; viewId: 
     walk(nodes ?? [], 0);
     return out;
   }, [nodes, open]);
+
+  // Once the folders above it are open, scroll the open file's row into the middle.
+  useEffect(() => {
+    if (!locating.current) return;
+    const index = flat.findIndex((row) => row.node.path === locating.current);
+    locating.current = null;
+    if (index >= 0 && scroller.current) scroller.current.scrollTop = Math.max(0, index * ROW_HEIGHT - height / 2);
+  }, [flat, height]);
 
   if (problem && !nodes) return <p className="files-note" style={{ padding: 12 }}>{problem}</p>;
   if (!nodes) return <p className="files-note" style={{ padding: 12 }}>Reading the project…</p>;
@@ -473,6 +560,7 @@ export function ContributedView({ panelId, viewId }: { panelId: string; viewId: 
   return (
     <div className="files-tree-scroll" ref={scroller} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
       {problem && <p className="files-find-note">{problem}</p>}
+      {menu && <NodeMenu panelId={panelId} node={menu.node} at={menu.at} onClose={() => setMenu(null)} onProblem={setProblem} />}
       <div style={{ height: flat.length * ROW_HEIGHT, position: 'relative' }}>
         {flat.slice(first, last).map(({ node, depth }, i) => (
           <ViewRow
@@ -485,6 +573,7 @@ export function ContributedView({ panelId, viewId }: { panelId: string; viewId: 
             workbench={workbench}
             onToggle={() => toggle(node.id)}
             onOpen={() => node.path && !node.isDirectory && node.children === null && void openFile(panelId, node.path)}
+            onMenu={(at) => node.path && setMenu({ node, at })}
           />
         ))}
       </div>
@@ -501,6 +590,7 @@ function ViewRow({
   workbench,
   onToggle,
   onOpen,
+  onMenu,
 }: {
   node: ViewNode;
   depth: number;
@@ -510,7 +600,11 @@ function ViewRow({
   workbench: WorkbenchContributions | undefined;
   onToggle(): void;
   onOpen(): void;
+  onMenu(at: { x: number; y: number }): void;
 }) {
+  const markerNames = useMemo(() => [...new Set((workbench?.markers ?? []).map((m) => m.file))], [workbench]);
+  // A module row knows it is a module once its build file has been seen: that is what its menu offers.
+  useMarkers(node.path ?? '', Boolean(node.path && (node.isDirectory || node.children)), markerNames);
   const style = useStore((s) => s.settings.codeStyle);
   const described = useDescribed(node.path ?? '', Boolean(node.describe && node.path && style.explorerContent));
   const look = node.describe ? describedLook(workbench, described) : null;
@@ -523,6 +617,10 @@ function ViewRow({
       style={{ position: 'absolute', top, left: 0, right: 0, height: ROW_HEIGHT, paddingLeft: 6 + depth * 12 }}
       title={look?.tooltip ?? node.path ?? node.label}
       onClick={() => (node.children ? onToggle() : onOpen())}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        onMenu({ x: event.clientX, y: event.clientY });
+      }}
     >
       {hasChildren ? (
         <svg className={`files-chevron${open ? ' is-open' : ''}`} width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -581,6 +679,11 @@ function useProjectLanguages(root: string, projectFiles: WorkbenchContributions[
   return found;
 }
 
+/** Whether a folder is a project of any installed language: a build file in it or above it. */
+export function useIsBuildProject(root: string, projectFiles: WorkbenchContributions['projectFiles'] | undefined): boolean {
+  return useProjectLanguages(root, projectFiles ?? NO_PROJECT_FILES).size > 0;
+}
+
 /** The views on offer: the folder as it is, then each one an installed language adds — when it is that language's project. */
 export function ExplorerViews({ panelId }: { panelId: string }) {
   const views = useStore((s) => s.extensions.workbench?.views ?? NO_VIEWS);
@@ -622,17 +725,117 @@ function ViewGlyph({ id }: { id: string }) {
   return <svg {...common}><path d="M8 1.6 14 4.8v6.4L8 14.4 2 11.2V4.8z" /><path d="M2 4.8 8 8l6-3.2M8 8v6.4" /></svg>;
 }
 
+/* --- the explorer's toolbar, for a view a language adds ------------------- */
+
+export type ExplorerCommand = 'expandAll' | 'collapseAll' | 'locate';
+const commandListeners = new Map<string, (command: ExplorerCommand) => void>();
+/** Tell the view a files panel is showing to expand, collapse, or find the open file. */
+export function explorerCommand(panelId: string, command: ExplorerCommand) {
+  commandListeners.get(panelId)?.(command);
+}
+
+/* --- builds extensions ask for ------------------------------------------- */
+
+export interface ContributedBuild {
+  tool: 'maven' | 'gradle';
+  root: string;
+  dir?: string;
+  goals: string[];
+  extra?: string[];
+  title?: string;
+  /** The build's shape may have changed: read every project view again. */
+  reload?: boolean;
+}
+
+/**
+ * A build an extension proposed, run the way every build in the app is: the
+ * words checked by `buildCommand`, in the terminal docked under the folder —
+ * where IntelliJ's Build and Run windows are, and where somebody looks for it.
+ */
+export async function runContributedBuild(panelId: string, build: ContributedBuild): Promise<string | null> {
+  let run: { command: string; cwd: string; title: string };
+  try {
+    run = buildCommand({
+      tool: build.tool === 'gradle' ? 'gradle' : 'maven',
+      root: build.root,
+      dir: build.dir,
+      wrapper: false,
+      goals: (build.goals ?? []).map(String),
+      extra: (build.extra ?? []).map(String),
+    });
+  } catch (error) {
+    return String((error as Error).message);
+  }
+  void run;
+  // Checked above; run in the background, where its progress can be shown and it can be cancelled.
+  const started = await window.api.tasks.start({
+    tool: build.tool === 'gradle' ? 'gradle' : 'mvn',
+    args: [...(build.goals ?? []), ...(build.extra ?? [])].map(String),
+    cwd: build.dir ?? build.root,
+    title: build.title ?? `${build.tool === 'gradle' ? 'gradle' : 'mvn'} ${(build.goals ?? []).join(' ')}`,
+    reload: Boolean(build.reload),
+  });
+  if (!started.ok) return started.error ?? 'The build could not be started.';
+  void panelId;
+  return null;
+}
+
+/** A build an extension declared as data, resolved against the row it was asked on. */
+export async function runDeclaredBuild(action: BuildAction, entry: DirEntry, panelId: string): Promise<string | null> {
+  const root = asFilePanel(useStore.getState().panels[panelId])?.root ?? null;
+  const dir = entry.isDirectory ? entry.path : entry.path.slice(0, entry.path.lastIndexOf('/'));
+  const read = async (file: string) => {
+    const answer = await window.api.files.read(file).catch(() => null);
+    return answer && 'text' in answer ? (answer as { text?: string }).text : undefined;
+  };
+  const file = action.build?.tool === 'gradle' ? 'build.gradle' : 'pom.xml';
+  const resolved = resolveBuild(action, {
+    dir,
+    root,
+    pom: await read(`${dir}/${file}`),
+    rootPom: root ? await read(`${root}/${file}`) : undefined,
+  });
+  if ('error' in resolved) return resolved.error;
+  return runContributedBuild(panelId, resolved);
+}
+
+/** A line in the terminal docked under a files panel, opening it first when it is shut. */
+export async function runInFilesTerminal(panelId: string, cwd: string, command: string): Promise<string | null> {
+  const store = useStore.getState();
+  let id = asFilePanel(store.panels[panelId])?.terminalId ?? null;
+  if (!id) {
+    await store.togglePanelTerminal(panelId);
+    id = asFilePanel(useStore.getState().panels[panelId])?.terminalId ?? null;
+  }
+  if (!id) return 'The terminal could not be opened.';
+  useStore.getState().runCommandIn(id, `cd ${shellQuote(cwd, 'The folder')} && ${command}`);
+  return null;
+}
+
 /* --- menu entries extensions add ---------------------------------------- */
 
 type MenuItem = WorkbenchContributions['menus'][number];
 
 /** The entries that apply to this row: a folder pattern for folders, a file pattern for files. */
+/** An entry's title with `{name}` made the row's: Run 'AgentMicroService'. */
+export function menuTitle(item: MenuItem, entry: DirEntry): string {
+  const name = (entry.path.split('/').pop() ?? entry.name).replace(/\.[^.]+$/, '');
+  return item.title.replace(/\{name\}/g, name);
+}
+
 export function contributedMenu(workbench: WorkbenchContributions | undefined, entry: DirEntry): MenuItem[] {
   if (!workbench) return [];
   const off = useStore.getState().settings.languagesOff;
   const dir = entry.isDirectory ? entry.path : entry.path.slice(0, entry.path.lastIndexOf('/'));
   return workbench.menus.filter((item) => {
     if (item.language && (off.includes(item.language) || !languageById(item.language))) return false;
+    if (item.when.badge) {
+      if (entry.isDirectory || !(knownDescription(entry.path)?.badges ?? []).includes(item.when.badge)) return false;
+    }
+    if (item.when.marker) {
+      // a module's entry: only on a folder that holds the file, once that is known
+      if (!entry.isDirectory || !(knownMarkers(entry.path) ?? []).includes(item.when.marker)) return false;
+    }
     if (item.when.file) {
       if (entry.isDirectory) return false;
       try {
@@ -664,6 +867,13 @@ export async function runContributed(
   panelId: string,
   name: string | null,
 ): Promise<string | null> {
+  if (item.action?.service) {
+    // A source file runs as the module it belongs to.
+    const dir = entry.isDirectory ? entry.path : (moduleOf(entry.path) ?? entry.path.slice(0, entry.path.lastIndexOf('/')));
+    if (item.action.service === 'open') return openServices(panelId);
+    return runService(panelId, dir, { debug: item.action.service === 'debug' });
+  }
+  if (item.action?.build) return runDeclaredBuild(item.action, entry, panelId);
   const rule = languageById(item.language) ?? languageFor(entry.path);
   if (!rule) return 'The extension that adds this is not on.';
   const store = useStore.getState();
@@ -675,7 +885,15 @@ export async function runContributed(
     const read = await window.api.files.read(entry.path);
     text = 'text' in read ? (read as { text?: string }).text : undefined;
   }
-  let answer: { fileName?: string; text?: string; folder?: string; clipboard?: string; error?: string } | null;
+  // A module's build file, and the opened folder's, for an entry that is about the build.
+  const readText = async (file: string) => {
+    const read = await window.api.files.read(file).catch(() => null);
+    return read && 'text' in read ? (read as { text?: string }).text : undefined;
+  };
+  const marker = item.when.marker ?? null;
+  const buildFile = marker && entry.isDirectory ? await readText(`${entry.path}/${marker}`) : undefined;
+  const rootBuildFile = marker && root ? await readText(`${root}/${marker}`) : undefined;
+  let answer: { fileName?: string; text?: string; folder?: string; clipboard?: string; error?: string; build?: ContributedBuild } | null;
   try {
     answer = await clientFor(rule).request(item.command, {
       ...item.args,
@@ -685,6 +903,8 @@ export async function runContributed(
       root,
       dirRelative: dir,
       text,
+      buildFile,
+      rootBuildFile,
       settings,
     });
   } catch (error) {
@@ -692,6 +912,7 @@ export async function runContributed(
   }
   if (!answer) return 'The extension had nothing to do here.';
   if (answer.error) return answer.error;
+  if (answer.build) return runContributedBuild(panelId, answer.build);
   if (answer.clipboard !== undefined) {
     await navigator.clipboard.writeText(answer.clipboard);
     return null;
@@ -723,3 +944,187 @@ export async function runContributed(
 }
 
 export { iconById };
+
+/* --- "Load Maven changes": the button over a build file ------------------- */
+
+/** What each build file said when it was last loaded, so the button shows only when it says something new. */
+const lastLoaded = new Map<string, string>();
+
+/**
+ * A small button over a build file the way IntelliJ draws one over a pom.xml:
+ * there once the file has changed since it was last loaded, gone again once it
+ * is loaded. Which files have one, and what loading means, is the extension's.
+ */
+export function SyncButton({ panelId, path }: { panelId: string; path: string }) {
+  const sync = useStore((s) => s.extensions.workbench?.sync);
+  const buffer = useStore((s) => s.buffers[path]);
+  const saveBuffer = useStore((s) => s.saveBuffer);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const name = (path.split('/').pop() ?? '').toLowerCase();
+  const rule = sync?.find((candidate) => candidate.files.includes(name) && (candidate.action || languageById(candidate.language)));
+  const text = buffer?.text ?? '';
+  // The first look at a file counts as loaded: the project was read with it as it is.
+  useEffect(() => {
+    if (buffer && !buffer.loading && !lastLoaded.has(path)) lastLoaded.set(path, buffer.savedText);
+  }, [buffer, path]);
+  if (!rule || !buffer || buffer.loading) return null;
+  const changed = lastLoaded.has(path) && lastLoaded.get(path) !== text;
+  if (!changed && !busy) return null;
+  const load = async () => {
+    setBusy(true);
+    setProblem(null);
+    if (buffer.text !== buffer.savedText) await saveBuffer(path);
+    const dir = path.slice(0, path.lastIndexOf('/'));
+    const item = {
+      id: `${rule.from}.sync`,
+      title: rule.title,
+      group: '',
+      icon: null,
+      command: rule.command,
+      action: rule.action ?? null,
+      language: rule.language,
+      args: rule.args,
+      ask: null,
+      when: { folder: null, file: null, marker: name },
+      from: rule.from,
+    };
+    const answer = await runContributed(item, { name: dir.split('/').pop() ?? dir, path: dir, isDirectory: true, noise: false } as DirEntry, panelId, null);
+    if (answer) setProblem(answer);
+    else lastLoaded.set(path, useStore.getState().buffers[path]?.savedText ?? text);
+    // the project views read the build again
+    useProjectEpoch.getState().bump();
+    setBusy(false);
+  };
+  return (
+    <div className="sync-float">
+      <button className={`sync-float-btn${busy ? ' is-busy' : ''}`} title={rule.title} onClick={() => void load()} disabled={busy}>
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+          <path d="M13 8a5 5 0 0 1-8.6 3.5M3 8a5 5 0 0 1 8.6-3.5" />
+          <path d="M11.8 1.8v2.9H8.9M4.2 14.2v-2.9h2.9" />
+        </svg>
+        <span>{busy ? 'Loading…' : rule.title}</span>
+      </button>
+      {!busy && (
+        <button className="sync-float-close" aria-label="Not now" title="Not now" onClick={() => lastLoaded.set(path, text)}>
+          ×
+        </button>
+      )}
+      {problem && <span className="sync-float-problem">{problem}</span>}
+    </div>
+  );
+}
+
+/** The menu on a row of a view a language adds: open it, and what the extensions offer there. */
+function NodeMenu({ panelId, node, at, onClose, onProblem }: { panelId: string; node: ViewNode; at: { x: number; y: number }; onClose(): void; onProblem(text: string): void }) {
+  const workbench = useStore((s) => s.extensions.workbench);
+  const openFile = useStore((s) => s.openFile);
+  const setPanelRoot = useStore((s) => s.setPanelRoot);
+  const [asking, setAsking] = useState<ReturnType<typeof contributedMenu>[number] | null>(null);
+  const [name, setName] = useState('');
+  const isDir = Boolean(node.isDirectory || node.children);
+  const entry = { name: node.label, path: node.path ?? '', isDirectory: isDir, noise: false } as DirEntry;
+  const items = contributedMenu(workbench, entry);
+  const run = (item: (typeof items)[number], value: string | null) => {
+    onClose();
+    void runContributed(item, entry, panelId, value).then((problem) => problem && onProblem(problem));
+  };
+  return (
+    <Popover anchorPoint={at} onClose={onClose}>
+      {asking ? (
+        <div className="ask-name">
+          <div className="menu-heading"><span>{asking.ask ?? 'Name'}</span></div>
+          <input
+            autoFocus
+            className="files-rename"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && name.trim()) run(asking, name.trim());
+              if (event.key === 'Escape') onClose();
+            }}
+          />
+        </div>
+      ) : (
+        <>
+          <div className="menu-heading"><span>{node.label}</span></div>
+          {isDir ? (
+            <button className="menu-item" onClick={() => (onClose(), node.path && setPanelRoot(panelId, node.path))}>
+              <span>Open this folder here</span>
+            </button>
+          ) : (
+            <button className="menu-item" onClick={() => (onClose(), node.path && void openFile(panelId, node.path))}>
+              <span>Open</span>
+            </button>
+          )}
+          <ContributedSections items={items} entry={entry} workbench={workbench} onPick={(item) => (item.ask ? setAsking(item) : run(item, null))} />
+        </>
+      )}
+    </Popover>
+  );
+}
+
+/* --- the extensions' part of a menu ---------------------------------------- */
+
+/** Sections in the order an IDE puts them: what runs first, the module, then the rest. */
+const SECTION_ORDER = ['Run', 'Module', 'Java'];
+/** Sections shown folded, as a submenu row: they are long, and rarely the thing looked for. */
+const FOLDED_SECTIONS = ['New', 'Maven'];
+
+/**
+ * What installed extensions add to a row's menu: Run and Debug first, the
+ * module's builds, and New › and Maven › folded into rows that open in place.
+ */
+export function ContributedSections({
+  items,
+  entry,
+  workbench,
+  onPick,
+}: {
+  items: MenuItem[];
+  entry: DirEntry;
+  workbench: WorkbenchContributions | undefined;
+  onPick(item: MenuItem): void;
+}) {
+  const [open, setOpen] = useState<string | null>(null);
+  const groups = [...new Set(items.map((item) => item.group || 'More'))].sort((a, b) => {
+    const rank = (g: string) => (SECTION_ORDER.includes(g) ? SECTION_ORDER.indexOf(g) : FOLDED_SECTIONS.includes(g) ? 10 : 5);
+    return rank(a) - rank(b);
+  });
+  const row = (item: MenuItem) => (
+    <button key={item.id} className="menu-item" onClick={() => onPick(item)}>
+      <span className="menu-item-with-icon">
+        <span className="menu-item-icon">{item.icon && workbench?.icons[item.icon] ? <CodeIcon spec={workbench.icons[item.icon]} size={14} /> : null}</span>
+        {menuTitle(item, entry)}
+      </span>
+    </button>
+  );
+  return (
+    <>
+      {groups.map((group) => {
+        const inGroup = items.filter((item) => (item.group || 'More') === group);
+        if (FOLDED_SECTIONS.includes(group)) {
+          const shown = open === group;
+          return (
+            <div key={group}>
+              <button className={`menu-item menu-submenu${shown ? ' is-open' : ''}`} onClick={() => setOpen(shown ? null : group)}>
+                <span className="menu-item-with-icon">
+                  <span className="menu-item-icon">{group === 'Maven' && workbench?.icons.maven ? <CodeIcon spec={workbench.icons.maven} size={14} /> : null}</span>
+                  {group}
+                </span>
+                <kbd>{shown ? '▾' : '›'}</kbd>
+              </button>
+              {shown && <div className="menu-submenu-items">{inGroup.map(row)}</div>}
+            </div>
+          );
+        }
+        return (
+          <div key={group}>
+            <div className="menu-separator" />
+            {inGroup.map(row)}
+          </div>
+        );
+      })}
+    </>
+  );
+}

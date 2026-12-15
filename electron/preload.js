@@ -200,6 +200,19 @@ contextBridge.exposeInMainWorld('api', {
     trash: (file) => ipcRenderer.invoke('files:trash', { file }),
   },
 
+  /** Builds run in the background, with their progress. */
+  tasks: {
+    start: (args) => ipcRenderer.invoke('tasks:start', args),
+    list: () => ipcRenderer.invoke('tasks:list'),
+    output: (id) => ipcRenderer.invoke('tasks:output', id),
+    cancel: (id) => ipcRenderer.invoke('tasks:cancel', id),
+    dismiss: (id) => ipcRenderer.invoke('tasks:dismiss', id),
+    onChanged: (fn) => {
+      const handler = (_e, payload) => fn(payload);
+      ipcRenderer.on('tasks:changed', handler);
+      return () => ipcRenderer.removeListener('tasks:changed', handler);
+    },
+  },
   /** What language extensions need from the disk, asked for by the explorer on their behalf. */
   lang: {
     heads: (items) => ipcRenderer.invoke('lang:heads', { items }),

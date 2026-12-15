@@ -641,7 +641,7 @@ async function readModule(dir, root, ctx, depth = 0) {
     file,
     // A module aggregated from outside the project folder — `../sibling` from
     // a root that has nothing above it — is listed, because it is part of the
-    // build, and marked, because a run cannot be started in it from here.
+    // build, and marked, because a run in it starts from the reactor with `-pl`.
     outside: dir !== root && !dir.startsWith(root + path.sep),
     groupId: resolve(model.groupId),
     artifactId: model.artifactId,

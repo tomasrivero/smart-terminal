@@ -81,6 +81,9 @@ const { layout: layoutGraph } = require('./git-graph');
 const kube = require('./kube');
 const helm = require('./helm');
 const spring = require('./spring');
+const { BuildTasks } = require('./build-tasks');
+/** Builds the app runs in the background — Build Module, a Maven sync — with their progress. */
+const buildTasks = new BuildTasks({ environment: () => spring.environment(), onChange: (task) => send('tasks:changed', task) });
 const buildTools = require('./build-tools');
 const { Updates, repoSlug } = require('./updates');
 const { ReviewService } = require('./review-service');
@@ -2446,6 +2449,19 @@ function registerIpc() {
    * explorer asks here for what they describe — the opening of a file, which
    * build files a folder holds, the sources under a project, where a type lives.
    */
+  /* Background Tasks: builds with a progress bar, cancelled, looked into. */
+  ipcMain.handle('tasks:start', async (_e, args = {}) => {
+    try {
+      return { ok: true, task: await buildTasks.start(args) };
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error) };
+    }
+  });
+  ipcMain.handle('tasks:list', () => ({ ok: true, tasks: buildTasks.list() }));
+  ipcMain.handle('tasks:output', (_e, id) => ({ ok: true, lines: buildTasks.output(id) }));
+  ipcMain.handle('tasks:cancel', (_e, id) => ({ ok: buildTasks.cancel(id) }));
+  ipcMain.handle('tasks:dismiss', (_e, id) => ({ ok: buildTasks.dismiss(id) }));
+
   ipcMain.handle('lang:heads', async (_e, { items } = {}) => {
     try {
       return { ok: true, files: await langFiles.heads(items) };
@@ -2898,6 +2914,16 @@ function registerIpc() {
     return root;
   };
   const under = (dir, root) => dir === root || dir.startsWith(`${root}${path.sep}`);
+  /*
+   * An application this folder may touch: one under it, or one its build
+   * imports from beside it (`<module>../x</module>`) — found by this side's own
+   * discovery, never because a panel named it.
+   */
+  const reachable = async (dir, root) => {
+    if (under(dir, root)) return true;
+    const found = (await projectsIn(root)).apps.some((candidate) => candidate.dir === dir);
+    return found || (await projectsIn(root, { fresh: true })).apps.some((candidate) => candidate.dir === dir);
+  };
   const runOr = (id, root) => {
     const run = springRuns.get(String(id ?? ''));
     if (!run || !spring.underRoot(run, root)) throw new Error('That run is not known — it may have been forgotten');
@@ -2914,11 +2940,17 @@ function registerIpc() {
   const SPRING = {
     projects: async (args = {}) => projectsIn(rootOf(args), { fresh: true }),
     jdks: () => spring.jdks(),
-    configs: (args = {}) => ({ ok: true, configs: configsFile().forRoot(rootOf(args)) }),
-    saveConfig: (args = {}) => {
+    configs: async (args = {}) => {
+      const root = rootOf(args);
+      // Its own, and those of the applications its build imports from beside it.
+      const imported = new Set((await projectsIn(root)).apps.map((candidate) => candidate.dir));
+      const all = configsFile().forRoot('');
+      return { ok: true, configs: Object.fromEntries(Object.entries(all).filter(([dir]) => under(dir, root) || imported.has(dir))) };
+    },
+    saveConfig: async (args = {}) => {
       const root = rootOf(args);
       const dir = String(args.app ?? '');
-      if (!dir || !under(dir, root)) throw new Error('That application is not under this folder');
+      if (!dir || !(await reachable(dir, root))) throw new Error('That application is not under this folder');
       return { ok: true, config: configsFile().save(dir, args.config ?? {}) };
     },
     runs: (args = {}) => ({ ok: true, runs: springRuns.list(rootOf(args)) }),
@@ -2934,7 +2966,7 @@ function registerIpc() {
        * design, and an object it could shape is an executable it could choose.
        */
       const dir = String(args.app?.dir ?? '');
-      if (!dir || !under(dir, root)) throw new Error('That application is not under this folder');
+      if (!dir || !(await reachable(dir, root))) throw new Error('That application is not under this folder');
       let application = (await projectsIn(root)).apps.find((candidate) => candidate.dir === dir);
       if (!application) application = (await projectsIn(root, { fresh: true })).apps.find((candidate) => candidate.dir === dir);
       if (!application) throw new Error('That application is no longer under this folder');
@@ -4520,6 +4552,7 @@ app.on('will-quit', () => {
   buildTools.stopAll();
   // Whatever is still going — a run that began after the stop — gets its signal on the way out.
   if (!springStopped) springRuns.stopAll({ grace: 0 });
+  buildTasks.stopAll();
 });
 
 /*

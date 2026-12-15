@@ -128,6 +128,16 @@ function flushMarkers() {
   });
 }
 
+/** What the language last said a file is, without asking again: its badges, for a menu. */
+export function knownDescription(path: string): Described | null {
+  return described.get(path)?.look ?? null;
+}
+
+/** What is known right now about a folder's marker files, without asking. */
+export function knownMarkers(dir: string): string[] | undefined {
+  return markerCache.get(dir);
+}
+
 /** The marker files a folder holds, once known; undefined while it is being asked. */
 export function useMarkers(dir: string, enabled: boolean, names: string[]): string[] | undefined {
   const [, redraw] = useState(0);

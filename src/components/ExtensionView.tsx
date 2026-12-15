@@ -368,6 +368,15 @@ function Frame({
           // repository or a project, not about the disk.
           const wanted = normalisePath(message.payload.path);
           if (wanted === root || wanted.startsWith(`${root}/`)) revealFile(root, wanted);
+        } else if (message.name === 'openLocal' && view.from === 'spring-boot') {
+          // A running service in the browser: only ever http(s)://localhost:<port><path> —
+          // the panel names a port and a path, never an address.
+          const port = Number(message.payload?.port);
+          const path = String(message.payload?.path ?? '/');
+          const scheme = message.payload?.scheme === 'https' ? 'https' : 'http';
+          if (Number.isInteger(port) && port > 0 && port < 65536 && /^\/[\w\-./~%{}*]*$/.test(path)) {
+            window.api.system.openExternal(`${scheme}://localhost:${port}${path.replace(/\{[^}]*\}|\*+/g, '')}`);
+          }
         } else if (message.name === 'notify' && typeof message.payload?.text === 'string') {
           setNotice({ text: message.payload.text, bad: message.payload.kind === 'bad' });
         } else if (message.name === 'save' && typeof message.payload?.text === 'string') {

@@ -760,4 +760,6 @@ export interface CodeStyleSettings {
   explorerContent: boolean;
   /** Changes from git beside each name in the explorer. */
   explorerGit: boolean;
+  /** The tree follows the editor: the open file is revealed and selected whenever it changes or is clicked in. */
+  explorerFollow: boolean;
 }

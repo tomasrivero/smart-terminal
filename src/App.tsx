@@ -6,6 +6,7 @@ import { reapplyTerminalSizes, terminalLook, useStore } from './state/store';
 import { applyLook } from './lib/looks';
 import { allThemes, applyCodeStyle, codeStyleSheet, themeInForce } from './lib/languages/codeStyle';
 import { setLanguageRules } from './lib/languages/host';
+import { BackgroundTasks } from './components/BackgroundTasks';
 import { findLeaf } from './state/layout';
 import { GIT_TAB } from './state/types';
 import { applyAppearance, copySelection, focusedTerminalId, getTerminal, selectAllIn } from './terminals/registry';
@@ -154,6 +155,7 @@ export function App() {
     <div className="app">
       <TitleBar />
       <CiToasts />
+      <BackgroundTasks />
       <div className="workbench">
         {settings.sidebarVisible && (
           <>

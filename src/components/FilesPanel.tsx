@@ -28,15 +28,21 @@ import {
   MemberRows,
   OutlineView,
   SymbolCrumbs,
+  SyncButton,
   contributedMenu,
+  ContributedSections,
+  menuTitle,
+  explorerCommand,
   runContributed,
   setRevealHook,
   useDeletedIn,
   useRowLook,
+  useIsBuildProject,
 } from './LanguageViews';
 import { onNavigate } from '../lib/languages/analysisStore';
 import { forgetDescriptions, setDescribeSettings } from '../lib/languages/explorer';
 import { settingsFor } from '../lib/languages/config';
+import { moduleOf, openServices, runService, servicesAvailable } from '../lib/languages/services';
 
 /*
  * A language's provider describes files with the person's settings for it, and
@@ -210,6 +216,16 @@ export function FilesPanel({ panelId }: { panelId: string }) {
       stop();
     };
   }, [panelId, panelRoot]);
+  /*
+   * The tree follows the editor, the way an IDE's "always select opened file"
+   * does: a file brought forward, or clicked in, is opened to in the tree.
+   */
+  const follow = useStore((s) => s.settings.codeStyle.explorerFollow);
+  const activeFile = panel?.active ?? null;
+  useEffect(() => {
+    if (!follow || !activeFile || activeFile === GIT_TAB) return;
+    void locateOpenFile(panelId, true);
+  }, [follow, activeFile, panelId]);
   // Something changed under the folder: what the languages said about those files is stale.
   useEffect(() => {
     if (!panelRoot) return;
@@ -275,7 +291,15 @@ export function FilesPanel({ panelId }: { panelId: string }) {
 
       <TreeResizer panelId={panelId} />
 
-      <div className="files-editor">
+      <div
+        className="files-editor"
+        onMouseDown={(event) => {
+          // Clicked in: the tree shows where this file is, if it scrolled away or was folded.
+          if (useStore.getState().settings.codeStyle.explorerFollow && (event.target as HTMLElement).closest('.cm-content')) {
+            void locateOpenFile(panelId, true);
+          }
+        }}
+      >
         {(panel.open.length > 0 || panel.gitOpen) && (
           <div className="file-tabs">
             {panel.gitOpen && <GitTab panelId={panelId} selected={active === GIT_TAB} />}
@@ -721,6 +745,7 @@ function SideHeader({ panelId }: { panelId: string }) {
         <span className="files-side-title is-compact">{view === 'search' ? 'Search' : view === 'outline' ? 'Structure' : 'Explorer'}</span>
       </div>
       <div className="files-head-tools">
+        <ServicesButton panelId={panelId} />
         <GitButton panelId={panelId} />
         <TerminalButton panelId={panelId} />
         <ExtensionButtons panelId={panelId} />
@@ -827,11 +852,37 @@ function RootSection({ panelId, root, homedir }: { panelId: string; root: string
               <path d="M7 11.2V3.2M3.4 6.6L7 3l3.6 3.6" />
             </svg>
           </button>
+          <NewButton panelId={panelId} root={root} />
+          <button
+            className="files-root-action"
+            title="Select the open file"
+            aria-label="Select the open file in the tree"
+            onClick={() => void locateOpenFile(panelId)}
+          >
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
+              <circle cx="8" cy="8" r="5" />
+              <circle cx="8" cy="8" r="1.4" fill="currentColor" />
+              <path d="M8 1v2.2M8 12.8V15M1 8h2.2M12.8 8H15" />
+            </svg>
+          </button>
+          <button
+            className="files-root-action"
+            title="Expand all"
+            aria-label="Expand every folder"
+            onClick={() => void expandEverything(panelId)}
+          >
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M5 6l3-3 3 3M5 10l3 3 3-3" />
+            </svg>
+          </button>
           <button
             className="files-root-action"
             title="Collapse folders"
             aria-label="Collapse every folder"
-            onClick={() => patch(panelId, { expanded: [] })}
+            onClick={() => {
+              patch(panelId, { expanded: [] });
+              explorerCommand(panelId, 'collapseAll');
+            }}
           >
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
               <rect x="2.5" y="2.5" width="11" height="11" rx="1.5" />
@@ -1308,7 +1359,6 @@ function EntryMenu({
       </Popover>
     );
   }
-  const groups = [...new Set(contributed.map((item) => item.group || 'More'))];
 
   return (
     <Popover anchorPoint={at} onClose={onClose}>
@@ -1344,26 +1394,7 @@ function EntryMenu({
         <MenuRow label="Open" hint="in the editor" onClick={act(() => openFile(panelId, entry.path))} />
       )}
 
-      {groups.map((group) => (
-        <div key={group}>
-          <div className="menu-separator" />
-          <div className="menu-group-title">{group}</div>
-          {contributed
-            .filter((item) => (item.group || 'More') === group)
-            .map((item) => (
-              <button
-                key={item.id}
-                className="menu-item"
-                onClick={() => (item.ask ? setAskingFor(item) : void runItem(item, null))}
-              >
-                <span className="menu-item-with-icon">
-                  {item.icon && workbench?.icons[item.icon] ? <CodeIcon spec={workbench.icons[item.icon]} size={13} /> : null}
-                  {item.title}
-                </span>
-              </button>
-            ))}
-        </div>
-      ))}
+      <ContributedSections items={contributed} entry={entry} workbench={workbench} onPick={(item) => (item.ask ? setAskingFor(item) : void runItem(item, null))} />
       <div className="menu-separator" />
       <MenuRow label="New file" hint={entry.isDirectory ? 'in here' : 'beside it'} onClick={make('file')} />
       <MenuRow label="New folder" hint={entry.isDirectory ? 'in here' : 'beside it'} onClick={make('folder')} />
@@ -1394,6 +1425,152 @@ function EntryMenu({
       <MenuRow label="Copy path" onClick={act(() => navigator.clipboard?.writeText(entry.path))} />
       <MenuRow label="Show in Finder" onClick={act(() => window.api.files.reveal(entry.path))} />
     </Popover>
+  );
+}
+
+/*
+ * The explorer's own toolbar, the way IntelliJ's Project window has it: new,
+ * select the open file, expand all, collapse all. In a view a language adds
+ * (Packages, Project) the view does each one to its own tree.
+ */
+
+/** The folders on screen, opened down to a few levels: everything there is, short of a whole repository. */
+async function expandEverything(panelId: string) {
+  const panel = asFilePanel(useStore.getState().panels[panelId]);
+  if (!panel?.root) return;
+  if (panel.explorerView && panel.explorerView !== 'files') {
+    explorerCommand(panelId, 'expandAll');
+    return;
+  }
+  const opened = new Set(panel.expanded);
+  let level = [panel.root];
+  for (let depth = 0; depth < 4 && level.length && opened.size < 600; depth += 1) {
+    const next: string[] = [];
+    for (const dir of level) {
+      if (!useStore.getState().dirs[dir]) await useStore.getState().loadDir(dir);
+      for (const entry of useStore.getState().dirs[dir]?.entries ?? []) {
+        if (!entry.isDirectory || entry.noise) continue;
+        opened.add(entry.path);
+        next.push(entry.path);
+      }
+    }
+    level = next.slice(0, 300);
+  }
+  useStore.getState().patchPanel(panelId, { expanded: [...opened] });
+}
+
+/** Open every folder above the file being edited, and bring its row into view. `quiet`: no flash, and no scroll when it is already in view. */
+async function locateOpenFile(panelId: string, quiet = false) {
+  const panel = asFilePanel(useStore.getState().panels[panelId]);
+  const active = panel?.active;
+  if (!panel?.root || !active || active === GIT_TAB) return;
+  if (panel.explorerView && panel.explorerView !== 'files') {
+    explorerCommand(panelId, 'locate');
+    return;
+  }
+  if (!active.startsWith(`${panel.root}/`)) return;
+  // Nothing to open when every folder above it already is.
+  if (quiet && panel.expanded.length) {
+    let up = active.slice(0, active.lastIndexOf('/'));
+    let all = true;
+    while (up.length > panel.root.length) {
+      if (!panel.expanded.includes(up)) {
+        all = false;
+        break;
+      }
+      up = up.slice(0, up.lastIndexOf('/'));
+    }
+    if (all && !panel.rootCollapsed) {
+      const row = document.querySelector<HTMLElement>(`[data-files-panel="${CSS.escape(panelId)}"] [data-files-path="${CSS.escape(active)}"]`);
+      const box = row?.closest('.files-tree-scroll')?.getBoundingClientRect();
+      const at = row?.getBoundingClientRect();
+      if (row && box && at && at.top >= box.top && at.bottom <= box.bottom) return;
+    }
+  }
+  const opened = new Set(panel.expanded);
+  let at = active.slice(0, active.lastIndexOf('/'));
+  const chain: string[] = [];
+  while (at.length > panel.root.length) {
+    chain.unshift(at);
+    at = at.slice(0, at.lastIndexOf('/'));
+  }
+  for (const dir of chain) {
+    opened.add(dir);
+    if (!useStore.getState().dirs[dir]) await useStore.getState().loadDir(dir);
+  }
+  useStore.getState().patchPanel(panelId, { expanded: [...opened], rootCollapsed: false });
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      const row = document.querySelector<HTMLElement>(`[data-files-panel="${CSS.escape(panelId)}"] [data-files-path="${CSS.escape(active)}"]`);
+      row?.scrollIntoView({ block: quiet ? 'nearest' : 'center' });
+      if (quiet) return;
+      row?.classList.add('is-flash');
+      window.setTimeout(() => row?.classList.remove('is-flash'), 900);
+    }),
+  );
+}
+
+/** New: a file or a folder, and whatever the installed languages add (a Java class, a package…). */
+function NewButton({ panelId, root }: { panelId: string; root: string }) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const workbench = useStore((s) => s.extensions.workbench);
+  const createEntry = useStore((s) => s.createEntry);
+  const [asking, setAsking] = useState<ReturnType<typeof contributedMenu>[number] | null>(null);
+  // Into the folder last clicked, or beside the file last clicked, or into the root.
+  const anchor = useStore((s) => s.filesPicked[panelId]?.anchor ?? null);
+  const into = pasteDir(anchor, root);
+  const target: DirEntry = { name: into.split('/').pop() ?? into, path: into, isDirectory: true, noise: false } as DirEntry;
+  const items = contributedMenu(workbench, target).filter((item) => (item.group || '') === 'New');
+  const make = async (kind: 'file' | 'folder') => {
+    setOpen(false);
+    const name = await freeName(into, kind === 'file' ? 'untitled.txt' : 'untitled folder');
+    pendingRenames.add(`${into}/${name}`);
+    const problem = await createEntry(panelId, into, name, kind);
+    if (problem) {
+      pendingRenames.delete(`${into}/${name}`);
+      tell(panelId, problem);
+    }
+  };
+  return (
+    <>
+      <button ref={buttonRef} className="files-root-action" title={`New, in ${target.name}`} aria-label="New file or folder" onClick={() => setOpen((o) => !o)}>
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+          <path d="M8 3v10M3 8h10" />
+        </svg>
+      </button>
+      {open && (
+        <Popover anchorEl={buttonRef.current} onClose={() => setOpen(false)}>
+          {asking ? (
+            <AskName
+              title={asking.ask ?? 'Name'}
+              icon={asking.icon ? workbench?.icons[asking.icon] ?? null : null}
+              onDone={(name) => {
+                setOpen(false);
+                const item = asking;
+                setAsking(null);
+                if (name) void runContributed(item, target, panelId, name).then((problem) => problem && tell(panelId, problem));
+              }}
+            />
+          ) : (
+            <>
+              <div className="popover-header"><span>New in {target.name}</span></div>
+              <MenuRow label="File" onClick={() => void make('file')} />
+              <MenuRow label="Folder" onClick={() => void make('folder')} />
+              {items.length > 0 && <div className="menu-separator" />}
+              {items.map((item) => (
+                <button key={item.id} className="menu-item" onClick={() => (item.ask ? setAsking(item) : (setOpen(false), void runContributed(item, target, panelId, null)))}>
+                  <span className="menu-item-with-icon">
+                    {item.icon && workbench?.icons[item.icon] ? <CodeIcon spec={workbench.icons[item.icon]} size={13} /> : null}
+                    {menuTitle(item, target)}
+                  </span>
+                </button>
+              ))}
+            </>
+          )}
+        </Popover>
+      )}
+    </>
   );
 }
 
@@ -1586,6 +1763,34 @@ function TreeResizer({ panelId }: { panelId: string }) {
  * changed. The count is what makes the button findable — a bare glyph in a
  * corner is not read.
  */
+/**
+ * Services: the applications in this folder — or imported by its build — run
+ * the way IntelliJ's Services window runs them, docked under the editor.
+ */
+function ServicesButton({ panelId }: { panelId: string }) {
+  const available = useStore((s) => s.extensions.panels.some((panel) => panel.from === 'spring-boot' && !panel.error));
+  const root = useStore((s) => asFilePanel(s.panels[panelId])?.root ?? '');
+  const projectFiles = useStore((s) => s.extensions.workbench?.projectFiles);
+  const isProject = useIsBuildProject(root, projectFiles);
+  if (!available || !isProject) return null;
+  return (
+    <button
+      className="files-tool"
+      aria-label="Services"
+      title="Services — run, stop and watch the applications of this project"
+      onClick={() => {
+        const problem = openServices(panelId);
+        if (problem) tell(panelId, problem);
+      }}
+    >
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round">
+        <rect x="1.8" y="2.5" width="12.4" height="11" rx="2" />
+        <path d="M6.4 5.8v4.4L10.2 8z" fill="currentColor" />
+      </svg>
+    </button>
+  );
+}
+
 function GitButton({ panelId }: { panelId: string }) {
   const root = useStore((s) => asFilePanel(s.panels[panelId])?.root ?? '');
   const gitRoot = useStore((s) => asFilePanel(s.panels[panelId])?.gitRoot ?? null);
@@ -2574,7 +2779,20 @@ function OpenFile({
 
       <div className={`editor-wrap${kind && showing === 'both' ? ' is-split' : ''}`}>
         {(!kind || showing !== 'preview') && (
-          <Editor path={path} root={root} onSave={onSave} onSelection={onSelection} />
+          <>
+            <Editor
+              path={path}
+              root={root}
+              onSave={onSave}
+              onSelection={onSelection}
+              onRun={
+                servicesAvailable() && moduleOf(path)
+                  ? (debug) => void runService(panelId, moduleOf(path)!, { debug }).then((problem) => problem && tell(panelId, problem))
+                  : undefined
+              }
+            />
+            <SyncButton panelId={panelId} path={path} />
+          </>
         )}
         {kind && showing !== 'code' && <Preview path={path} text={buffer.text} kind={kind} />}
       </div>

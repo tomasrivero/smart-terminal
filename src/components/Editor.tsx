@@ -71,6 +71,9 @@ export const editorTheme = EditorView.theme(
     '.cm-searchMatch.cm-searchMatch-selected': {
       backgroundColor: 'color-mix(in srgb, var(--code-search, var(--warn)) 180%, transparent)',
     },
+    '.cm-run-gutter .cm-gutterElement': { padding: '0 2px 0 4px', display: 'flex', alignItems: 'center' },
+    '.cm-run-marker': { color: '#4fa356', cursor: 'pointer', display: 'flex', alignItems: 'center', opacity: '0.9' },
+    '.cm-run-marker:hover': { color: '#6cc46f', opacity: '1' },
     '.cm-symbol-ref': { backgroundColor: 'var(--code-symbol)', borderRadius: '2px' },
     '.cm-symbol-ref.is-write': { backgroundColor: 'var(--code-symbol-write)' },
     '.cm-lintRange-warning': {
@@ -324,7 +327,7 @@ function builtInLanguage(path: string): Extension[] {
  * it, when one does, and otherwise the grammars the app carries itself — with
  * folding and bracket closing either way.
  */
-export function languageExtensions(path: string, root: string | null): Extension[] {
+export function languageExtensions(path: string, root: string | null, run?: (debug: boolean) => void): Extension[] {
   const rule = extensionLanguageFor(path);
   if (rule && rule.source) {
     return [
@@ -340,6 +343,7 @@ export function languageExtensions(path: string, root: string | null): Extension
           const style = useStore.getState().settings.codeStyle;
           return { diagnostics: style.diagnostics, symbolHighlight: style.symbolHighlight, folding: style.folding };
         },
+        run,
       }),
     ];
   }
@@ -371,6 +375,8 @@ interface Props {
   path: string;
   /** The folder this file was opened from: where a language looks for other files. */
   root?: string | null;
+  /** Run what this file can run; given, the editor draws ▶ beside it. */
+  onRun?: (debug: boolean) => void;
   /** Called on ⌘S and on Ctrl+S — both, deliberately. */
   onSave(): void;
   onSelection(from: number, to: number, text: string): void;
@@ -393,7 +399,9 @@ function takeWantedLine(view: EditorView, path: string, mounting = false) {
 /** Marks a change this component made to match the store, rather than a keystroke. */
 const fromStore = Annotation.define<boolean>();
 
-export function Editor({ path, root = null, onSave, onSelection }: Props) {
+export function Editor({ path, root = null, onSave, onSelection, onRun }: Props) {
+  const runRef = useRef(onRun);
+  runRef.current = onRun;
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   // Held in refs so the extensions built once can still reach the latest handler
@@ -440,7 +448,7 @@ export function Editor({ path, root = null, onSave, onSelection }: Props) {
           syntaxHighlighting(tokenHighlight),
           syntaxHighlighting(previewHighlight),
           editorTheme,
-          ...languageExtensions(path, root),
+          ...languageExtensions(path, root, onRun ? (debug) => runRef.current?.(debug) : undefined),
           ...(useStore.getState().settings.codeStyle.indentGuides ? [indentGuides()] : []),
           /*
            * Both chords save. ⌘S is what macOS means, and Ctrl+S is what fingers

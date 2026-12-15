@@ -331,19 +331,16 @@
       return head;
     }
     /*
-     * A module aggregated from outside the project folder is part of the
-     * build and not a place a run can start from here: the app refuses a
-     * directory that is not under the root, and rightly. It is shown, and
-     * says so, and offers nothing to run.
+     * A module aggregated from outside the project folder (`<module>../x</module>`)
+     * is run the way IntelliJ runs it: from the reactor — this folder — with
+     * `-pl :artifactId -am`, so its sibling modules are built with it. The
+     * directory stays the project's own; only the selection names the module.
      */
     if (m.outside) {
-      head.cls = 'head dim';
-      head.meta = 'outside the project folder — open it in its own tab to build it';
+      head.meta = (m.version ? m.version + ' · ' : '') + 'imported';
       head.text = (head.label + ' ' + head.meta).toLowerCase();
     }
-    var run = m.outside
-      ? function () { return null; }
-      : function (goals) { return { tool: 'maven', dir: m.dir, moduleId: id, goals: goals }; };
+    var run = function (goals) { return runOn(m, id, goals); };
 
     var life = node(head, id + '/lifecycle', 'lifecycle', 'Lifecycle', { cls: 'group' });
     state.project.lifecycle.forEach(function (phase) {
@@ -376,7 +373,7 @@
         cls: dep.optional ? 'dim' : '',
       });
     });
-    if (m.dependencies.length && !m.outside) {
+    if (m.dependencies.length) {
       node(deps, id + '/deps/tree', 'depTree', 'Show the resolved tree', {
         run: run(['dependency:tree']), meta: 'mvn dependency:tree, in a terminal', cls: 'runnable dim',
       });
@@ -734,8 +731,7 @@
       // Nothing runnable selected: the box runs on the selected module, or the root.
       var m = moduleOf(state.selected) || state.tree[state.tree.length - 1];
       if (!m || !words.length || !m.dir) return null;
-      if (m.module && m.module.outside) return null;
-      base = { tool: state.project.tool, dir: m.dir, moduleId: m.id, goals: [] };
+      base = m.module && state.project.tool === 'maven' ? runOn(m.module, m.id, []) : { tool: state.project.tool, dir: m.dir, moduleId: m.id, goals: [] };
     }
     var goals = [];
     nodes.forEach(function (n) { n.run.goals.forEach(function (g) { if (goals.indexOf(g) === -1) goals.push(g); }); });
@@ -748,6 +744,8 @@
       extra.push(w);
     });
     if (!goals.length) return null;
+    // An imported module: selected from the reactor, built with what it needs.
+    if (base.select) extra = ['-pl', base.select, '-am'].concat(extra);
 
     return {
       tool: base.tool,
@@ -760,6 +758,12 @@
       extra: extra,
       moduleId: base.moduleId,
     };
+  }
+
+  /** A run on a Maven module: in its folder, or — one imported from beside the project — from the reactor with -pl. */
+  function runOn(m, id, goals) {
+    if (m.outside) return { tool: 'maven', dir: state.project.root, moduleId: id, goals: goals, select: ':' + (m.artifactId || basename(m.dir)) };
+    return { tool: 'maven', dir: m.dir, moduleId: id, goals: goals };
   }
 
   /** The line the app will write, as best the panel can guess it, for the detail pane. */
@@ -922,13 +926,14 @@
     }
     el.detail.appendChild(kv);
     if (m.outside) {
-      el.detail.appendChild(h('p', null, 'This module lives outside the project folder, so nothing can be run in it from this panel. Open its own folder to build it.'));
+      el.detail.appendChild(h('p', null, 'Imported from outside this folder by its <modules>. Runs here start from this project with -pl :' + (m.artifactId || basename(m.dir)) + ' -am, so the modules it depends on are built with it.'));
     }
     var actions = h('div', 'actions');
     if (m.file) actions.appendChild(button('Open ' + basename(m.file), function () { host.emit('openFile', { path: m.file }); }));
-    if (state.project.tool === 'maven' && !m.outside) {
+    if (state.project.tool === 'maven') {
       actions.appendChild(button('▶ clean install', function () {
-        execute({ tool: 'maven', wrapper: Boolean(state.project.wrapper), dir: m.dir, goals: ['clean', 'install'], profiles: profilesFor(n.id), skipTests: state.skipTests, offline: state.offline, extra: [], moduleId: n.id });
+        var where = runOn(m, n.id, ['clean', 'install']);
+        execute({ tool: 'maven', wrapper: Boolean(state.project.wrapper), dir: where.dir, goals: where.goals, profiles: profilesFor(n.id), skipTests: state.skipTests, offline: state.offline, extra: where.select ? ['-pl', where.select, '-am'] : [], moduleId: n.id });
       }, 'go'));
     } else if (state.project.tool === 'gradle') {
       actions.appendChild(button('▶ build', function () {
@@ -958,9 +963,10 @@
       row.appendChild(svgIcon('goal'));
       row.appendChild(h('span', 'name', plugin.prefix + ':' + goal.name));
       if (goal.description) row.appendChild(h('span', 'meta', goal.description));
-      if (mod && !(mod.module && mod.module.outside)) {
+      if (mod) {
         row.addEventListener('dblclick', function () {
-          execute({ tool: 'maven', wrapper: Boolean(state.project.wrapper), dir: mod.dir, goals: [plugin.prefix + ':' + goal.name], profiles: profilesFor(mod.id), skipTests: state.skipTests, offline: state.offline, extra: [], moduleId: mod.id });
+          var where = mod.module ? runOn(mod.module, mod.id, [plugin.prefix + ':' + goal.name]) : { dir: mod.dir, goals: [plugin.prefix + ':' + goal.name] };
+          execute({ tool: 'maven', wrapper: Boolean(state.project.wrapper), dir: where.dir, goals: where.goals, profiles: profilesFor(mod.id), skipTests: state.skipTests, offline: state.offline, extra: where.select ? ['-pl', where.select, '-am'] : [], moduleId: mod.id });
         });
       }
       list.appendChild(row);

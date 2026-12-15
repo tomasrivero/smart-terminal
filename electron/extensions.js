@@ -549,8 +549,33 @@ function withSources(rules) {
 /** What a provider may say it can do. Anything else in the list is ignored. */
 const LANGUAGE_CAPABILITIES = [
   'semanticTokens', 'symbols', 'diagnostics', 'folding', 'completion', 'definition', 'references',
-  'hover', 'format', 'describe', 'project', 'newFile', 'qualifiedName', 'locate', 'findSymbol',
+  'hover', 'format', 'describe', 'project', 'projectRoots', 'newFile', 'mavenAction', 'qualifiedName', 'locate', 'findSymbol',
 ];
+
+/**
+ * A build an entry asks for, as data: which tool, which goals, which flags,
+ * and whether a module its folder imports is run from that reactor. The app
+ * resolves the module and checks every word before anything runs.
+ */
+function cleanBuildAction(action) {
+  // Or a service: run, debug, or show the applications of the folder (the Spring Boot extension's Services).
+  if (action && typeof action === 'object' && ['run', 'debug', 'open'].includes(action.service)) return { service: action.service };
+  const build = action && typeof action === 'object' ? action.build : null;
+  if (!build || typeof build !== 'object') return null;
+  const tool = build.tool === 'gradle' ? 'gradle' : 'maven';
+  const goals = strings(build.goals, 12).filter((goal) => /^[\w.:-]+$/.test(goal));
+  if (!goals.length) return null;
+  return {
+    build: {
+      tool,
+      goals,
+      extra: strings(build.extra, 12),
+      fromReactor: build.fromReactor !== false,
+      alsoMake: build.alsoMake === true,
+      reload: build.reload === true,
+    },
+  };
+}
 
 /** Shapes the app draws an icon in. A fixed vocabulary, for the same reason panel icons are. */
 const ICON_SHAPES = ['circle', 'square', 'rounded', 'diamond', 'hexagon', 'file', 'folder', 'package', 'cube', 'stack', 'gear', 'info', 'library'];
@@ -644,6 +669,7 @@ function workbenchContributions(rows) {
     markers: [],
     views: [],
     projectFiles: [],
+    sync: [],
     menus: [],
     codeThemes: [],
     configuration: [],
@@ -677,24 +703,41 @@ function workbenchContributions(rows) {
       if (!view?.id || !view?.title) continue;
       out.views.push({ id: String(view.id), title: String(view.title), language: String(view.language ?? ''), from: row.id });
     }
+    if (explorer.sync && (explorer.sync.command || cleanBuildAction(explorer.sync.action)) && Array.isArray(explorer.sync.files)) {
+      out.sync.push({
+        files: strings(explorer.sync.files).map((name) => name.toLowerCase()),
+        command: explorer.sync.command ? String(explorer.sync.command) : '',
+        action: cleanBuildAction(explorer.sync.action),
+        args: explorer.sync.args && typeof explorer.sync.args === 'object' ? explorer.sync.args : {},
+        language: String(explorer.sync.language ?? ''),
+        title: String(explorer.sync.title ?? 'Load changes'),
+        from: row.id,
+      });
+    }
     if (explorer.projectFiles) {
       const pf = explorer.projectFiles;
       out.projectFiles.push({ language: String(pf.language ?? ''), extensions: strings(pf.extensions), names: strings(pf.names), read: strings(pf.read), from: row.id });
     }
     for (const item of c.menus?.explorer ?? []) {
-      if (!item?.id || !item?.title || !item?.command) continue;
+      const action = cleanBuildAction(item?.action);
+      if (!item?.id || !item?.title || (!item?.command && !action)) continue;
       out.menus.push({
         id: String(item.id),
         title: String(item.title),
         group: String(item.group ?? ''),
         icon: item.icon ? String(item.icon) : null,
-        command: String(item.command),
+        command: item.command ? String(item.command) : '',
+        action,
         language: String(item.language ?? ''),
         args: item.args && typeof item.args === 'object' ? item.args : {},
         ask: item.ask ? String(item.ask) : null,
         when: {
           folder: cleanPattern(item.when?.folder),
           file: cleanPattern(item.when?.file),
+          // A file the folder must hold for the entry to apply: `pom.xml` makes it a module's.
+          marker: item.when?.marker ? String(item.when.marker).replace(/[^\w.-]/g, '') : null,
+          // A badge the file's language gave it when describing it: `main` is a file that can be run.
+          badge: item.when?.badge ? String(item.when.badge).replace(/[^\w-]/g, '') : null,
         },
         from: row.id,
       });

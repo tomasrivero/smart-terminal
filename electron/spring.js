@@ -562,6 +562,7 @@ async function projects(root) {
     if (path.basename(file) === 'pom.xml') poms.set(dir, readPom(text));
     else gradles.set(dir, { ...readGradle(text), file: path.basename(file) });
   }
+  await followAggregated(poms);
 
   const apps = [];
   // One budget of source files for the whole call, however many modules there are.
@@ -596,6 +597,8 @@ async function projects(root) {
       mainClass,
       javaVersion: majorOf(wanted),
       actuator: pom.actuator,
+      // Imported through a pom's <modules>, from outside the folder that was opened.
+      aggregated: pom.aggregated === true,
       ...config,
     });
   }
@@ -630,6 +633,38 @@ async function projects(root) {
   apps.sort((a, b) => a.dir.localeCompare(b.dir));
   // Said, not swallowed: a module that was not read to the end may be an application nobody was told about.
   return { ok: true, root, apps, truncated: budget.truncated };
+}
+
+/**
+ * Modules a pom aggregates from outside the folder: `<module>../timelog-ms</module>`.
+ *
+ * A build-configs project that lists its siblings is how a multi-repository
+ * workspace is opened as one — IntelliJ imports every module it names, and so
+ * does this. Followed through each module's own `<modules>`, bounded, and only
+ * through poms that exist: a module that is commented out is not in the list,
+ * so it is not imported.
+ */
+const AGGREGATED_LIMIT = 300;
+async function followAggregated(poms) {
+  const queue = [...poms.keys()];
+  const seen = new Set(queue);
+  while (queue.length && poms.size < AGGREGATED_LIMIT) {
+    const dir = queue.shift();
+    for (const module of poms.get(dir)?.modules ?? []) {
+      const child = path.resolve(dir, module.replace(/[\\/]pom\.xml$/, ''));
+      if (seen.has(child)) continue;
+      seen.add(child);
+      let text;
+      try {
+        text = await fsp.readFile(path.join(child, 'pom.xml'), 'utf8');
+      } catch {
+        continue;
+      }
+      poms.set(child, { ...readPom(text), aggregated: true });
+      queue.push(child);
+    }
+  }
+  return poms;
 }
 
 /**
@@ -871,6 +906,10 @@ function normalizeConfig(config) {
     debugPort: isPort(c.debugPort) ? Number(c.debugPort) : 5005,
     /** Whether the JVM waits for a debugger before running anything. */
     debugSuspend: c.debugSuspend === true,
+    /** Open the actuator endpoints the panel reads (beans, mappings, env…) for runs started here. */
+    exposeActuator: c.exposeActuator !== false,
+    /** Added to Services by hand: what the list shows, the way an IDE lists its run configurations. */
+    listed: c.listed === true,
   };
 }
 
@@ -1037,6 +1076,9 @@ const GRADLE_SEP = '\u001f';
  * has not been seen, but `--no-daemon` would put it in the group at the cost
  * of a cold Gradle on every start.
  */
+/** The endpoints a run started from Services opens for the panel to read. */
+const ACTUATOR_FOR_PANEL = 'health,info,beans,mappings,env,loggers,metrics,threaddump,conditions,configprops,scheduledtasks';
+
 function plan(app, rawConfig, { jdk = null, debugPort = null, gradleInit = null } = {}) {
   const config = normalizeConfig(rawConfig);
   const steps = [];
@@ -1048,6 +1090,15 @@ function plan(app, rawConfig, { jdk = null, debugPort = null, gradleInit = null 
   if (config.port) env.SERVER_PORT = String(config.port);
   // Colour in the console, which Spring turns off when it sees no TTY.
   const jvm = ['-Dspring.output.ansi.enabled=always', ...splitArgs(config.jvmArgs)];
+  /*
+   * What an IDE does so its Services window can show beans, mappings and the
+   * environment of a run it started: the actuator's endpoints opened for this
+   * run only. Values in the environment stay masked as the application masks
+   * them. A JVM option the person set for the same property wins.
+   */
+  if (config.exposeActuator && app.actuator && !/management\.endpoints\.web\.exposure\.include/.test(config.jvmArgs)) {
+    jvm.splice(1, 0, `-Dmanagement.endpoints.web.exposure.include=${ACTUATOR_FOR_PANEL}`);
+  }
   const debugging = config.debug || debugPort != null;
   const debugAt = debugging ? Number(debugPort ?? config.debugPort) : null;
   if (debugging) jvm.unshift(jdwpOption(debugAt, config.debugSuspend));
@@ -1588,6 +1639,8 @@ class Runs {
     child.on('close', (code, signal) => {
       if (run.child !== child) return;
       run.child = null;
+      // How it ended, for the console's last line: an exit code, or the signal that ended it.
+      run.signal = signal || null;
       const failed = code !== 0 && code !== null;
       if (run.stopping) {
         this.#finish(run, code, 'stopped');
@@ -1885,6 +1938,7 @@ function summary(run) {
     endedAt: run.endedAt,
     seconds: run.seconds,
     code: run.code,
+    signal: run.signal ?? null,
     reason: run.reason,
     done: run.done,
     pid: run.child?.pid ?? null,
@@ -2172,6 +2226,7 @@ function statusWords(s) {
 }
 
 module.exports = {
+  followAggregated,
   // finding
   projects,
   findBuildFiles,

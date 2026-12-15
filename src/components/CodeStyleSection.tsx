@@ -252,6 +252,7 @@ export function CodeStyleSection() {
       <Group title="Explorer">
         <Toggle label="Draw files by what they contain" hint="A class, an interface, a record, a test — asked of the language extension." checked={style.explorerContent} onChange={(explorerContent) => set({ explorerContent })} />
         <Toggle label="Changes from git" hint="New, modified and deleted beside each name." checked={style.explorerGit} onChange={(explorerGit) => set({ explorerGit })} />
+        <Toggle label="Always select the open file" hint="The tree opens down to the file being edited and selects it, whenever it changes or is clicked in." checked={style.explorerFollow} onChange={(explorerFollow) => set({ explorerFollow })} />
         <Toggle label="Members under each file" hint="A file's classes and methods, one click away in the tree." checked={style.explorerMembers} onChange={(explorerMembers) => set({ explorerMembers })} />
       </Group>
 

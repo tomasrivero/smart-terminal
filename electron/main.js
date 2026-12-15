@@ -39,6 +39,9 @@ const {
   previewRules,
   withSources,
   panelViews,
+  languageRules,
+  withLanguageSources,
+  workbenchContributions,
   withPanelSources,
   terminalContributions,
   readPicture,
@@ -69,6 +72,7 @@ const {
   filenamesPlist,
   readFilenamesPlist,
 } = require('./files');
+const langFiles = require('./lang-files');
 const git = require('./git');
 const { searchInTree, replaceInFiles } = require('./file-search');
 const { removeWorktrees, cwdsInTranscript } = require('./session-worktrees');
@@ -2437,6 +2441,44 @@ function registerIpc() {
     }
   });
 
+  /*
+   * For language extensions: their providers run with no filesystem, so the
+   * explorer asks here for what they describe — the opening of a file, which
+   * build files a folder holds, the sources under a project, where a type lives.
+   */
+  ipcMain.handle('lang:heads', async (_e, { items } = {}) => {
+    try {
+      return { ok: true, files: await langFiles.heads(items) };
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error), files: [] };
+    }
+  });
+  ipcMain.handle('lang:probe', async (_e, { dirs, names } = {}) => {
+    try {
+      return { ok: true, found: await langFiles.probe(dirs, names) };
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error), found: {} };
+    }
+  });
+  ipcMain.handle('lang:walk', async (_e, { root, ...options } = {}) => {
+    try {
+      return await langFiles.walk(root, {
+        extensions: Array.isArray(options.extensions) ? options.extensions : [],
+        names: Array.isArray(options.names) ? options.names : [],
+        read: Array.isArray(options.read) ? options.read : [],
+      });
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error), files: [], buildFiles: {} };
+    }
+  });
+  ipcMain.handle('lang:locate', async (_e, { root, tails } = {}) => {
+    try {
+      return await langFiles.locate(root, tails);
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error), paths: [] };
+    }
+  });
+
   // Searching inside the files, and replacing what was found: the Search view.
   ipcMain.handle('files:search', async (_e, { root, ...options } = {}) => {
     try {
@@ -4073,6 +4115,8 @@ function extensionState() {
     previews: withSources(previewRules(rows)),
     panels: withPanelSources(panelViews(rows)),
     terminal: terminalContributions(rows),
+    languages: withLanguageSources(languageRules(rows)),
+    workbench: workbenchContributions(rows),
   };
 }
 

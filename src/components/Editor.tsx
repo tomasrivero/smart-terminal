@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { markLineShown, wantedLine } from '../lib/editorReveal';
 import { Annotation, EditorState, Transaction, type Extension } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter } from '@codemirror/view';
@@ -21,6 +21,12 @@ import { html } from '@codemirror/lang-html';
 import { python } from '@codemirror/lang-python';
 import { sql } from '@codemirror/lang-sql';
 import { useStore } from '../state/store';
+import { foldGutter, codeFolding } from '@codemirror/language';
+import { closeBrackets } from '@codemirror/autocomplete';
+import { tokenHighlight } from '../lib/languages/lexical';
+import { languageFor as extensionLanguageFor, onLanguageRules } from '../lib/languages/host';
+import { languageSupport, indentGuides } from '../lib/languages/editorSupport';
+import { settingsFor } from '../lib/languages/config';
 
 /**
  * The editing surface.
@@ -35,31 +41,114 @@ import { useStore } from '../state/store';
  */
 
 /** The app's own palette, so a file reads like part of the window and not like a guest. */
-const theme = EditorView.theme(
+export const editorTheme = EditorView.theme(
   {
-    '&': { color: 'var(--text)', backgroundColor: 'var(--bg)', height: '100%' },
+    // Every colour is the code theme's (see lib/languages/codeStyle.ts), which
+    // by default is the app's own palette.
+    '&': { color: 'var(--code-fg, var(--text))', backgroundColor: 'var(--code-bg, var(--bg))', height: '100%' },
     '.cm-content': {
-      caretColor: 'var(--accent)',
+      caretColor: 'var(--code-caret, var(--accent))',
       fontFamily: 'var(--editor-font, "JetBrains Mono", "SF Mono", Menlo, ui-monospace, monospace)',
       fontSize: 'var(--editor-size, 12.5px)',
+      letterSpacing: 'var(--code-letter-spacing, 0)',
+      fontVariantLigatures: 'var(--code-ligatures, none)',
       padding: '8px 0',
     },
-    '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--accent)' },
+    '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--code-caret, var(--accent))' },
     '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': {
-      backgroundColor: 'color-mix(in srgb, var(--accent) 22%, transparent)',
+      backgroundColor: 'var(--code-selection, color-mix(in srgb, var(--accent) 22%, transparent))',
     },
     '.cm-gutters': {
-      backgroundColor: 'var(--bg)',
-      color: 'var(--text-faint)',
+      backgroundColor: 'var(--code-gutter, var(--bg))',
+      color: 'var(--code-line-number, var(--text-faint))',
       border: 'none',
       paddingRight: '4px',
     },
-    '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--text-dim)' },
-    '.cm-activeLine': { backgroundColor: 'color-mix(in srgb, var(--accent) 5%, transparent)' },
-    '.cm-selectionMatch': { backgroundColor: 'color-mix(in srgb, var(--accent) 16%, transparent)' },
-    '.cm-searchMatch': { backgroundColor: 'color-mix(in srgb, var(--warn) 24%, transparent)' },
+    '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--code-active-line-number, var(--text-dim))' },
+    '.cm-activeLine': { backgroundColor: 'var(--code-active-line, color-mix(in srgb, var(--accent) 5%, transparent))' },
+    '.cm-selectionMatch': { backgroundColor: 'color-mix(in srgb, var(--code-caret, var(--accent)) 16%, transparent)' },
+    '.cm-searchMatch': { backgroundColor: 'var(--code-search, color-mix(in srgb, var(--warn) 24%, transparent))' },
     '.cm-searchMatch.cm-searchMatch-selected': {
-      backgroundColor: 'color-mix(in srgb, var(--warn) 42%, transparent)',
+      backgroundColor: 'color-mix(in srgb, var(--code-search, var(--warn)) 180%, transparent)',
+    },
+    '.cm-symbol-ref': { backgroundColor: 'var(--code-symbol)', borderRadius: '2px' },
+    '.cm-symbol-ref.is-write': { backgroundColor: 'var(--code-symbol-write)' },
+    '.cm-lintRange-warning': {
+      backgroundImage: 'none',
+      textDecoration: 'underline wavy var(--code-warning)',
+      textDecorationSkipInk: 'none',
+      textUnderlineOffset: '3px',
+    },
+    '.cm-lintRange-info, .cm-lintRange-hint': {
+      backgroundImage: 'none',
+      textDecoration: 'underline dotted var(--code-info)',
+      textUnderlineOffset: '3px',
+    },
+    '.cm-lintRange-error': {
+      backgroundImage: 'none',
+      backgroundColor: 'color-mix(in srgb, var(--code-error) 12%, transparent)',
+      textDecoration: 'underline wavy var(--code-error)',
+      textDecorationSkipInk: 'none',
+      textUnderlineOffset: '3px',
+      borderRadius: '2px',
+    },
+    '.cm-unnecessary': { opacity: '0.5', textDecoration: 'none', backgroundColor: 'transparent' },
+    // The gutter's marks in the theme's colours: a dot per line, not CodeMirror's own pictures.
+    '.cm-gutter-lint': { width: '12px' },
+    '.cm-gutter-lint .cm-gutterElement': { padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center' },
+    '.cm-lint-marker': { width: '7px', height: '7px', borderRadius: '50%', backgroundImage: 'none', content: 'none' },
+    '.cm-lint-marker-error': { backgroundColor: 'var(--code-error)', boxShadow: '0 0 0 2px color-mix(in srgb, var(--code-error) 25%, transparent)' },
+    '.cm-lint-marker-warning': { backgroundColor: 'var(--code-warning)' },
+    '.cm-lint-marker-info': { backgroundColor: 'var(--code-info)', opacity: '0.7' },
+    '.cm-tooltip-lint': { padding: '0', border: '1px solid var(--border)', borderRadius: 'var(--r-md)', overflow: 'hidden' },
+    '.cm-diagnostic': { padding: '6px 10px 6px 12px', fontSize: 'var(--fs-sm)', borderLeftWidth: '3px' },
+    '.cm-diagnosticSource': { color: 'var(--text-faint)', fontSize: 'var(--fs-xs)', marginTop: '2px' },
+    '.cm-tooltip': { borderRadius: 'var(--r-md)', boxShadow: '0 8px 28px rgba(0, 0, 0, 0.35)' },
+    '.cm-tooltip-hover': { border: '1px solid var(--border)' },
+    '.cm-tooltip-autocomplete': { border: '1px solid var(--border)', overflow: 'hidden' },
+    '.cm-tooltip-autocomplete ul li': { padding: '2px 8px 2px 4px' },
+    '.cm-completionIcon': { width: '1.1em', opacity: '0.9', paddingRight: '6px' },
+    '.cm-completionMatchedText': { textDecoration: 'none', color: 'var(--accent)', fontWeight: '600' },
+    '.cm-diagnostic-error': { borderLeftColor: 'var(--code-error)' },
+    '.cm-diagnostic-warning': { borderLeftColor: 'var(--code-warning)' },
+    '.cm-diagnostic-info': { borderLeftColor: 'var(--code-info)' },
+    '.cm-foldGutter .cm-gutterElement': { color: 'var(--code-line-number, var(--text-faint))', cursor: 'pointer', padding: '0 2px' },
+    '.cm-foldPlaceholder': {
+      backgroundColor: 'color-mix(in srgb, var(--code-fg, var(--text)) 10%, transparent)',
+      border: 'none',
+      color: 'var(--code-line-number, var(--text-faint))',
+      padding: '0 4px',
+    },
+    '.cm-tooltip.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--editor-font, ui-monospace, monospace)', fontSize: 'var(--fs-sm)' },
+    '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: 'var(--accent-soft)', color: 'var(--text)' },
+    '.cm-completionDetail': { color: 'var(--text-faint)', fontStyle: 'normal', marginLeft: '8px' },
+    '.cm-completionInfo, .cm-hover': { maxWidth: '520px', padding: '6px 10px', fontSize: 'var(--fs-sm)', lineHeight: '1.5' },
+    '.cm-hover-signature': {
+      margin: '0 0 4px',
+      fontFamily: 'var(--editor-font, ui-monospace, monospace)',
+      fontSize: 'var(--fs-sm)',
+      whiteSpace: 'pre-wrap',
+      color: 'var(--text)',
+    },
+    '.cm-hover': { padding: '8px 12px', maxWidth: '560px' },
+    '.cm-hover-where': { color: 'var(--text-faint)', fontSize: 'var(--fs-xs)', fontFamily: 'var(--editor-font, ui-monospace, monospace)', marginBottom: '3px' },
+    '.cm-hover-signature span.tok-keyword': { fontWeight: '600' },
+    '.cm-hover-rule': { height: '1px', background: 'var(--border)', margin: '7px -12px 6px' },
+    '.cm-doc': { color: 'var(--text-dim)' },
+    '.cm-doc strong': { color: 'var(--text)', fontWeight: '600' },
+    '.cm-doc p': { margin: '4px 0' },
+    '.cm-doc code': { fontFamily: 'var(--editor-font, ui-monospace, monospace)', color: 'var(--syn-string)' },
+    '.cm-flash': {
+      position: 'absolute',
+      right: '14px',
+      bottom: '10px',
+      zIndex: '20',
+      padding: '5px 9px',
+      borderRadius: 'var(--r-sm)',
+      background: 'var(--bg-panel)',
+      border: '1px solid var(--border)',
+      color: 'var(--text-dim)',
+      fontSize: 'var(--fs-sm)',
     },
     '.cm-tooltip, .cm-panels': { backgroundColor: 'var(--bg-panel)', color: 'var(--text)', borderColor: 'var(--border)' },
     '.cm-panels input, .cm-panels button': {
@@ -69,10 +158,10 @@ const theme = EditorView.theme(
       borderRadius: 'var(--r-sm)',
     },
     '.cm-matchingBracket, &.cm-focused .cm-matchingBracket': {
-      backgroundColor: 'color-mix(in srgb, var(--accent) 20%, transparent)',
+      backgroundColor: 'var(--code-bracket, color-mix(in srgb, var(--accent) 20%, transparent))',
       outline: 'none',
     },
-    '.cm-scroller': { overflow: 'auto', lineHeight: '1.6' },
+    '.cm-scroller': { overflow: 'auto', lineHeight: 'var(--code-line-height, 1.6)' },
     '.cm-panels input': { fontSize: 'var(--fs-md)' },
   },
   // Everything CodeMirror would colour by itself is coloured above from the
@@ -175,20 +264,14 @@ const xmlLanguage = previewLanguage((line, state) => {
   return answer.spans;
 });
 
-const highlight = HighlightStyle.define([
-  { tag: [tags.keyword, tags.modifier, tags.controlKeyword], color: 'var(--syn-keyword)' },
-  { tag: [tags.string, tags.special(tags.string)], color: 'var(--syn-string)' },
-  { tag: [tags.comment, tags.blockComment, tags.lineComment], color: 'var(--syn-comment)', fontStyle: 'italic' },
-  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: 'var(--syn-fn)' },
-  { tag: [tags.number, tags.bool, tags.null], color: 'var(--syn-number)' },
-  { tag: [tags.typeName, tags.className, tags.namespace], color: 'var(--syn-type)' },
-  { tag: [tags.propertyName, tags.attributeName], color: 'var(--syn-property)' },
-  { tag: [tags.operator, tags.punctuation, tags.separator], color: 'var(--syn-punct)' },
-  { tag: [tags.heading], color: 'var(--syn-fn)', fontWeight: '600' },
-  { tag: [tags.link, tags.url], color: 'var(--syn-property)', textDecoration: 'underline' },
-  { tag: [tags.invalid], color: 'var(--syn-invalid)' },
-
-  // And the ones the preview defines, in the preview's colours.
+/*
+ * Standard tags are painted by class (`tok-keyword`, `tok-string`…) by
+ * `tokenHighlight`, so the code theme the person picked styles every language,
+ * the ones CodeMirror ships included. These are the preview's own, in the
+ * preview's colours.
+ */
+void tags;
+export const previewHighlight = HighlightStyle.define([
   { tag: yamlTags['y-key'], color: INK.key },
   { tag: yamlTags['y-colon'], color: INK.quiet },
   { tag: yamlTags['y-dash'], color: INK.quiet },
@@ -209,7 +292,7 @@ const highlight = HighlightStyle.define([
 ]);
 
 /** Enough languages to cover what is actually in these repositories. */
-function languageFor(path: string): Extension[] {
+function builtInLanguage(path: string): Extension[] {
   const name = path.toLowerCase();
   const ext = name.slice(name.lastIndexOf('.') + 1);
   if (['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'mts'].includes(ext)) {
@@ -236,6 +319,37 @@ function languageFor(path: string): Extension[] {
   return [];
 }
 
+/**
+ * What a file is edited with: the language an installed extension speaks for
+ * it, when one does, and otherwise the grammars the app carries itself — with
+ * folding and bracket closing either way.
+ */
+export function languageExtensions(path: string, root: string | null): Extension[] {
+  const rule = extensionLanguageFor(path);
+  if (rule && rule.source) {
+    return [
+      languageSupport({
+        rule,
+        path,
+        root,
+        settings: () => {
+          const state = useStore.getState();
+          return settingsFor(rule.from, state.extensions.workbench, state.settings.languageConfig);
+        },
+        look: () => {
+          const style = useStore.getState().settings.codeStyle;
+          return { diagnostics: style.diagnostics, symbolHighlight: style.symbolHighlight, folding: style.folding };
+        },
+      }),
+    ];
+  }
+  const builtIn = builtInLanguage(path);
+  const folding = useStore.getState().settings.codeStyle.folding && builtIn.length
+    ? [codeFolding({ placeholderText: '⋯' }), foldGutter({ openText: '⌄', closedText: '›' })]
+    : [];
+  return [...builtIn, ...folding, closeBrackets()];
+}
+
 /** A deliberately small grammar: comments and quotes are most of what helps here. */
 const simpleShell = {
   token(stream: { eatSpace(): boolean; skipToEnd(): void; next(): string | void; match(re: RegExp): unknown; eol(): boolean; peek(): string | void }) {
@@ -255,6 +369,8 @@ const simpleShell = {
 
 interface Props {
   path: string;
+  /** The folder this file was opened from: where a language looks for other files. */
+  root?: string | null;
   /** Called on ⌘S and on Ctrl+S — both, deliberately. */
   onSave(): void;
   onSelection(from: number, to: number, text: string): void;
@@ -277,7 +393,7 @@ function takeWantedLine(view: EditorView, path: string, mounting = false) {
 /** Marks a change this component made to match the store, rather than a keystroke. */
 const fromStore = Annotation.define<boolean>();
 
-export function Editor({ path, onSave, onSelection }: Props) {
+export function Editor({ path, root = null, onSave, onSelection }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   // Held in refs so the extensions built once can still reach the latest handler
@@ -290,6 +406,20 @@ export function Editor({ path, onSave, onSelection }: Props) {
   const text = useStore((s) => s.buffers[path]?.text ?? '');
   const readOnly = useStore((s) => s.buffers[path]?.readOnly ?? false);
   const editBuffer = useStore((s) => s.editBuffer);
+  const style = useStore((s) => s.settings.codeStyle);
+  const languagesOff = useStore((s) => s.settings.languagesOff);
+  /*
+   * A language arriving or leaving (an extension switched on or off) is a
+   * different editor: rebuilt once, for that, and never for anything less.
+   */
+  const [rulesVersion, setRulesVersion] = useState(0);
+  useEffect(() => {
+    const stop = onLanguageRules(() => setRulesVersion((n) => n + 1));
+    return () => {
+      stop();
+    };
+  }, []);
+  const lookKey = `${style.indentGuides}|${style.diagnostics}|${style.folding}|${style.symbolHighlight}|${languagesOff.join(',')}`;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -307,9 +437,11 @@ export function Editor({ path, onSave, onSelection }: Props) {
           indentOnInput(),
           bracketMatching(),
           highlightSelectionMatches(),
-          syntaxHighlighting(highlight),
-          theme,
-          ...languageFor(path),
+          syntaxHighlighting(tokenHighlight),
+          syntaxHighlighting(previewHighlight),
+          editorTheme,
+          ...languageExtensions(path, root),
+          ...(useStore.getState().settings.codeStyle.indentGuides ? [indentGuides()] : []),
           /*
            * Both chords save. ⌘S is what macOS means, and Ctrl+S is what fingers
            * that have used every other editor mean — refusing the second one to
@@ -358,9 +490,9 @@ export function Editor({ path, onSave, onSelection }: Props) {
       view.destroy();
       viewRef.current = null;
     };
-    // Rebuilt only when the file changes — never on every keystroke.
+    // Rebuilt only when the file, or what the editor is made of, changes — never on every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path, readOnly]);
+  }, [path, readOnly, rulesVersion, lookKey]);
 
   /*
    * Text that arrived from somewhere other than typing — a session rewriting the

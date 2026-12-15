@@ -70,6 +70,7 @@ import {
 } from '../terminals/registry';
 import { NAME_MAX_DEFAULT, sessionLabel } from '../lib/labels';
 import { mediaKind } from '../lib/media';
+import { setLanguageRules } from '../lib/languages/host';
 
 /** Panels whose terminal is being started, so a second press cannot start another. */
 const openingTerminal = new Set<string>();
@@ -123,6 +124,26 @@ const DEFAULT_SETTINGS: Settings = {
   sessionMessaging: 'group',
   fileIcons: 'colour',
   folderColour: '#7aa2f7',
+  codeStyle: {
+    theme: 'app',
+    followAppearance: false,
+    lightTheme: 'java-paper',
+    darkTheme: 'java-midnight',
+    custom: [],
+    fontFamily: '',
+    lineHeight: 1.6,
+    letterSpacing: 0,
+    ligatures: false,
+    indentGuides: true,
+    diagnostics: true,
+    symbolHighlight: true,
+    folding: true,
+    explorerMembers: false,
+    explorerContent: true,
+    explorerGit: true,
+  },
+  languageConfig: {},
+  languagesOff: [],
   folderStyle: 'open-shut',
   sidebarShowSessions: true,
   sidebarShowFolders: true,
@@ -1025,6 +1046,8 @@ export const useStore = create<State>((set, get) => ({
     window.api.pty.releaseOrphans();
 
     const settings = { ...DEFAULT_SETTINGS, ...(saved.settings || {}) };
+    // Nested, so a field added after the settings were saved still gets its default.
+    settings.codeStyle = { ...DEFAULT_SETTINGS.codeStyle, ...(saved.settings?.codeStyle || {}) };
     const baseLayout = saved.layout ?? makeLeaf();
     const baseMinimized = (saved.minimized ?? []).filter((entry) => entry?.sessionId);
     // A panel is a tab with no session behind it, so it has to be put back before
@@ -4090,6 +4113,8 @@ export const useStore = create<State>((set, get) => ({
     syncTerminalExtension(get().settings, state);
     applyAppearance(terminalLook(get().settings));
     applyGroupAppearance(get);
+    // The languages they speak: a provider whose extension went away is stopped now.
+    setLanguageRules(state.languages ?? [], get().settings.languagesOff);
     /*
      * Installing the Kubernetes extension is what puts clusters on the sidebar,
      * so the list is read the moment it appears rather than at startup — an app

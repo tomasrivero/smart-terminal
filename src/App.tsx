@@ -4,6 +4,8 @@ import { CiToasts } from './components/CiNotices';
 import { startDrag } from './lib/resize';
 import { reapplyTerminalSizes, terminalLook, useStore } from './state/store';
 import { applyLook } from './lib/looks';
+import { allThemes, applyCodeStyle, codeStyleSheet, themeInForce } from './lib/languages/codeStyle';
+import { setLanguageRules } from './lib/languages/host';
 import { findLeaf } from './state/layout';
 import { GIT_TAB } from './state/types';
 import { applyAppearance, copySelection, focusedTerminalId, getTerminal, selectAllIn } from './terminals/registry';
@@ -122,6 +124,29 @@ export function App() {
   useEffect(() => {
     document.documentElement.style.setProperty('--editor-size', `${settings.editorFontSize}px`);
   }, [settings.editorFontSize]);
+
+  /*
+   * How code looks: one stylesheet for every editor, rebuilt when the theme,
+   * its colours or the typography change, and when the window goes light or dark.
+   */
+  const codeStyle = settings.codeStyle;
+  const contributedThemes = useStore((s) => s.extensions.workbench?.codeThemes);
+  const languagesOff = settings.languagesOff;
+  useEffect(() => {
+    const apply = () => {
+      const themes = allThemes(contributedThemes ?? [], codeStyle.custom);
+      const dark = document.documentElement.dataset.theme !== 'light';
+      applyCodeStyle(codeStyleSheet(themeInForce(codeStyle, themes, dark), codeStyle));
+    };
+    apply();
+    // The window's theme is stamped on the root a moment after this runs.
+    const observer = new MutationObserver(apply);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => observer.disconnect();
+  }, [codeStyle, contributedThemes]);
+  useEffect(() => {
+    setLanguageRules(useStore.getState().extensions.languages ?? [], languagesOff);
+  }, [languagesOff]);
 
   const zoomedLeaf = zoomedLeafId ? findLeaf(layout, zoomedLeafId) : null;
 

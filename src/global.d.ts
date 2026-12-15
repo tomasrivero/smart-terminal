@@ -718,6 +718,129 @@ export interface ExtensionState {
     problems: Array<{ from: string; error: string }>;
     from: string[];
   };
+  /** Languages installed extensions speak, each with its provider's code. */
+  languages?: LanguageRule[];
+  /** The data language extensions bring: icons, explorer rules, menus, themes, settings. */
+  workbench?: WorkbenchContributions;
+}
+
+/** One language an extension speaks. See docs/language-extensions.md. */
+export interface LanguageRule {
+  id: string;
+  name: string;
+  extensions: string[];
+  files: string[];
+  priority: number;
+  capabilities: string[];
+  lexical: LexicalGrammar | null;
+  comments: { line?: string; block?: [string, string] } | null;
+  indent: { unit?: number; increase?: string; decrease?: string } | null;
+  brackets: string[][] | null;
+  provider: string | null;
+  source: string | null;
+  from: string;
+  trusted?: boolean;
+  error?: string;
+}
+
+/** Enough of a language's surface to colour it before its provider has said a word. */
+export interface LexicalGrammar {
+  lineComment?: string;
+  blockComment?: [string, string];
+  docComment?: string;
+  docTag?: string;
+  strings?: Array<{ open: string; close: string; escape?: string; multiline?: boolean; type?: string }>;
+  keywords?: Record<string, string[]>;
+  number?: string;
+  annotation?: string;
+  identifier?: string;
+  operator?: string;
+  punctuation?: string;
+  constant?: string;
+  typeName?: string;
+}
+
+/** An icon drawn by the app from a fixed vocabulary of shapes. */
+export interface IconSpec {
+  shape: string;
+  color?: string;
+  letter?: string;
+  overlay?: string;
+  path?: string;
+  outline?: boolean;
+  from?: string;
+}
+
+export interface WorkbenchContributions {
+  icons: Record<string, IconSpec>;
+  fileIcons: { extensions: Record<string, string>; names: Record<string, string>; folders: Record<string, string> };
+  describe: Array<{ extensions: string[]; language: string; from: string }>;
+  folders: Array<{ match: string; icon: string | null; label: string; tint: string | null; priority: number; from: string }>;
+  markers: Array<{ file: string; icon: string | null; label: string; from: string }>;
+  views: Array<{ id: string; title: string; language: string; from: string }>;
+  projectFiles: Array<{ language: string; extensions: string[]; names: string[]; read: string[]; from: string }>;
+  menus: Array<{
+    id: string;
+    title: string;
+    group: string;
+    icon: string | null;
+    command: string;
+    language: string;
+    args: Record<string, unknown>;
+    ask: string | null;
+    when: { folder: string | null; file: string | null };
+    from: string;
+  }>;
+  codeThemes: CodeTheme[];
+  configuration: Array<{ extension: string; title: string; properties: Record<string, ConfigProperty> }>;
+}
+
+export interface ConfigProperty {
+  type: 'boolean' | 'number' | 'string' | 'enum';
+  default: unknown;
+  description?: string;
+  enum?: Array<string | number>;
+  enumLabels?: string[];
+  minimum?: number;
+  maximum?: number;
+}
+
+/** How code looks: the editor's own colours, and a style per kind of token. */
+export interface CodeTheme {
+  id: string;
+  name: string;
+  dark: boolean;
+  editor: Partial<Record<CodeEditorColour, string>>;
+  tokens: Record<string, TokenStyle>;
+  from?: string;
+}
+
+export type CodeEditorColour =
+  | 'background'
+  | 'foreground'
+  | 'selection'
+  | 'activeLine'
+  | 'caret'
+  | 'lineNumber'
+  | 'activeLineNumber'
+  | 'indentGuide'
+  | 'activeIndentGuide'
+  | 'matchingBracket'
+  | 'searchMatch'
+  | 'symbolHighlight'
+  | 'symbolWriteHighlight'
+  | 'error'
+  | 'warning'
+  | 'info'
+  | 'gutter';
+
+export interface TokenStyle {
+  color?: string;
+  background?: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strikethrough?: boolean;
 }
 
 /**
@@ -1079,6 +1202,18 @@ declare global {
       workspace: {
         load(): Promise<PersistedWorkspace>;
         save(state: PersistedWorkspace): void;
+      };
+      lang: {
+        heads(items: Array<{ path: string; mtimeMs?: number }>): Promise<{
+          ok: boolean;
+          files: Array<{ path: string; mtimeMs?: number; text?: string; same?: boolean; error?: string; cut?: boolean }>;
+        }>;
+        probe(dirs: string[], names: string[]): Promise<{ ok: boolean; found: Record<string, string[]> }>;
+        walk(
+          root: string,
+          options: { extensions?: string[]; names?: string[]; read?: string[] },
+        ): Promise<{ ok: boolean; files: string[]; buildFiles: Record<string, string>; cut?: boolean; error?: string }>;
+        locate(root: string, tails: string[]): Promise<{ ok: boolean; paths: string[]; error?: string }>;
       };
       extensions: {
         list(): Promise<ExtensionState>;

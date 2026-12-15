@@ -3,6 +3,7 @@ import { Popover } from './Popover';
 import type { BuildAction, DirEntry, GitFile, IconSpec, WorkbenchContributions } from '../global';
 import { asFilePanel, useStore } from '../state/store';
 import { CodeIcon, badgeOverlay } from './CodeIcon';
+import { MkItem, MkSep, MkSub } from './MenuKit';
 import {
   describable,
   describedLook,
@@ -1015,8 +1016,29 @@ export function SyncButton({ panelId, path }: { panelId: string; path: string })
   );
 }
 
+/**
+ * The explorer's full menu for a row (New, Cut, Copy, Refactor, Git, Diagrams…),
+ * handed over by the Files panel so a language's views (Packages, Project) offer
+ * the same one, as IntelliJ's Project window does.
+ */
+type FullEntryMenu = (props: { panelId: string; entry: DirEntry; at: { x: number; y: number }; onClose(): void; onProblem(text: string): void }) => React.ReactElement | null;
+let fullEntryMenu: FullEntryMenu | null = null;
+export function registerEntryMenu(menu: FullEntryMenu) {
+  fullEntryMenu = menu;
+}
+
 /** The menu on a row of a view a language adds: open it, and what the extensions offer there. */
 function NodeMenu({ panelId, node, at, onClose, onProblem }: { panelId: string; node: ViewNode; at: { x: number; y: number }; onClose(): void; onProblem(text: string): void }) {
+  const Full = fullEntryMenu;
+  if (Full && node.path) {
+    const isDirectory = Boolean(node.isDirectory || node.children);
+    const name = node.path.split('/').pop() ?? node.label;
+    return <Full panelId={panelId} entry={{ name, path: node.path, isDirectory, noise: false } as DirEntry} at={at} onClose={onClose} onProblem={onProblem} />;
+  }
+  return <ShortNodeMenu panelId={panelId} node={node} at={at} onClose={onClose} onProblem={onProblem} />;
+}
+
+function ShortNodeMenu({ panelId, node, at, onClose, onProblem }: { panelId: string; node: ViewNode; at: { x: number; y: number }; onClose(): void; onProblem(text: string): void }) {
   const workbench = useStore((s) => s.extensions.workbench);
   const openFile = useStore((s) => s.openFile);
   const setPanelRoot = useStore((s) => s.setPanelRoot);
@@ -1091,36 +1113,24 @@ export function ContributedSections({
     const rank = (g: string) => (SECTION_ORDER.includes(g) ? SECTION_ORDER.indexOf(g) : FOLDED_SECTIONS.includes(g) ? 10 : 5);
     return rank(a) - rank(b);
   });
-  const row = (item: MenuItem) => (
-    <button key={item.id} className="menu-item" onClick={() => onPick(item)}>
-      <span className="menu-item-with-icon">
-        <span className="menu-item-icon">{item.icon && workbench?.icons[item.icon] ? <CodeIcon spec={workbench.icons[item.icon]} size={14} /> : null}</span>
-        {menuTitle(item, entry)}
-      </span>
-    </button>
-  );
+  const iconFor = (item: MenuItem) => (item.icon && workbench?.icons[item.icon] ? <CodeIcon spec={workbench.icons[item.icon]} size={14} /> : null);
+  const row = (item: MenuItem) => <MkItem key={item.id} icon={iconFor(item)} label={menuTitle(item, entry)} onClick={() => onPick(item)} />;
+  void open;
+  void setOpen;
   return (
     <>
-      {groups.map((group) => {
+      {groups.map((group, i) => {
         const inGroup = items.filter((item) => (item.group || 'More') === group);
         if (FOLDED_SECTIONS.includes(group)) {
-          const shown = open === group;
           return (
-            <div key={group}>
-              <button className={`menu-item menu-submenu${shown ? ' is-open' : ''}`} onClick={() => setOpen(shown ? null : group)}>
-                <span className="menu-item-with-icon">
-                  <span className="menu-item-icon">{group === 'Maven' && workbench?.icons.maven ? <CodeIcon spec={workbench.icons.maven} size={14} /> : null}</span>
-                  {group}
-                </span>
-                <kbd>{shown ? '▾' : '›'}</kbd>
-              </button>
-              {shown && <div className="menu-submenu-items">{inGroup.map(row)}</div>}
-            </div>
+            <MkSub key={group} icon={group === 'Maven' && workbench?.icons.maven ? <CodeIcon spec={workbench.icons.maven} size={14} /> : iconFor(inGroup[0])} label={group}>
+              {inGroup.map(row)}
+            </MkSub>
           );
         }
         return (
-          <div key={group}>
-            <div className="menu-separator" />
+          <div key={group} style={{ display: 'contents' }}>
+            {i > 0 && !FOLDED_SECTIONS.includes(groups[i - 1]) && <MkSep />}
             {inGroup.map(row)}
           </div>
         );

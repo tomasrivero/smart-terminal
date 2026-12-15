@@ -8,6 +8,8 @@ import { allThemes, applyCodeStyle, codeStyleSheet, themeInForce } from './lib/l
 import { setLanguageRules } from './lib/languages/host';
 import { BackgroundTasks } from './components/BackgroundTasks';
 import { SearchEverywhere } from './components/SearchEverywhere';
+import { ClassDiagram } from './components/ClassDiagram';
+import { DiffDialog } from './components/DiffDialog';
 import { goToDeclarationInFocusedEditor } from './lib/languages/editorSupport';
 import { findLeaf } from './state/layout';
 import { GIT_TAB } from './state/types';
@@ -159,6 +161,8 @@ export function App() {
       <CiToasts />
       <BackgroundTasks />
       <SearchEverywhere />
+      <ClassDiagram />
+      <DiffDialog />
       <div className="workbench">
         {settings.sidebarVisible && (
           <>

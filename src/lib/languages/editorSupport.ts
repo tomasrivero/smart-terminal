@@ -7,6 +7,20 @@ import { setDiagnostics, lintGutter, lintKeymap, type Diagnostic } from '@codemi
 import type { LanguageRule } from '../../global';
 import { clientFor, hasCapability, type LanguageClient } from './host';
 import { lexicalLanguage } from './lexical';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MkIcon, type MkIconName } from '../../components/MenuKit';
+import {
+  compareWithClipboard,
+  compareWithEditor,
+  copyAbsolutePath,
+  copyFileName,
+  copyPathFromRoot,
+  reloadFromDisk,
+  showDiagram,
+  showGitDiff,
+} from '../fileActions';
+import { canDiagram } from '../../components/ClassDiagram';
 import { useAnalysis, navigate, pendingReveals, type OutlineSymbol } from './analysisStore';
 
 /**
@@ -335,49 +349,109 @@ export function languageSupport(options: SupportOptions): Extension {
       const sel = view.state.selection.main;
       if (pos !== null && (pos < sel.from || pos > sel.to)) view.dispatch({ selection: { anchor: pos } });
       const hasWord = Boolean(wordAt(view, view.state.selection.main.head));
-      const item = (label: string, hint: string, run: () => unknown, enabled = true): MenuEntry => ({ label, hint, run, enabled });
+      const item = (label: string, hint: string, run: () => unknown, enabled = true, icon?: MkIconName): MenuEntry => ({ label, hint, run, enabled, icon });
+      const note = (fn: () => Promise<string | null> | string | null) => async () => {
+        const text = await fn();
+        if (text) flash(view, text);
+      };
+      const runnable = (view.state.field(runnablesField, false) ?? [])[0];
+      const selected = !view.state.selection.main.empty;
+      const fileName = path.split('/').pop() ?? path;
+      const diagram = canDiagram(path, false);
       showMenu(view, event.clientX, event.clientY, [
-        item('Go to Declaration', '⌘B', () => goToDefinition(view, view.state.selection.main.head), hasWord && can('definition')),
-        item('Find Usages', '⌥F7', () => findUsages(view), hasWord && Boolean(options.findInProject)),
-        item('Highlight Usages in File', '', () => view.dispatch({ selection: view.state.selection }), hasWord && can('references')),
+        item('Go to Declaration', '⌘B', () => goToDefinition(view, view.state.selection.main.head), hasWord && can('definition'), 'goto'),
+        item('Find Usages', '⌥F7', () => findUsages(view), hasWord && Boolean(options.findInProject), 'usages'),
         'separator',
         {
           label: 'Refactor',
           hint: '',
           enabled: can('rename'),
-          submenu: [item('Rename…', '⇧F6', () => rename(view), hasWord)],
+          icon: 'refactor',
+          submenu: [item('Rename…', '⇧F6', () => rename(view), hasWord, 'rename')],
         },
         {
           label: 'Generate…',
-          hint: '',
+          hint: '⌘N',
           enabled: can('generate'),
+          icon: 'generate',
           submenu: [
             item('Constructor', '', () => generate(view, 'constructor')),
             item('Getter', '', () => generate(view, 'getters')),
             item('Setter', '', () => generate(view, 'setters')),
             item('Getter and Setter', '', () => generate(view, 'accessors')),
+            'separator',
             item('toString()', '', () => generate(view, 'toString')),
             item('equals() and hashCode()', '', () => generate(view, 'equals')),
           ],
         },
         'separator',
-        item('Reformat Code', '⌥⌘L', () => format(view), can('format')),
-        item('Optimize Imports', '⌃⌥O', () => optimizeImports(view), can('optimizeImports')),
+        item('Reformat Code', '⌥⌘L', () => format(view), can('format'), 'format'),
+        item('Optimize Imports', '⌃⌥O', () => optimizeImports(view), can('optimizeImports'), 'imports'),
+        ...(options.run && runnable
+          ? (['separator', item(`Run '${runnable.name}'`, '⌃R', () => options.run!(false), true, 'run'), item(`Debug '${runnable.name}'`, '⌃D', () => options.run!(true), true, 'debug')] as MenuEntry[])
+          : []),
         'separator',
-        item('Copy Reference', '⌥⇧⌘C', () => copyReference(view), can('qualifiedName')),
-        item('Cut', '⌘X', () => document.execCommand('cut'), !view.state.selection.main.empty),
-        item('Copy', '⌘C', () => document.execCommand('copy'), !view.state.selection.main.empty),
+        item('Cut', '⌘X', () => document.execCommand('cut'), selected, 'cut'),
+        item('Copy', '⌘C', () => document.execCommand('copy'), selected, 'copy'),
+        {
+          label: 'Copy Path/Reference',
+          hint: '',
+          enabled: true,
+          icon: 'link',
+          submenu: [
+            item('Absolute Path', '⇧⌘C', note(() => copyAbsolutePath(path))),
+            item('Path From Root', '', note(() => copyPathFromRoot(path, options.root))),
+            item('File Name', '', note(() => copyFileName(path))),
+            'separator',
+            item('Reference', '⌥⇧⌘C', () => copyReference(view), can('qualifiedName')),
+          ],
+        },
         item('Paste', '⌘V', async () => {
           const text = await navigator.clipboard.readText();
           view.dispatch(view.state.replaceSelection(text));
-        }),
+        }, true, 'paste'),
         'separator',
         {
           label: 'Folding',
           hint: '',
           enabled: true,
+          icon: 'fold',
           submenu: [item('Expand All', '⌘⇧+', () => unfoldAll(view)), item('Collapse All', '⌘⇧−', () => foldAll(view))],
         },
+        'separator',
+        {
+          label: 'Git',
+          hint: '',
+          enabled: true,
+          icon: 'git',
+          submenu: [item('Show Diff', '', note(() => showGitDiff(path)), true, 'compare')],
+        },
+        {
+          label: 'Compare',
+          hint: '',
+          enabled: true,
+          icon: 'compare',
+          submenu: [
+            item('Compare with Clipboard', '', note(() => compareWithClipboard(path)), true, 'clipboard'),
+            item('Compare File with Disk', '', note(() => compareWithEditor(path)), true, 'compare'),
+          ],
+        },
+        item(`Reload ${fileName} from Disk`, '', note(() => reloadFromDisk(path)), true, 'reload'),
+        ...(diagram
+          ? ([
+              'separator',
+              {
+                label: 'Diagrams',
+                hint: '',
+                enabled: true,
+                icon: 'diagram',
+                submenu: [
+                  item('Show Diagram…', '⌥⇧⌘U', () => showDiagram(path, false, false), true, 'diagram'),
+                  item('Show Diagram Popup…', '⌥⌘U', () => showDiagram(path, false, true), true, 'diagram'),
+                ],
+              },
+            ] as MenuEntry[])
+          : []),
       ]);
       return true;
     },
@@ -648,6 +722,8 @@ export function languageSupport(options: SupportOptions): Extension {
         { key: 'Ctrl-Alt-o', run: (view) => (void optimizeImports(view), true) },
         { key: 'Alt-F7', run: (view) => findUsages(view) },
         { key: 'Alt-Shift-Mod-c', run: (view) => (void copyReference(view), true) },
+        { key: 'Alt-Shift-Mod-u', run: () => (canDiagram(path, false) ? (showDiagram(path, false, false), true) : false) },
+        { key: 'Alt-Mod-u', run: () => (canDiagram(path, false) ? (showDiagram(path, false, true), true) : false) },
         { key: 'Mod-Shift-=', run: (view) => unfoldAll(view) },
         { key: 'Mod-Shift--', run: (view) => foldAll(view) },
         ...closeBracketsKeymap,
@@ -905,7 +981,18 @@ function guideLine(levels: number, unit: number, active: number): Decoration {
 
 /* --- a menu and a one-word question, drawn inside the editor ------------------ */
 
-type MenuEntry = { label: string; hint: string; run?: () => unknown; enabled: boolean; submenu?: MenuEntry[] } | 'separator';
+type MenuEntry = { label: string; hint: string; run?: () => unknown; enabled: boolean; submenu?: MenuEntry[]; icon?: MkIconName } | 'separator';
+
+const iconMarkup = new Map<string, string>();
+function iconHtml(name: MkIconName | undefined): string {
+  if (!name) return '';
+  if (!iconMarkup.has(name)) iconMarkup.set(name, renderToStaticMarkup(createElement(MkIcon, { name })));
+  return iconMarkup.get(name)!;
+}
+
+function depthOf(menu: HTMLElement) {
+  return Number(menu.dataset.depth ?? 0);
+}
 
 function closeMenus() {
   document.querySelectorAll('.cm-menu').forEach((menu) => menu.remove());
@@ -916,7 +1003,10 @@ function showMenu(view: EditorView, x: number, y: number, entries: MenuEntry[], 
   if (!nested) closeMenus();
   const menu = document.createElement('div');
   menu.className = 'cm-menu';
-  for (const entry of entries) {
+  menu.setAttribute('role', 'menu');
+  // Separators at either end, or two together, are dropped: entries come and go with the file.
+  const shown = entries.filter((entry, i) => entry !== 'separator' || (i > 0 && i < entries.length - 1 && entries[i - 1] !== 'separator'));
+  for (const entry of shown) {
     if (entry === 'separator') {
       const line = document.createElement('div');
       line.className = 'cm-menu-sep';
@@ -926,20 +1016,44 @@ function showMenu(view: EditorView, x: number, y: number, entries: MenuEntry[], 
     const row = document.createElement('button');
     row.className = `cm-menu-item${entry.submenu ? ' has-sub' : ''}`;
     row.disabled = !entry.enabled;
+    const icon = document.createElement('span');
+    icon.className = 'cm-menu-icon';
+    icon.innerHTML = iconHtml(entry.icon);
     const label = document.createElement('span');
+    label.className = 'cm-menu-label';
     label.textContent = entry.label;
     const hint = document.createElement('kbd');
-    hint.textContent = entry.submenu ? '›' : entry.hint;
-    row.append(label, hint);
     if (entry.submenu) {
+      hint.className = 'cm-menu-chevron';
+      hint.innerHTML = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="m3.5 2 3 3-3 3"/></svg>';
+    } else hint.textContent = entry.hint;
+    row.append(icon, label, hint);
+    if (entry.submenu) {
+      let wait: number | null = null;
       row.addEventListener('mouseenter', () => {
-        menu.querySelectorAll(':scope > .cm-menu').forEach((sub) => sub.remove());
-        const box = row.getBoundingClientRect();
-        const sub = showMenu(view, box.right - 2, box.top - 4, entry.submenu!, true);
-        sub.classList.add('is-sub');
+        if (wait) window.clearTimeout(wait);
+        wait = window.setTimeout(() => {
+          if (row.classList.contains('is-open')) return;
+          menu.querySelectorAll(':scope > .cm-menu-item.is-open').forEach((other) => other.classList.remove('is-open'));
+          document.querySelectorAll(`.cm-menu.is-sub[data-depth="${depthOf(menu) + 1}"], .cm-menu.is-sub[data-depth="${depthOf(menu) + 2}"]`).forEach((sub) => sub.remove());
+          const box = row.getBoundingClientRect();
+          const sub = showMenu(view, box.right + 2, box.top - 5, entry.submenu!, true);
+          sub.classList.add('is-sub');
+          sub.dataset.depth = String(depthOf(menu) + 1);
+          // Not enough room on the right: open to the left of the menu instead.
+          const size = sub.getBoundingClientRect();
+          if (box.right + 2 + size.width > window.innerWidth - 6) sub.style.left = `${Math.max(4, box.left - size.width - 2)}px`;
+          row.classList.add('is-open');
+        }, 110);
       });
+      row.addEventListener('mouseleave', () => wait && window.clearTimeout(wait));
     } else {
-      row.addEventListener('mouseenter', () => menu.querySelectorAll(':scope ~ .cm-menu.is-sub').forEach((sub) => sub.remove()));
+      row.addEventListener('mouseenter', () => {
+        menu.querySelectorAll(':scope > .cm-menu-item.is-open').forEach((other) => other.classList.remove('is-open'));
+        document.querySelectorAll('.cm-menu.is-sub').forEach((sub) => {
+          if (Number((sub as HTMLElement).dataset.depth) > depthOf(menu)) sub.remove();
+        });
+      });
       row.addEventListener('click', () => {
         closeMenus();
         void entry.run?.();

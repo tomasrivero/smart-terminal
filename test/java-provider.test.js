@@ -324,3 +324,22 @@ test('it reads a sizeable file quickly enough to run on every pause in typing', 
   assert.deepEqual(errors(model), []);
   assert.ok(Date.now() - started < 400, `took ${Date.now() - started}ms`);
 });
+
+test('types: what a class diagram needs, nested types flattened', () => {
+  const { provider } = require('../extensions/java/provider.js');
+  const text = 'package a.b;\nimport x.y.Base;\npublic abstract class A<T> extends Base<T> implements Runnable, java.io.Serializable {\n  private int n;\n  protected A(int n) { this.n = n; }\n  public abstract void go(String s);\n  static class In implements Cloneable {}\n  enum E { ONE, TWO }\n}\n';
+  const answer = provider.types({ path: 'A.java', text });
+  assert.equal(answer.packageName, 'a.b');
+  assert.ok(answer.imports.includes('x.y.Base'));
+  const [a, inner, e] = answer.types;
+  assert.equal(a.qualified, 'a.b.A');
+  assert.deepEqual(a.extends, ['Base<T>']);
+  assert.deepEqual(a.implements, ['Runnable', 'java.io.Serializable']);
+  assert.deepEqual(a.modifiers, ['public', 'abstract']);
+  assert.deepEqual(a.fields.map((f) => [f.name, f.type]), [['n', 'int']]);
+  assert.deepEqual(a.methods.map((m) => [m.name, m.constructor]), [['A', true], ['go', false]]);
+  assert.equal(inner.name, 'A.In');
+  assert.equal(inner.outer, 'A');
+  assert.deepEqual(inner.implements, ['Cloneable']);
+  assert.deepEqual(e.constants, ['ONE', 'TWO']);
+});

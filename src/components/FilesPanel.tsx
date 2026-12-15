@@ -20,6 +20,22 @@ import { FILE_MIME } from '../lib/drag';
 import { isInside, nameProblem, parentOf } from '../lib/fileOps';
 import { mediaKind, mediaUrl, type MediaKind } from '../lib/media';
 import { CodeIcon } from './CodeIcon';
+import { MkHeading, MkItem, MkMenu, MkSep, MkSub } from './MenuKit';
+import { canDiagram } from './ClassDiagram';
+import {
+  canReference,
+  compareFiles,
+  compareWithClipboard,
+  compareWithEditor,
+  copyAbsolutePath,
+  copyFileName,
+  copyPathFromRoot,
+  copyReference,
+  reloadFromDisk,
+  rollback,
+  showDiagram,
+  showGitDiff,
+} from '../lib/fileActions';
 import {
   ContributedView,
   ExplorerViews,
@@ -38,6 +54,8 @@ import {
   useDeletedIn,
   useRowLook,
   useIsBuildProject,
+  runInFilesTerminal,
+  registerEntryMenu,
 } from './LanguageViews';
 import { onNavigate } from '../lib/languages/analysisStore';
 import { forgetDescriptions, setDescribeSettings } from '../lib/languages/explorer';
@@ -137,7 +155,31 @@ async function copyNow(panelId: string, paths: string[]) {
   else tell(panelId, paths.length === 1 ? `Copied ${paths[0].split('/').pop()}.` : `Copied ${paths.length} items.`, true);
 }
 
+/** Cut: copied now, and moved rather than copied when it is pasted. */
+let cutPaths: string[] | null = null;
+async function cutNow(panelId: string, paths: string[]) {
+  if (!paths.length) return;
+  const problem = await useStore.getState().copyEntries(paths);
+  if (problem) {
+    tell(panelId, problem);
+    return;
+  }
+  cutPaths = paths;
+  tell(panelId, paths.length === 1 ? `Cut ${paths[0].split('/').pop()}: paste to move it.` : `Cut ${paths.length} items: paste to move them.`, true);
+}
+
 async function pasteNow(panelId: string, dir: string) {
+  if (cutPaths) {
+    const moving = cutPaths.filter((path) => parentOf(path) !== dir && !isInside(dir, path));
+    cutPaths = null;
+    const problems: string[] = [];
+    for (const path of moving) {
+      const problem = await useStore.getState().moveEntry(path, dir);
+      if (problem) problems.push(problem);
+    }
+    tell(panelId, problems[0] ?? (moving.length === 1 ? `Moved ${moving[0].split('/').pop()}.` : `Moved ${moving.length} items.`), !problems.length);
+    return;
+  }
   const { note, bad } = await useStore.getState().pasteInto(dir);
   tell(panelId, note, !bad);
 }
@@ -148,7 +190,10 @@ function treeKeys(event: React.KeyboardEvent, panelId: string, root: string) {
   if (target.closest('input, textarea, [contenteditable="true"]')) return;
   const mod = event.metaKey || event.ctrlKey;
   const anchor = useStore.getState().filesPicked[panelId]?.anchor ?? null;
-  if (mod && event.key.toLowerCase() === 'c') {
+  if (mod && event.key.toLowerCase() === 'x') {
+    event.preventDefault();
+    void cutNow(panelId, copyTargets(panelId, anchor));
+  } else if (mod && event.key.toLowerCase() === 'c') {
     event.preventDefault();
     void copyNow(panelId, copyTargets(panelId, anchor));
   } else if (mod && event.key.toLowerCase() === 'v') {
@@ -958,10 +1003,12 @@ interface SearchState {
 }
 const searches = new Map<string, SearchState>();
 /** Asked of a panel's Search view from outside it: Find Usages. */
-const searchRequests = new Map<string, (query: string) => void>();
-function findInFolder(panelId: string, query: string) {
+const searchRequests = new Map<string, (query: string, extra?: Partial<SearchState>) => void>();
+function findInFolder(panelId: string, query: string, extra?: Partial<SearchState>) {
   useStore.getState().patchPanel(panelId, { sideView: 'search' });
-  searchRequests.get(panelId)?.(query);
+  // The view may not be mounted yet the first time it is opened.
+  if (searchRequests.has(panelId)) searchRequests.get(panelId)!(query, extra);
+  else window.setTimeout(() => searchRequests.get(panelId)?.(query, extra), 60);
 }
 const EMPTY_SEARCH: SearchState = {
   query: '',
@@ -999,7 +1046,7 @@ function SearchView({ panelId, root }: { panelId: string; root: string }) {
     });
   // Find Usages from the editor: the name, as a whole word and matching case, across the folder.
   useEffect(() => {
-    searchRequests.set(panelId, (query) => update({ query, wholeWord: true, caseSensitive: true, regex: false }));
+    searchRequests.set(panelId, (query, extra) => update(extra ? { query, include: '', ...extra } : { query, wholeWord: true, caseSensitive: true, regex: false }));
     return () => {
       searchRequests.delete(panelId);
     };
@@ -1313,12 +1360,25 @@ function EntryMenu({
   const setPanelRoot = useStore((s) => s.setPanelRoot);
   const createEntry = useStore((s) => s.createEntry);
   const duplicateEntry = useStore((s) => s.duplicateEntry);
+  const moveEntry = useStore((s) => s.moveEntry);
   const layout = useStore((s) => s.layout);
+  const root = useStore((s) => asFilePanel(s.panels[panelId])?.root ?? null);
+  const iconStyle = useStore((s) => s.settings.fileIcons);
+  const dirty = useStore((s) => {
+    const b = s.buffers[entry.path] as { text?: string; savedText?: string } | undefined;
+    return Boolean(b && b.text !== b.savedText);
+  });
 
-  const act = (fn: () => void) => () => {
+  const act = (fn: () => unknown) => () => {
     onClose();
-    fn();
+    void fn();
   };
+  /** Run, then tell the person what happened when there is something to say. */
+  const say = (fn: () => Promise<string | null> | string | null, good = true) =>
+    act(async () => {
+      const text = await fn();
+      if (text) tell(panelId, text, good);
+    });
   /*
    * What Copy takes: everything picked when this row is one of them, which is
    * what right-clicking a selection means everywhere; otherwise this row alone.
@@ -1352,95 +1412,292 @@ function EntryMenu({
       }
     });
 
-  // What installed extensions add here: New › Java Class, Copy Reference…
+  // What installed extensions add here: New › Java Class, Run 'App', Build Module…
   const workbench = useStore((s) => s.extensions.workbench);
   const contributed = contributedMenu(workbench, entry);
-  const [askingFor, setAskingFor] = useState<(typeof contributed)[number] | null>(null);
+  const newItems = contributed.filter((item) => item.group === 'New');
+  const runItems = contributed.filter((item) => item.group === 'Run');
+  const referenceItem = contributed.find((item) => item.command === 'qualifiedName');
+  const otherItems = contributed.filter((item) => item.group !== 'New' && item.group !== 'Run' && item.command !== 'qualifiedName');
+  const [asking, setAsking] = useState<
+    | { kind: 'contributed'; item: (typeof contributed)[number] }
+    | { kind: 'move' }
+    | { kind: 'compare' }
+    | { kind: 'rollback' }
+    | null
+  >(null);
   const runItem = async (item: (typeof contributed)[number], name: string | null) => {
     onClose();
     const problem = await runContributed(item, entry, panelId, name);
     if (problem) tell(panelId, problem);
     else if (item.command === 'qualifiedName') tell(panelId, 'Copied the reference.', true);
   };
-  if (askingFor) {
+  const pick = (item: (typeof contributed)[number]) => (item.ask ? setAsking({ kind: 'contributed', item }) : void runItem(item, null));
+  const icon = (item: (typeof contributed)[number]) => (item.icon && workbench?.icons[item.icon] ? <CodeIcon spec={workbench.icons[item.icon]} size={14} /> : null);
+  const relative = root && entry.path.startsWith(`${root}/`) ? entry.path.slice(root.length + 1) : entry.name;
+  const isJava = !entry.isDirectory && canDiagram(entry.path, false);
+  const diagram = entry.isDirectory ? canDiagram(entry.path, true) : isJava;
+  const twoFiles = copying.length === 2 && copying.every((p) => !useStore.getState().dirs[p]);
+
+  if (asking) {
+    const body =
+      asking.kind === 'contributed' ? (
+        <AskName
+          title={asking.item.ask ?? 'Name'}
+          icon={asking.item.icon ? workbench?.icons[asking.item.icon] ?? null : null}
+          onDone={(name) => (name ? void runItem(asking.item, name) : onClose())}
+        />
+      ) : asking.kind === 'move' ? (
+        <AskName
+          title={`Move ${entry.name} to folder`}
+          icon={null}
+          initial={root && parentOf(entry.path).startsWith(root) ? parentOf(entry.path).slice(root.length + 1) : ''}
+          hint="A folder, from the root · Enter to move · Esc to cancel"
+          onDone={(folder) => {
+            onClose();
+            if (folder == null || !root) return;
+            const target = folder === '.' || folder === '' ? root : `${root}/${folder.replace(/^\/+|\/+$/g, '')}`;
+            void moveEntry(entry.path, target).then((problem) => tell(panelId, problem ?? `Moved ${entry.name}.`, !problem));
+          }}
+        />
+      ) : asking.kind === 'compare' ? (
+        <AskName
+          title={`Compare ${entry.name} with`}
+          icon={null}
+          initial={parentOf(relative) === relative ? '' : `${parentOf(relative)}/`}
+          hint="Another file, from the root · Enter to compare"
+          onDone={(other) => {
+            onClose();
+            if (!other || !root) return;
+            void compareFiles(entry.path, other.startsWith('/') ? other : `${root}/${other}`).then((problem) => problem && tell(panelId, problem));
+          }}
+        />
+      ) : (
+        <div className="ask-name">
+          <MkHeading icon="rollback" title={`Roll back ${entry.name}?`} />
+          <p className="form-hint">
+            {entry.isDirectory ? 'Every change in this folder' : 'Its changes'} since the last commit will be lost. A file git never had goes to the Trash.
+          </p>
+          <div className="ask-actions">
+            <button className="ghost-btn" onClick={onClose}>
+              Cancel
+            </button>
+            <button
+              className="danger-btn"
+              autoFocus
+              onClick={() => {
+                onClose();
+                void rollback(entry.path, entry.isDirectory).then((answer) => tell(panelId, answer.text, answer.good));
+              }}
+            >
+              Roll Back
+            </button>
+          </div>
+        </div>
+      );
     return (
       <Popover anchorPoint={at} onClose={onClose}>
-        <AskName
-          title={askingFor.ask ?? 'Name'}
-          icon={askingFor.icon ? workbench?.icons[askingFor.icon] ?? null : null}
-          onDone={(name) => (name ? void runItem(askingFor, name) : onClose())}
-        />
+        {body}
       </Popover>
     );
   }
 
   return (
     <Popover anchorPoint={at} onClose={onClose}>
-      <div className="menu-heading">
-        <span style={{ color: entry.repo ? 'var(--git-new)' : undefined }}>{entry.name}</span>
-        {entry.repo && <span className="menu-heading-pid">its own repository</span>}
-      </div>
+      <MkMenu>
+        <MkHeading
+          icon={<FileIcon name={entry.name} isDirectory={entry.isDirectory} style={iconStyle} />}
+          title={<span style={{ color: entry.repo ? 'var(--git-new)' : undefined }}>{entry.name}</span>}
+          detail={entry.repo ? 'its own repository' : parentOf(relative) !== relative ? parentOf(relative) : undefined}
+        />
 
-      {entry.isDirectory ? (
-        <>
-          <MenuRow
-            label="Open in a new section"
-            hint="beside this one"
-            onClick={act(() => openFilePanel({ leafId, side: 'right', root: entry.path }))}
+        <MkSub icon="new" label="New">
+          <MkItem icon="file" label="File" onClick={make('file')} />
+          <MkItem icon="folder" label="Directory" onClick={make('folder')} />
+          {newItems.length > 0 && <MkSep />}
+          {newItems.map((item) => (
+            <MkItem key={item.id} icon={icon(item)} label={menuTitle(item, entry)} onClick={() => pick(item)} />
+          ))}
+        </MkSub>
+        {!entry.isDirectory && <MkItem icon="open" label="Open" shortcut="⏎" onClick={act(() => openFile(panelId, entry.path))} />}
+        <MkSep />
+
+        <MkItem icon="cut" label={copying.length > 1 ? `Cut ${copying.length} Items` : 'Cut'} shortcut="⌘X" onClick={act(() => cutNow(panelId, copying))} />
+        <MkItem icon="copy" label={copying.length > 1 ? `Copy ${copying.length} Items` : 'Copy'} shortcut="⌘C" onClick={act(() => copyNow(panelId, copying))} />
+        <MkSub icon="link" label="Copy Path/Reference">
+          <MkItem label="Absolute Path" shortcut="⇧⌘C" detail={entry.path.length > 48 ? `…${entry.path.slice(-46)}` : entry.path} onClick={say(() => copyAbsolutePath(entry.path))} />
+          <MkItem label="Path From Root" detail={relative} onClick={say(() => copyPathFromRoot(entry.path, root))} />
+          <MkItem label="File Name" detail={entry.name} onClick={say(() => copyFileName(entry.path))} />
+          {(referenceItem || (!entry.isDirectory && canReference(entry.path))) && (
+            <>
+              <MkSep />
+              <MkItem label="Reference" shortcut="⌥⇧⌘C" onClick={say(() => copyReference(entry.path))} />
+            </>
+          )}
+        </MkSub>
+        <MkItem
+          icon="paste"
+          label={pasteCount > 1 ? `Paste ${pasteCount} Items` : 'Paste'}
+          shortcut="⌘V"
+          detail={pasteCount ? (entry.isDirectory ? 'into this folder' : 'beside it') : undefined}
+          disabled={pasteCount === 0}
+          onClick={act(() => pasteNow(panelId, into))}
+        />
+        <MkSep />
+
+        {entry.isDirectory ? (
+          <MkItem icon="search" label="Find in Folder…" shortcut="⇧⌘F" onClick={act(() => findInFolder(panelId, '', { include: root && entry.path !== root ? `${relative}/**` : '' }))} />
+        ) : (
+          <MkItem
+            icon="usages"
+            label="Find Usages"
+            shortcut="⌥F7"
+            detail={entry.name.replace(/\.[^.]+$/, '')}
+            onClick={act(() => findInFolder(panelId, isJava ? entry.name.replace(/\.[^.]+$/, '') : entry.name))}
           />
-          <MenuRow
-            label="Open in a new window"
-            hint="⌘N"
+        )}
+        <MkItem icon="rename" label="Rename…" shortcut="⇧F6" onClick={act(onRename)} />
+        <MkSub icon="refactor" label="Refactor">
+          <MkItem icon="rename" label="Rename…" shortcut="⇧F6" onClick={act(onRename)} />
+          <MkItem icon="move" label="Move…" shortcut="F6" onClick={() => setAsking({ kind: 'move' })} />
+          <MkItem icon="duplicate" label={entry.isDirectory ? 'Copy Directory' : 'Copy File'} shortcut="F5" onClick={say(async () => await duplicateEntry(entry.path), false)} />
+          <MkSep />
+          <MkItem icon="trash" label="Safe Delete…" shortcut="⌘⌫" onClick={act(onTrash)} />
+        </MkSub>
+        {otherItems.length > 0 && <MkSep />}
+        <ContributedSections items={otherItems} entry={entry} workbench={workbench} onPick={pick} />
+        <MkSep />
+        <MkItem icon="trash" label="Delete…" shortcut="⌫" danger onClick={act(onTrash)} />
+
+        {runItems.length > 0 && <MkSep />}
+        {runItems.map((item) => (
+          <MkItem key={item.id} icon={icon(item)} label={menuTitle(item, entry)} shortcut={item.id.endsWith('debugFile') || /debug/i.test(item.title) ? '⌃D' : '⌃R'} onClick={() => pick(item)} />
+        ))}
+        <MkSep />
+
+        {!entry.isDirectory && (
+          <MkItem
+            icon="split"
+            label="Open in Right Split"
+            shortcut="⇧⏎"
             onClick={act(() => {
-              // The window opens empty and the folder is opened into it; there is
-              // no way to hand a new window a job before it has booted.
-              window.api.newWindow();
-              openFilePanel({ leafId, side: 'center', root: entry.path });
+              const id = openFilePanel({ leafId, side: 'right', root: root ?? parentOf(entry.path) });
+              if (id) void openFile(id, entry.path);
             })}
           />
-          <MenuRow
-            label="Show this folder here"
-            hint="change the root"
-            onClick={act(() => setPanelRoot(panelId, entry.path))}
-          />
-        </>
-      ) : (
-        <MenuRow label="Open" hint="in the editor" onClick={act(() => openFile(panelId, entry.path))} />
-      )}
+        )}
+        <MkSub icon="open" label="Open In">
+          <MkItem icon="finder" label="Finder" onClick={act(() => window.api.files.reveal(entry.path))} />
+          <MkItem icon="terminal" label="Terminal" onClick={say(() => runInFilesTerminal(panelId, into, 'clear'), false)} />
+          {entry.isDirectory && (
+            <>
+              <MkSep />
+              <MkItem icon="split" label="New Section" detail="beside this one" onClick={act(() => openFilePanel({ leafId, side: 'right', root: entry.path }))} />
+              <MkItem
+                icon="window"
+                label="New Window"
+                shortcut="⌘N"
+                onClick={act(() => {
+                  // The window opens empty and the folder is opened into it; there is
+                  // no way to hand a new window a job before it has booted.
+                  window.api.newWindow();
+                  openFilePanel({ leafId, side: 'center', root: entry.path });
+                })}
+              />
+              <MkItem icon="root" label="This Panel, as Its Root" onClick={act(() => setPanelRoot(panelId, entry.path))} />
+            </>
+          )}
+        </MkSub>
+        <MkSep />
 
-      <ContributedSections items={contributed} entry={entry} workbench={workbench} onPick={(item) => (item.ask ? setAskingFor(item) : void runItem(item, null))} />
-      <div className="menu-separator" />
-      <MenuRow label="New file" hint={entry.isDirectory ? 'in here' : 'beside it'} onClick={make('file')} />
-      <MenuRow label="New folder" hint={entry.isDirectory ? 'in here' : 'beside it'} onClick={make('folder')} />
-      <div className="menu-separator" />
-      <MenuRow label="Rename" onClick={act(onRename)} />
-      <MenuRow
-        label="Duplicate"
-        onClick={act(async () => {
-          const problem = await duplicateEntry(entry.path);
-          if (problem) tell(panelId, problem);
-        })}
-      />
-      <MenuRow label="Move to Trash" danger onClick={act(onTrash)} />
-      <div className="menu-separator" />
-      <MenuRow
-        label={copying.length > 1 ? `Copy ${copying.length} items` : 'Copy'}
-        hint="⌘C"
-        onClick={act(() => void copyNow(panelId, copying))}
-      />
-      {pasteCount > 0 && (
-        <MenuRow
-          label={pasteCount === 1 ? 'Paste' : `Paste ${pasteCount} items`}
-          hint={entry.isDirectory ? 'into this folder' : 'beside it'}
-          onClick={act(() => void pasteNow(panelId, into))}
-        />
-      )}
-      <div className="menu-separator" />
-      <MenuRow label="Copy path" onClick={act(() => navigator.clipboard?.writeText(entry.path))} />
-      <MenuRow label="Show in Finder" onClick={act(() => window.api.files.reveal(entry.path))} />
+        <MkSub icon="git" label="Git">
+          <MkItem icon="compare" label="Show Diff" shortcut="⌘D" onClick={say(() => showGitDiff(entry.path, entry.isDirectory), false)} />
+          <MkItem icon="rollback" label="Rollback…" shortcut="⌥⌘Z" onClick={() => setAsking({ kind: 'rollback' })} />
+        </MkSub>
+        <MkItem icon="reload" label="Reload from Disk" onClick={say(() => reloadFromDisk(entry.path, entry.isDirectory))} />
+        {!entry.isDirectory && (
+          <>
+            <MkSep />
+            {twoFiles ? (
+              <MkItem icon="compare" label="Compare Files" shortcut="⌘D" onClick={say(() => compareFiles(copying[0], copying[1]), false)} />
+            ) : (
+              <MkItem icon="compare" label="Compare With…" shortcut="⌘D" onClick={() => setAsking({ kind: 'compare' })} />
+            )}
+            <MkItem icon="clipboard" label="Compare with Clipboard" onClick={say(() => compareWithClipboard(entry.path), false)} />
+            <MkItem icon="compare" label="Compare File with Editor" disabled={!dirty} onClick={say(() => compareWithEditor(entry.path), false)} />
+          </>
+        )}
+        {diagram && (
+          <>
+            <MkSep />
+            <MkSub icon="diagram" label="Diagrams">
+              <MkItem icon="diagram" label="Show Diagram…" shortcut="⌥⇧⌘U" onClick={act(() => showDiagram(entry.path, entry.isDirectory, false, root ? { panelId, root } : null))} />
+              <MkItem icon="diagram" label="Show Diagram Popup…" shortcut="⌥⌘U" onClick={act(() => showDiagram(entry.path, entry.isDirectory, true, root ? { panelId, root } : null))} />
+            </MkSub>
+          </>
+        )}
+      </MkMenu>
     </Popover>
   );
 }
+
+/** The same menu, for a row of a language's view (Packages, Project): renaming and the Trash asked here, since that tree has no row to rename in. */
+function ViewEntryMenu({ panelId, entry, at, onClose, onProblem }: { panelId: string; entry: DirEntry; at: { x: number; y: number }; onClose(): void; onProblem(text: string): void }) {
+  const [mode, setMode] = useState<'menu' | 'rename' | 'trash'>('menu');
+  const switching = useRef(false);
+  const renameEntry = useStore((s) => s.renameEntry);
+  const trashEntry = useStore((s) => s.trashEntry);
+  const dirtyCount = useStore((s) =>
+    Object.entries(s.buffers).filter(([path, b]) => (path === entry.path || path.startsWith(`${entry.path}/`)) && (b as { text?: string; savedText?: string }).text !== (b as { savedText?: string }).savedText).length,
+  );
+  if (mode === 'rename') {
+    return (
+      <Popover anchorPoint={at} onClose={onClose}>
+        <AskName
+          title={`Rename ${entry.name}`}
+          icon={null}
+          initial={entry.name}
+          hint="Enter to rename · Esc to cancel"
+          onDone={(name) => {
+            onClose();
+            if (name && name !== entry.name) void renameEntry(entry.path, name).then((problem) => problem && onProblem(problem));
+          }}
+        />
+      </Popover>
+    );
+  }
+  if (mode === 'trash') {
+    return (
+      <TrashConfirm
+        entry={entry}
+        dirtyCount={dirtyCount}
+        onAnswer={(yes) => {
+          onClose();
+          if (yes) void trashEntry(entry.path).then((problem) => problem && onProblem(problem));
+        }}
+      />
+    );
+  }
+  // The menu closes itself before it asks for a rename or the Trash; the close
+  // waits a moment, so it is not taken for a dismissal when one of those follows.
+  return (
+    <EntryMenu
+      panelId={panelId}
+      entry={entry}
+      at={at}
+      onClose={() => window.setTimeout(() => !switching.current && onClose(), 0)}
+      onRename={() => {
+        switching.current = true;
+        setMode('rename');
+      }}
+      onTrash={() => {
+        switching.current = true;
+        setMode('trash');
+      }}
+    />
+  );
+}
+registerEntryMenu(ViewEntryMenu);
 
 /*
  * The explorer's own toolbar, the way IntelliJ's Project window has it: new,
@@ -1691,8 +1948,20 @@ function DropZone({
 }
 
 /** A name for something an extension is about to create: Enter creates it, Escape does not. */
-function AskName({ title, icon, onDone }: { title: string; icon: import('../global').IconSpec | null; onDone(name: string | null): void }) {
-  const [value, setValue] = useState('');
+function AskName({
+  title,
+  icon,
+  onDone,
+  initial = '',
+  hint = 'Enter to create · Esc to cancel',
+}: {
+  title: string;
+  icon: import('../global').IconSpec | null;
+  onDone(name: string | null): void;
+  initial?: string;
+  hint?: string;
+}) {
+  const [value, setValue] = useState(initial);
   return (
     <div className="ask-name">
       <div className="menu-heading">
@@ -1711,7 +1980,7 @@ function AskName({ title, icon, onDone }: { title: string; icon: import('../glob
           if (event.key === 'Escape') onDone(null);
         }}
       />
-      <p className="form-hint">Enter to create · Esc to cancel</p>
+      <p className="form-hint">{hint}</p>
     </div>
   );
 }

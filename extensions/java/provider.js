@@ -3559,6 +3559,53 @@ var provider = {
     return { at: lineStart, text: '\n' + out.join('\n') + '\n' };
   },
 
+  /**
+   * Every type a file declares, for a class diagram: what it extends and
+   * implements, its fields and methods, nested types flattened as Outer.Inner.
+   * Stateless: the file is read here, not opened.
+   */
+  types: function (params) {
+    var model = parse(params.text || '', params.path || '').run({});
+    var pkg = model.packageName || '';
+    var imports = (model.imports || []).map(function (i) { return typeof i === 'string' ? i : (i && (i.name || i.path)) || ''; }).filter(Boolean);
+    var byName = {};
+    model.decls.forEach(function (d) {
+      if (/^(class|interface|enum|record|annotation)$/.test(d.kind) && d.tok >= 0 && !byName[d.from]) byName[d.from] = d;
+    });
+    var out = [];
+    var walk = function (symbols, outer) {
+      symbols.forEach(function (s) {
+        if (!/^(class|interface|enum|record|annotation)$/.test(s.kind)) return;
+        var decl = byName[s.selFrom] || null;
+        var name = outer ? outer + '.' + s.name : s.name;
+        var fields = [], methods = [], constants = [];
+        s.children.forEach(function (c) {
+          if (c.kind === 'field' || c.kind === 'property') fields.push({ name: c.name, type: c.detail || '', modifiers: c.modifiers || [] });
+          else if (c.kind === 'method' || c.kind === 'constructor') methods.push({ name: c.name, signature: c.detail || '()', modifiers: c.modifiers || [], constructor: c.kind === 'constructor' });
+          else if (c.kind === 'enumMember') constants.push(c.name);
+        });
+        out.push({
+          name: name,
+          simple: s.name,
+          qualified: (pkg ? pkg + '.' : '') + name,
+          kind: s.kind,
+          modifiers: s.modifiers || [],
+          annotations: s.annotations || [],
+          extends: decl && decl.extendsList ? decl.extendsList.slice() : [],
+          implements: decl && decl.implementsList ? decl.implementsList.slice() : [],
+          fields: fields,
+          methods: methods,
+          constants: constants,
+          from: s.selFrom,
+          outer: outer || null,
+        });
+        walk(s.children, name);
+      });
+    };
+    walk(model.symbols, null);
+    return { packageName: pkg, imports: imports, types: out };
+  },
+
   /** The qualified name of the type in a file, for "Copy Reference". */
   qualifiedName: function (params) {
     var d = describe(params.path, params.text);

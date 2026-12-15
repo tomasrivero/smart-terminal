@@ -102,7 +102,7 @@ function Highlighted({ text, ranges }: { text: string; ranges: Array<[number, nu
 }
 
 /** The files panel in front: the one in the active pane, or the first there is. */
-function activeFilesPanel(): string | null {
+export function activeFilesPanel(): string | null {
   const state = useStore.getState();
   const leaves = allLeaves(state.layout);
   const active = leaves.find((leaf) => leaf.id === state.activeLeafId);

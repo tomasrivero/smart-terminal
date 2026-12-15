@@ -13,7 +13,8 @@ import { FileIcon, colourFor } from '../lib/fileIcons';
 import { previewDocument, previewKind, setPreviewInk } from '../lib/preview';
 import { renderWithExtension } from '../lib/extensionRender';
 import type { PreviewKind, PreviewRule } from '../lib/preview';
-import { Changes, GitPanel } from './GitPanel';
+import { GitPanel } from './GitPanel';
+import { CommitView } from './CommitView';
 import { TerminalSlot } from './TerminalSlot';
 import { readAll } from '../terminals/registry';
 import { FILE_MIME } from '../lib/drag';
@@ -336,7 +337,7 @@ export function FilesPanel({ panelId }: { panelId: string }) {
         )}
         {panel.sideView === 'commit' && (
           <div className="files-side-view is-commit">
-            <CommitSide panelId={panelId} />
+            <CommitView panelId={panelId} />
           </div>
         )}
         {panel.structureBelow && panel.sideView !== 'outline' && (
@@ -1989,36 +1990,6 @@ function DropZone({
   );
 }
 
-
-/** Commit, in the side column, as IntelliJ's Commit window: the changes with their boxes, Amend, the message, Commit. */
-function CommitSide({ panelId }: { panelId: string }) {
-  const gitRoot = useStore((s) => asFilePanel(s.panels[panelId])?.gitRoot ?? null);
-  const root = useStore((s) => asFilePanel(s.panels[panelId])?.root ?? null);
-  const [missing, setMissing] = useState(false);
-  useEffect(() => {
-    if (gitRoot || !root) return;
-    let alive = true;
-    void window.api.git.call('root', root).then((found) => {
-      if (!alive) return;
-      const value = typeof found.value === 'string' ? found.value : null;
-      if (!value) {
-        setMissing(true);
-        return;
-      }
-      useStore.getState().patchPanel(panelId, { gitRoot: value });
-      useStore.getState().refreshRepo(value, 'all');
-    });
-    return () => {
-      alive = false;
-    };
-  }, [gitRoot, root, panelId]);
-  useEffect(() => {
-    if (gitRoot) useStore.getState().refreshRepo(gitRoot, 'all');
-  }, [gitRoot]);
-  if (missing) return <div className="files-side-empty">This folder is not a git repository.</div>;
-  if (!gitRoot) return <div className="files-side-empty">Reading git…</div>;
-  return <Changes panelId={panelId} compact />;
-}
 
 /** A name for something an extension is about to create: Enter creates it, Escape does not. */
 function AskName({

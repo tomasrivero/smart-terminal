@@ -5397,3 +5397,36 @@ button.ci-toast-main { cursor: pointer; }
 .tool-stripe.is-top { border-top: 0; border-bottom: 1px solid var(--border); padding: 2px 0 6px; margin: 0 0 4px; }
 .activity.tool-window.is-more { min-height: calc(30px * var(--ui-scale)); }
 .activity.tool-window:disabled { opacity: 0.4; }
+
+/* Commit, in the side column */
+.cv { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.cv-tools { display: flex; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--border); flex: none; }
+.cv-tool { width: 24px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px; color: var(--text-dim); }
+.cv-tool:hover { background: var(--bg-hover); color: var(--text); }
+.cv-tree { flex: 1; min-height: 80px; overflow: auto; padding: 4px 0; }
+.cv-row { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; white-space: nowrap; font-size: var(--fs-md); }
+.cv-row:hover { background: var(--bg-hover); }
+.cv-row.is-root { padding-left: 10px; cursor: default; }
+.cv-row.is-repo { padding-left: 6px; }
+.cv-row.is-file { padding-left: 46px; cursor: default; }
+.cv-row input[type='checkbox'] { margin: 0; accent-color: var(--accent); }
+.cv-chevron { width: 14px; color: var(--text-faint); transition: transform 100ms; }
+.cv-chevron.is-open { transform: rotate(90deg); }
+.cv-repo-mark { width: 11px; height: 11px; border-radius: 2px; background: #5fb865; flex: none; }
+.cv-name { color: var(--text); }
+.cv-count { color: var(--text-faint); font-size: var(--fs-sm); }
+.cv-branch { padding: 0 6px; border-radius: 4px; background: var(--bg-hover); color: var(--text-dim); font-size: var(--fs-sm); }
+.cv-file.is-modified { color: #6aa1f0; }
+.cv-file.is-new { color: #e06c75; }
+.cv-file.is-added { color: #5fb865; }
+.cv-file.is-deleted { color: var(--text-faint); text-decoration: line-through; }
+.cv-file.is-conflict { color: #e5c07b; }
+.cv-dir { color: var(--text-faint); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; }
+.cv-commit { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 10px; border-top: 1px solid var(--border); }
+.cv-amend { display: flex; align-items: center; gap: 6px; font-size: var(--fs-md); color: var(--text-dim); }
+.cv-message { min-height: 70px; resize: vertical; padding: 6px 8px; border-radius: var(--r-md); border: 1px solid var(--border); background: var(--bg-input); color: var(--text); font-family: var(--editor-font, ui-monospace, monospace); font-size: var(--fs-md); }
+.cv-message:focus { outline: none; border-color: var(--accent); }
+.cv-actions { display: flex; gap: 8px; }
+.cv-actions button:disabled { opacity: 0.5; }
+.cv-note { font-size: var(--fs-sm); color: var(--danger); }
+.cv-note.is-good { color: #5fb865; }

@@ -1263,6 +1263,11 @@ declare global {
           options: { extensions?: string[]; names?: string[]; read?: string[] },
         ): Promise<{ ok: boolean; files: string[]; buildFiles: Record<string, string>; cut?: boolean; error?: string }>;
         locate(root: string, tails: string[]): Promise<{ ok: boolean; paths: string[]; error?: string }>;
+        /** A class outside the project: its source from the JDK or a sources jar, or the class read back. */
+        librarySource(
+          names: string[],
+          from: string | null,
+        ): Promise<{ ok: true; path: string; kind: 'source' | 'decompiled'; origin: string; name: string } | { ok: false; error: string }>;
       };
       extensions: {
         list(): Promise<ExtensionState>;

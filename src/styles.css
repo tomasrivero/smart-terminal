@@ -5199,3 +5199,46 @@ button.ci-toast-main { cursor: pointer; }
 .popover-menu .menu-item kbd { color: var(--text-faint); font-family: inherit; font-size: var(--fs-sm); background: none; border: 0; letter-spacing: 0.04em; }
 .popover-menu .menu-separator { margin: 4px 8px; }
 .popover-menu .menu-heading { padding: 6px 10px 7px; }
+
+/* Settings: a bigger window, and full size as a tab. */
+.modal.settings { width: min(1280px, 94vw); height: min(920px, 90vh); }
+.settings-head-actions { display: flex; align-items: center; gap: 6px; }
+.settings-full { display: inline-flex; align-items: center; gap: 6px; }
+.settings-tab { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; background: var(--bg-panel); }
+.settings-tab-head { display: flex; align-items: baseline; gap: 14px; padding: 14px 22px 10px; border-bottom: 1px solid var(--border); flex: none; }
+.settings-tab-head h2 { margin: 0; font-size: var(--fs-lg); }
+.settings-tab .settings-body { flex: 1; min-height: 0; }
+.settings-tab .settings-page { max-width: 1100px; }
+
+/* Settings: the pages beside the list, and the window's own bar under both. */
+.settings-body { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+.settings-body > .settings-nav { min-height: 0; overflow-y: auto; }
+.settings-foot {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 10px 16px;
+  border-top: 1px solid var(--border); background: var(--bg-elevated);
+}
+.settings-foot-sep { width: 1px; height: 18px; background: var(--border); margin: 0 2px; }
+.settings-foot-note { flex: 1; min-width: 0; text-align: right; color: var(--text-faint); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-foot-note.is-bad { color: var(--danger); }
+.settings-foot.is-pending .settings-foot-note { color: var(--warning, #e5c07b); }
+.settings-foot button:disabled { opacity: 0.45; cursor: default; }
+
+/* Smaller screens: the window takes the screen, the list loses its hints, the preview shortens. */
+@media (max-width: 1180px), (max-height: 820px) {
+  .modal.settings { width: calc(100vw - 24px); height: calc(100vh - 24px); max-width: none; max-height: none; }
+  .code-style-preview { height: 240px; }
+}
+@media (max-width: 980px) {
+  .settings-nav { flex-basis: auto; width: 150px; }
+  .settings-nav-text small { display: none; }
+  .settings-page { padding: 14px 16px 22px; gap: 18px; }
+  .code-theme-cards { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+  .settings-foot { flex-wrap: wrap; }
+  .settings-foot-note { order: 10; flex-basis: 100%; text-align: left; }
+}
+@media (max-width: 720px) {
+  .settings-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+  .settings-nav { width: auto; display: flex; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+  .settings-nav .profile-nav-item { flex: none; }
+  .settings-full span { display: none; }
+}

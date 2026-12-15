@@ -3325,6 +3325,8 @@ var provider = {
         if (imp.wildcard && !imp.isStatic) candidates.push(imp.name + '.' + parts[0]);
       });
       if (!model.packageName) candidates.push(parts[0]);
+      // java.lang is imported without being written.
+      if (parts.length === 1 || /^[A-Z]/.test(parts[0])) candidates.push('java.lang.' + parts.join('.'));
       return { external: { names: candidates, simpleName: tok.v } };
     }
     return null;

@@ -246,10 +246,113 @@ export function languageSupport(options: SupportOptions): Extension {
     const word = view.state.wordAt(pos);
     return word && /^[A-Za-z_$]/.test(view.state.sliceDoc(word.from, word.to)) ? word : null;
   };
+  /*
+   * ⌘ held over a name: underlined as a link, and after a moment a card with
+   * what it is — its declaration, where it lives, which module, jar or JDK —
+   * the way IntelliJ shows it before the click.
+   */
+  let quick: { el: HTMLElement; key: string } | null = null;
+  let metaHeld = false;
+  let quickTimer: number | null = null;
+  const hideQuick = () => {
+    if (quickTimer) window.clearTimeout(quickTimer);
+    quickTimer = null;
+    quick?.el.remove();
+    quick = null;
+  };
+  const showQuick = (view: EditorView, word: { from: number; to: number }) => {
+    const key = `${word.from}:${word.to}`;
+    if (quick?.key === key) return;
+    hideQuick();
+    quickTimer = window.setTimeout(async () => {
+      const at = view.coordsAtPos(word.from);
+      if (!at) return;
+      const el = document.createElement('div');
+      el.className = 'cm-quick cm-hover';
+      el.textContent = '…';
+      el.style.left = `${at.left}px`;
+      el.style.top = `${at.top - 6}px`;
+      view.dom.appendChild(el);
+      view.dom.querySelectorAll('.cm-tooltip-hover').forEach((tip) => ((tip as HTMLElement).style.display = 'none'));
+      quick = { el, key };
+      const info = await quickInfo(view, word.from).catch(() => null);
+      if (quick?.key !== key) return;
+      if (!info) {
+        hideQuick();
+        return;
+      }
+      el.replaceChildren(...hoverDom(info.signature, info.doc, hoverKeywords).childNodes);
+      if (info.origin) {
+        const foot = document.createElement('div');
+        foot.className = 'cm-quick-origin';
+        foot.innerHTML = info.kind === 'library' ? iconHtml('build') : iconHtml('folder');
+        const label = document.createElement('span');
+        label.textContent = info.origin;
+        foot.appendChild(label);
+        el.appendChild(foot);
+      }
+    }, 320);
+  };
+  /** What a card says about a name: the provider's own hover for what is in the file, else the declaration found where the name leads. */
+  const quickInfo = async (view: EditorView, pos: number): Promise<{ signature: string; doc: string; origin: string | null; kind: 'project' | 'library' } | null> => {
+    const answer = can('definition')
+      ? await client.request<{ external?: { names: string[]; simpleName: string } } | null>('definition', { uri, offset: pos, settings: options.settings() }).catch(() => null)
+      : null;
+    const external = answer && 'external' in answer ? answer.external : null;
+    if (!external) {
+      // Declared in this file: the provider's own hover says it best.
+      const own = await client.request<{ signature: string; doc: string } | null>('hover', { uri, offset: pos, settings: options.settings() }).catch(() => null);
+      if (!own?.signature) return null;
+      const module = options.root && path.startsWith(`${options.root}/`) ? path.slice(options.root.length + 1).split('/')[0] : null;
+      return { signature: own.signature, doc: own.doc, origin: module, kind: 'project' };
+    }
+    let file: string | null = null;
+    let origin: string | null = null;
+    let kind: 'project' | 'library' = 'project';
+    if (options.root && can('locate')) {
+      const tails = await client.request<string[]>('locate', { names: external.names }).catch(() => []);
+      const found = tails.length ? await window.api.lang.locate(options.root, tails) : null;
+      file = found?.paths[0] ?? null;
+      if (file) origin = file.slice(options.root.length + 1).split('/')[0] ?? null;
+    }
+    if (!file) {
+      const library = await window.api.lang.librarySource(external.names, path).catch(() => null);
+      if (!library?.ok) return null;
+      file = library.path;
+      origin = library.kind === 'decompiled' ? `${library.origin} · compiled class` : library.origin;
+      kind = 'library';
+    }
+    const read = await window.api.lang.heads([{ path: file }]);
+    const text = read.ok ? read.files[0]?.text ?? '' : '';
+    const pkg = /^\s*package\s+([\w.]+)\s*;/m.exec(text)?.[1] ?? '';
+    const simple = external.simpleName;
+    const decl = new RegExp(`^[ \\t]*((?:@[\\w.]+(?:\\([^)]*\\))?\\s+)*(?:(?:public|protected|private|abstract|final|sealed|non-sealed|static|strictfp)\\s+)*(?:class|interface|enum|record|@interface)\\s+${simple}\\b[^{;]*)`, 'm').exec(text);
+    if (!decl) return { signature: `${pkg ? `${pkg}\n` : ''}${simple}`, doc: '', origin, kind };
+    // The Javadoc right above the declaration, its first sentence.
+    const before = text.slice(0, decl.index);
+    const javadoc = /\/\*\*([\s\S]*?)\*\/\s*$/.exec(before.replace(/(\s*@[\w.]+(\([^)]*\))?)*\s*$/, ''))?.[1] ?? '';
+    const doc = javadoc
+      .split('\n')
+      .map((line) => line.replace(/^\s*\*\s?/, ''))
+      .filter((line) => !line.startsWith('@'))
+      .join(' ')
+      .replace(/<[^>]+>/g, '')
+      // {@link Ref label} reads as its label; {@code x} and a bare {@link Ref} as what they name.
+      .replace(/\{@link(?:plain)?\s+([^\s}]+)\s+([^}]+)\}/g, '$2')
+      .replace(/\{@link(?:plain)?\s+([^}]+)\}/g, (_m, ref: string) => ref.split(/[#.]/).filter(Boolean).pop() ?? ref)
+      .replace(/\{@\w+\s+([^}]*)\}/g, '$1')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .split(/(?<=\.)\s/)[0] ?? '';
+    const signature = decl[1].replace(/\s+/g, ' ').replace(/\s*$/, '');
+    return { signature: `${pkg ? `${pkg}\n` : ''}${signature}`, doc, origin, kind };
+  };
   const linkHover = EditorView.domEventHandlers({
     mousemove(event, view) {
+      metaHeld = event.metaKey || event.ctrlKey;
       if (!(event.metaKey || event.ctrlKey)) {
         if (view.state.field(linkField).size) view.dispatch({ effects: setLink.of(null) });
+        hideQuick();
         return false;
       }
       const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
@@ -260,14 +363,22 @@ export function languageSupport(options: SupportOptions): Extension {
         if (word && from === word.from && to === word.to) same = true;
       });
       if (!same) view.dispatch({ effects: setLink.of(word) });
+      if (word) showQuick(view, word);
+      else hideQuick();
       return false;
     },
     keyup(event, view) {
       if ((event.key === 'Meta' || event.key === 'Control') && view.state.field(linkField).size) view.dispatch({ effects: setLink.of(null) });
+      if (event.key === 'Meta' || event.key === 'Control') hideQuick();
+      return false;
+    },
+    mousedown() {
+      hideQuick();
       return false;
     },
     mouseleave(_event, view) {
       if (view.state.field(linkField).size) view.dispatch({ effects: setLink.of(null) });
+      hideQuick();
       return false;
     },
   });
@@ -343,6 +454,8 @@ export function languageSupport(options: SupportOptions): Extension {
   /* --- the editor's own menu, on a right click --- */
   const contextMenu = EditorView.domEventHandlers({
     contextmenu(event, view) {
+      // The gutter has a menu of its own (blame, bookmarks, wraps).
+      if ((event.target as HTMLElement).closest('.cm-gutters')) return false;
       event.preventDefault();
       const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
       // A right click outside the selection moves the caret there first, as every editor does.
@@ -635,6 +748,8 @@ export function languageSupport(options: SupportOptions): Extension {
   if (can('hover')) {
     extensions.push(
       hoverTooltip(async (view, pos) => {
+        // ⌘ held: the card above says it, and two would cover each other.
+        if (metaHeld) return null;
         const answer = await client
           .request<{ from: number; to: number; signature: string; doc: string } | null>('hover', { uri, offset: pos, settings: options.settings() })
           .catch(() => null);
@@ -671,15 +786,23 @@ export function languageSupport(options: SupportOptions): Extension {
       if (next) select(view, next.from, next.to);
       return true;
     }
-    if ('external' in answer && options.root) {
-      const tails = can('locate') ? await client.request<string[]>('locate', { names: answer.external.names }).catch(() => []) : [];
-      const found = tails.length ? await window.api.lang.locate(options.root, tails) : { ok: true, paths: [] };
+    if ('external' in answer) {
+      const tails = can('locate') && options.root ? await client.request<string[]>('locate', { names: answer.external.names }).catch(() => []) : [];
+      const found = tails.length && options.root ? await window.api.lang.locate(options.root, tails) : { ok: true, paths: [] as string[] };
       const target = found.paths[0];
       if (target) {
         pendingReveals.set(target, { symbol: answer.external.simpleName });
         navigate({ path: target, symbol: answer.external.simpleName }, path);
       } else {
-        flash(view, `${answer.external.names[0] ?? answer.external.simpleName} is not in this folder — it comes from a library.`);
+        // Not in the project: the JDK's source, a dependency's, or the class read back — as IntelliJ does.
+        flash(view, `Opening ${answer.external.simpleName}…`);
+        const library = await window.api.lang.librarySource(answer.external.names, path).catch((error: Error) => ({ ok: false as const, error: error.message }));
+        if (library.ok) {
+          pendingReveals.set(library.path, { symbol: answer.external.simpleName });
+          navigate({ path: library.path, symbol: answer.external.simpleName }, path);
+        } else {
+          flash(view, library.error);
+        }
       }
     }
     return true;
@@ -807,7 +930,7 @@ function minimalChange(before: string, after: string) {
 }
 
 /** A small, transient word in the corner of the editor. */
-function flash(view: EditorView, text: string) {
+export function flash(view: EditorView, text: string) {
   const note = document.createElement('div');
   note.className = 'cm-flash';
   note.textContent = text;
@@ -981,7 +1104,7 @@ function guideLine(levels: number, unit: number, active: number): Decoration {
 
 /* --- a menu and a one-word question, drawn inside the editor ------------------ */
 
-type MenuEntry = { label: string; hint: string; run?: () => unknown; enabled: boolean; submenu?: MenuEntry[]; icon?: MkIconName } | 'separator';
+export type MenuEntry = { label: string; hint: string; run?: () => unknown; enabled: boolean; submenu?: MenuEntry[]; icon?: MkIconName; checked?: boolean } | 'separator';
 
 const iconMarkup = new Map<string, string>();
 function iconHtml(name: MkIconName | undefined): string {
@@ -999,7 +1122,7 @@ function closeMenus() {
 }
 
 /** The editor's context menu: the app's own menu look, in the window, closed by a click anywhere or Escape. */
-function showMenu(view: EditorView, x: number, y: number, entries: MenuEntry[], nested = false): HTMLElement {
+export function showMenu(view: EditorView, x: number, y: number, entries: MenuEntry[], nested = false): HTMLElement {
   if (!nested) closeMenus();
   const menu = document.createElement('div');
   menu.className = 'cm-menu';
@@ -1018,7 +1141,7 @@ function showMenu(view: EditorView, x: number, y: number, entries: MenuEntry[], 
     row.disabled = !entry.enabled;
     const icon = document.createElement('span');
     icon.className = 'cm-menu-icon';
-    icon.innerHTML = iconHtml(entry.icon);
+    icon.innerHTML = entry.checked ? '<span class="cm-menu-check">✓</span>' : iconHtml(entry.icon);
     const label = document.createElement('span');
     label.className = 'cm-menu-label';
     label.textContent = entry.label;

@@ -2487,6 +2487,19 @@ function registerIpc() {
       return { ok: false, error: String(error?.message ?? error), files: [], buildFiles: {} };
     }
   });
+  // A class outside the project, ⌘-clicked: its JDK or dependency source, or the class read back.
+  const librarySources = new (require('./library-sources').LibrarySources)({
+    dataDir: app.getPath('userData'),
+    env: async () => ({ ...process.env, PATH: await require('./cli-env').resolvedPath().catch(() => process.env.PATH) }),
+  });
+  ipcMain.handle('lang:librarySource', async (_e, { names, from } = {}) => {
+    try {
+      return await librarySources.open({ names: Array.isArray(names) ? names.slice(0, 20) : [], from: typeof from === 'string' ? from : null });
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error) };
+    }
+  });
+
   ipcMain.handle('lang:locate', async (_e, { root, tails } = {}) => {
     try {
       return await langFiles.locate(root, tails);
@@ -2694,6 +2707,7 @@ function registerIpc() {
     refs: (root) => git.refs(root),
     compare: (root, { a, b }) => git.compare(root, a, b),
     commitFiles: (root, { sha }) => git.commitFiles(root, sha),
+    blame: (root, { file }) => git.blame(root, file),
     head: (root) => git.head(root),
     diff: (root, options) => git.diff(root, options ?? {}),
     stage: (root, { paths }) => git.stage(root, paths),

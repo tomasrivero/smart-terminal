@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useStore } from '../state/store';
+import { DEFAULT_SETTINGS, useStore } from '../state/store';
 import { formatBytes } from '../lib/labels';
 import { currentTerminalTheme } from '../state/store';
 import { FOLLOW_APP, OVERRIDABLE, allPalettes, paletteById, type OverridableKey } from '../terminals/themes';
@@ -69,9 +69,253 @@ export function openSettingsOn(section: Section) {
 
 /** Settings: how the app looks and how it behaves, one section at a time. */
 export function AppearancePanel() {
+  /** The × closes without saving: what was changed goes back. */
+  const close = () => {
+    discardPending();
+    useStore.getState().setAppearanceOpen(false);
+  };
+  /** A click outside or Escape closes only when nothing is waiting to be saved. */
+  const softClose = () => {
+    if (hasPending()) {
+      document.querySelector('.settings-foot')?.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-6px)' }, { transform: 'translateX(6px)' }, { transform: 'translateX(0)' }], { duration: 260 });
+      return;
+    }
+    close();
+  };
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && softClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <div className="modal-backdrop" onMouseDown={softClose}>
+      <div className="modal settings" onMouseDown={(event) => event.stopPropagation()}>
+        <header className="modal-header">
+          <h2>Settings</h2>
+          <div className="settings-head-actions">
+            <button
+              className="ghost-btn tiny settings-full"
+              onClick={() => useStore.getState().openSettingsTab()}
+              title="Full size: open Settings as a tab"
+              aria-label="Open Settings as a tab"
+            >
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" />
+              </svg>
+              <span>Full size</span>
+            </button>
+            <button className="ghost-btn tiny modal-close" onClick={close} aria-label="Close" title="Close; changes not saved go back">
+              &times;
+            </button>
+          </div>
+        </header>
+        <SettingsBody />
+      </div>
+    </div>
+  );
+}
+
+/** Settings as a tab: the whole section to itself. */
+export function SettingsTab() {
+  useEffect(
+    () => () => {
+      // Switching to another tab unmounts this too; only a closed tab gives its changes back.
+      window.setTimeout(() => {
+        const open = Object.values(useStore.getState().panels).some((panel) => panel.kind === 'settings');
+        if (!open && !useStore.getState().appearanceOpen) discardPending();
+      }, 0);
+    },
+    [],
+  );
+  return (
+    <div className="settings-tab">
+      <header className="settings-tab-head">
+        <h2>Settings</h2>
+        <span className="form-hint">Changes apply as you make them.</span>
+      </header>
+      <SettingsBody />
+    </div>
+  );
+}
+
+/*
+ * Save, and everything else that is the window's rather than a section's.
+ *
+ * A change shows at once — that is how a colour is judged — but it is only
+ * kept when saved: the settings as they were when the window opened are held
+ * here, and closing without saving puts them back. Restore Defaults puts the
+ * section in front back to how the app ships it. Export and Import carry the
+ * shareable part as a file, so a team can start from one look.
+ */
+let baseline: Settings | null = null;
+const pendingListeners = new Set<() => void>();
+const notifyPending = () => pendingListeners.forEach((fn) => fn());
+
+function beginEditing() {
+  if (!baseline) baseline = useStore.getState().settings;
+}
+/** Only what this window edits: a sidebar dragged meanwhile is not a change to save or undo. */
+function editable(settings: Settings): Partial<Settings> {
+  const out: Record<string, unknown> = {};
+  for (const key of new Set(Object.values(SECTION_KEYS).flat())) out[key] = (settings as unknown as Record<string, unknown>)[key];
+  return out as Partial<Settings>;
+}
+function hasPending(): boolean {
+  const now = useStore.getState().settings;
+  return Boolean(baseline && baseline !== now && JSON.stringify(editable(baseline)) !== JSON.stringify(editable(now)));
+}
+function discardPending() {
+  if (baseline && hasPending()) useStore.getState().updateSettings(editable(baseline));
+  baseline = null;
+  notifyPending();
+}
+/** Revert, staying in the window: what is there now is the new starting point. */
+function revertPending() {
+  if (baseline && hasPending()) useStore.getState().updateSettings(editable(baseline));
+  baseline = useStore.getState().settings;
+  notifyPending();
+}
+function savePending() {
+  baseline = useStore.getState().settings;
+  notifyPending();
+}
+
+/** What each section changes: what Restore Defaults puts back for it. */
+const SECTION_KEYS: Record<Section, Array<keyof Settings>> = {
+  look: ['theme', 'darkTheme', 'lightTheme', 'accent', 'uiScale', 'corners'],
+  terminal: ['fontFamily', 'fontSize', 'editorFontSize', 'cursorBlink', 'cursorStyle', 'terminalFontWeight', 'terminalLetterSpacing', 'terminalLineHeight', 'terminalPalette', 'terminalOverrides', 'terminalFeaturesOff'],
+  files: ['fileIcons', 'folderColour', 'folderStyle', 'previewScripts'],
+  code: ['codeStyle', 'editorFontSize'],
+  languages: ['languageConfig', 'languagesOff'],
+  sessions: ['askSessionName', 'nameMaxChars', 'sessionMessaging', 'sessionSuggestions', 'sessionAlerts', 'tellSessions', 'autocompact', 'advisorProfileId'],
+  resources: ['limitCores', 'limitMemoryGb', 'maxRunningClaude', 'pauseOnMinimize', 'scrollback'],
+  conversations: ['recordConversations', 'recordCommandOutput'],
+};
+
+/** Not shared with a team: this machine's limits, its profiles, where its sidebar is. */
+const MACHINE_KEYS = new Set<keyof Settings>(['limitCores', 'limitMemoryGb', 'maxRunningClaude', 'defaultProfileId', 'advisorProfileId', 'sidebarVisible', 'sidebarWidth']);
+
+function restoreDefaults(section: Section) {
+  const settings = useStore.getState().settings;
+  const patch: Partial<Settings> = {};
+  for (const key of SECTION_KEYS[section]) {
+    if (!(key in DEFAULT_SETTINGS)) continue;
+    (patch as Record<string, unknown>)[key] = (DEFAULT_SETTINGS as unknown as Record<string, unknown>)[key];
+  }
+  // Themes someone made stay: defaults are about what is chosen, not what exists.
+  if (patch.codeStyle) patch.codeStyle = { ...DEFAULT_SETTINGS.codeStyle, custom: settings.codeStyle.custom };
+  useStore.getState().updateSettings(patch);
+}
+
+function exportSettings() {
+  const settings = useStore.getState().settings as unknown as Record<string, unknown>;
+  const shared: Record<string, unknown> = {};
+  for (const key of Object.keys(DEFAULT_SETTINGS)) if (!MACHINE_KEYS.has(key as keyof Settings) && key in settings) shared[key] = settings[key];
+  const file = { smartTerminalSettings: 1, exportedAt: new Date().toISOString(), settings: shared };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'smart-terminal-settings.json';
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/** Only keys the app knows, each of the kind it expects; the rest of the file is ignored. Says how many were taken. */
+export function settingsFromFile(text: string): { patch: Partial<Settings>; count: number } | { error: string } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { error: 'That file is not JSON.' };
+  }
+  const body = parsed && typeof parsed === 'object' ? ((parsed as { settings?: unknown }).settings ?? parsed) : null;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { error: 'No settings in that file.' };
+  const patch: Record<string, unknown> = {};
+  const defaults = DEFAULT_SETTINGS as unknown as Record<string, unknown>;
+  for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
+    if (!(key in defaults) || MACHINE_KEYS.has(key as keyof Settings)) continue;
+    const want = defaults[key];
+    const same = want === null || value === null ? true : Array.isArray(want) ? Array.isArray(value) : typeof want === typeof value;
+    if (!same) continue;
+    patch[key] = key === 'codeStyle' && value && typeof value === 'object' ? { ...(defaults.codeStyle as object), ...(value as object) } : value;
+  }
+  const count = Object.keys(patch).length;
+  if (!count) return { error: 'Nothing in that file is a Smart Terminal setting.' };
+  return { patch: patch as Partial<Settings>, count };
+}
+
+function SettingsFoot({ section }: { section: Section }) {
+  const settings = useStore((s) => s.settings);
+  const [, bump] = useState(0);
+  const [note, setNote] = useState<{ text: string; good: boolean } | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const fn = () => bump((n) => n + 1);
+    pendingListeners.add(fn);
+    return () => void pendingListeners.delete(fn);
+  }, []);
+  useEffect(() => {
+    if (!note) return;
+    const timer = window.setTimeout(() => setNote(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [note]);
+  void settings;
+  const pending = hasPending();
+  const label = SECTIONS.find(([id]) => id === section)?.[1] ?? 'this section';
+  return (
+    <footer className={`settings-foot${pending ? ' is-pending' : ''}`}>
+      <button className="ghost-btn" onClick={() => restoreDefaults(section)} title={`Put ${label} back as the app ships it. Save to keep it.`}>
+        Restore Defaults
+      </button>
+      <span className="settings-foot-sep" />
+      <button className="ghost-btn" onClick={exportSettings} title="Save these settings to a file, for the rest of the team">
+        Export…
+      </button>
+      <button className="ghost-btn" onClick={() => picker.current?.click()} title="Take the settings in a file someone exported">
+        Import…
+      </button>
+      <input
+        ref={picker}
+        type="file"
+        accept=".json,application/json"
+        hidden
+        onChange={async (event) => {
+          const file = event.target.files?.[0];
+          event.target.value = '';
+          if (!file) return;
+          const answer = settingsFromFile(await file.text());
+          if ('error' in answer) {
+            setNote({ text: answer.error, good: false });
+            return;
+          }
+          useStore.getState().updateSettings(answer.patch);
+          setNote({ text: `Imported ${answer.count} settings from ${file.name}. Save to keep them.`, good: true });
+        }}
+      />
+      <span className={`settings-foot-note${note && !note.good ? ' is-bad' : ''}`}>{note?.text ?? (pending ? 'Unsaved changes: they show now, and go back if you close without saving.' : 'All changes saved.')}</span>
+      <button className="ghost-btn" disabled={!pending} onClick={() => revertPending()} title="Back to how it was before these changes">
+        Revert
+      </button>
+      <button
+        className="primary-btn"
+        disabled={!pending}
+        onClick={() => {
+          savePending();
+          setNote({ text: 'Saved.', good: true });
+        }}
+      >
+        Save
+      </button>
+    </footer>
+  );
+}
+
+function SettingsBody() {
   const [section, setSection] = useState<Section>(lastSection);
-  const close = () => useStore.getState().setAppearanceOpen(false);
   const bodyRef = useRef<HTMLDivElement>(null);
+  useState(() => beginEditing());
 
   useEffect(() => {
     lastSection = section;
@@ -79,15 +323,6 @@ export function AppearancePanel() {
   }, [section]);
 
   return (
-    <div className="modal-backdrop" onMouseDown={close}>
-      <div className="modal settings" onMouseDown={(event) => event.stopPropagation()}>
-        <header className="modal-header">
-          <h2>Settings</h2>
-          <button className="ghost-btn tiny modal-close" onClick={close} aria-label="Close">
-            &times;
-          </button>
-        </header>
-
         <div className="modal-body settings-body">
           <nav className="profile-nav settings-nav">
             {SECTIONS.map(([id, label, hint]) => (
@@ -114,9 +349,8 @@ export function AppearancePanel() {
             {section === 'resources' && <ResourcesSection />}
             {section === 'conversations' && <ConversationsSection />}
           </div>
+          <SettingsFoot section={section} />
         </div>
-      </div>
-    </div>
   );
 }
 

@@ -252,8 +252,11 @@ export function FilesPanel({ panelId }: { panelId: string }) {
   const panelRoot = panel?.root ?? null;
   useEffect(() => {
     if (!panelRoot) return;
-    const stop = onNavigate((target) => {
-      if (!target.path.startsWith(`${panelRoot}/`)) return false;
+    const stop = onNavigate((target, from) => {
+      // Its own files; and a library's (the JDK's Integer, a jar's class), when the click was in a file this panel has open.
+      const mine = target.path.startsWith(`${panelRoot}/`);
+      const fromHere = from.startsWith(`${panelRoot}/`) || Boolean(asFilePanel(useStore.getState().panels[panelId])?.open.includes(from));
+      if (!mine && !fromHere) return false;
       void useStore.getState().openFile(panelId, target.path);
       return true;
     });

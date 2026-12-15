@@ -128,6 +128,7 @@ const PATHS: Record<string, ReactNode> = {
   ),
   claude: <path d="M8 1.8v12.4M1.8 8h12.4M3.6 3.6l8.8 8.8M12.4 3.6l-8.8 8.8" />,
   goto: <path d="M2.5 8h9M8.5 4.5 12 8l-3.5 3.5M14 3v10" />,
+  bookmark: <path d="M4 2h8v12l-4-3-4 3z" />,
   fold: <path d="M4 6l4-3.5L12 6M4 10l4 3.5 4-3.5" />,
   generate: <path d="M8 2v3M8 11v3M2 8h3M11 8h3M4 4l2 2M10 10l2 2M12 4l-2 2M6 10l-2 2" />,
   info: (

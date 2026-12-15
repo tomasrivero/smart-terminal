@@ -219,6 +219,7 @@ contextBridge.exposeInMainWorld('api', {
     probe: (dirs, names) => ipcRenderer.invoke('lang:probe', { dirs, names }),
     walk: (root, options) => ipcRenderer.invoke('lang:walk', { root, ...(options ?? {}) }),
     locate: (root, tails) => ipcRenderer.invoke('lang:locate', { root, tails }),
+    librarySource: (names, from) => ipcRenderer.invoke('lang:librarySource', { names, from }),
   },
   extensions: {
     list: () => ipcRenderer.invoke('extensions:list'),

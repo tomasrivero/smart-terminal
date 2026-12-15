@@ -327,8 +327,14 @@ export interface HousekeepingPanel {
   kind: 'housekeeping';
 }
 
+/** Settings, as a tab: the same window, full size, beside the work it changes. */
+export interface SettingsPanel {
+  id: string;
+  kind: 'settings';
+}
+
 /** What a section can hold besides a terminal. */
-export type Panel = FilePanel | MonitorPanel | ExtensionsPanel | ExtensionViewPanel | HousekeepingPanel;
+export type Panel = FilePanel | MonitorPanel | ExtensionsPanel | ExtensionViewPanel | HousekeepingPanel | SettingsPanel;
 
 /**
  * Git's place in the content row. A file path is always absolute, so this can
@@ -762,4 +768,10 @@ export interface CodeStyleSettings {
   explorerGit: boolean;
   /** The tree follows the editor: the open file is revealed and selected whenever it changes or is clicked in. */
   explorerFollow: boolean;
+  lineNumbers: boolean;
+  /** A line down the editor at this column, as IntelliJ draws at 120. */
+  showRightMargin: boolean;
+  rightMargin: number;
+  /** Long lines wrap instead of scrolling sideways. */
+  softWrap: boolean;
 }

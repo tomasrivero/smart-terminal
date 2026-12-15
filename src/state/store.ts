@@ -75,7 +75,7 @@ import { setLanguageRules } from '../lib/languages/host';
 /** Panels whose terminal is being started, so a second press cannot start another. */
 const openingTerminal = new Set<string>();
 
-const DEFAULT_SETTINGS: Settings = {
+export const DEFAULT_SETTINGS: Settings = {
   fontSize: 13,
   // What the editor's stylesheet had been falling back to all along, so nobody's
   // editors change size the first time they run a build that has this in it.
@@ -142,6 +142,10 @@ const DEFAULT_SETTINGS: Settings = {
     explorerContent: true,
     explorerGit: true,
     explorerFollow: true,
+    lineNumbers: true,
+    showRightMargin: true,
+    rightMargin: 120,
+    softWrap: false,
   },
   languageConfig: {},
   languagesOff: [],
@@ -186,6 +190,7 @@ export function panelLabel(panel: Panel | undefined | null): string {
   if (panel?.kind === 'monitor') return 'Monitor';
   if (panel?.kind === 'extensions') return 'Extensions';
   if (panel?.kind === 'housekeeping') return 'Housekeeping';
+  if (panel?.kind === 'settings') return 'Settings';
   if (panel?.kind === 'extension') return panel.title;
   const root = panel?.kind === 'files' ? panel.root : '';
   return root.split('/').filter(Boolean).pop() ?? 'section';
@@ -769,6 +774,8 @@ interface State {
   openExtensions(): void;
   /** Open housekeeping, on a tab when one is named. */
   openHousekeeping(tab?: 'sessions' | 'worktrees' | 'app' | 'health' | 'log' | null): void;
+  /** Settings as a tab, or the one already open brought forward; the window closes. */
+  openSettingsTab(): void;
   /** The tab the last open asked for; the panel reads it on mount and when it changes, then clears it. */
   housekeepingTab: 'sessions' | 'worktrees' | 'app' | 'health' | 'log' | null;
   clearHousekeepingTab(): void;
@@ -3564,6 +3571,30 @@ export const useStore = create<State>((set, get) => ({
 
   clearHousekeepingTab() {
     if (get().housekeepingTab !== null) set({ housekeepingTab: null });
+  },
+
+  openSettingsTab() {
+    set({ appearanceOpen: false });
+    const state = get();
+    const existing = Object.values(state.panels).find((panel) => panel.kind === 'settings');
+    if (existing) {
+      const leaf = allLeaves(state.layout).find((candidate) => candidate.tabs.includes(existing.id));
+      if (leaf) get().focusPanel(leaf.id, existing.id);
+      else get().restoreMinimized(existing.id);
+      return;
+    }
+    const panelId = crypto.randomUUID();
+    const targetLeafId = state.activeLeafId || allLeaves(state.layout)[0]?.id;
+    set((prev) => {
+      const panels = { ...prev.panels, [panelId]: { id: panelId, kind: 'settings' as const } };
+      const target = landingLeaf(prev.layout, targetLeafId);
+      if (!target) {
+        const leaf = makeLeaf([panelId]);
+        return { panels, layout: leaf, activeLeafId: leaf.id };
+      }
+      return { panels, layout: insertTab(prev.layout, target, panelId), activeLeafId: target };
+    });
+    schedulePersist(get);
   },
 
   openHousekeeping(tab = null) {

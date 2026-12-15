@@ -16,6 +16,7 @@ import { FilesPanel } from './FilesPanel';
 import { MonitorPanel } from './MonitorPanel';
 import { ExtensionsPanel } from './ExtensionsPanel';
 import { HousekeepingPanel } from './HousekeepingPanel';
+import { SettingsTab } from './AppearancePanel';
 import { ExtensionView } from './ExtensionView';
 import { PlusIcon, ChevronDownIcon, MinimizeIcon, MaximizeIcon, CloseGlyph } from './icons';
 import { PanelTab } from './PanelTab';
@@ -433,6 +434,8 @@ export function Pane({ leaf }: { leaf: LeafNode }) {
             <ExtensionsPanel key={leaf.active} />
           ) : activePanelKind === 'housekeeping' ? (
             <HousekeepingPanel key={leaf.active} />
+          ) : activePanelKind === 'settings' ? (
+            <SettingsTab key={leaf.active} />
           ) : (
             <FilesPanel key={leaf.active} panelId={leaf.active} />
           )

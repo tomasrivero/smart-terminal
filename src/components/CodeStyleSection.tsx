@@ -243,6 +243,14 @@ export function CodeStyleSection() {
       </Group>
 
       <Group title="Editor">
+        <Toggle label="Line numbers" checked={style.lineNumbers !== false} onChange={(lineNumbers) => set({ lineNumbers })} />
+        <Toggle label="Right margin" hint="A line down the editor at the column below, as IntelliJ draws at 120." checked={style.showRightMargin !== false} onChange={(showRightMargin) => set({ showRightMargin })} />
+        {style.showRightMargin !== false && (
+          <Row label="Right margin at column">
+            <Slider value={style.rightMargin || 120} min={60} max={200} step={4} format={(v) => String(v)} onChange={(rightMargin) => set({ rightMargin })} />
+          </Row>
+        )}
+        <Toggle label="Soft-wrap" hint="Long lines wrap instead of scrolling sideways." checked={Boolean(style.softWrap)} onChange={(softWrap) => set({ softWrap })} />
         <Toggle label="Indent guides" checked={style.indentGuides} onChange={(indentGuides) => set({ indentGuides })} />
         <Toggle label="Folding" hint="Arrows in the gutter to fold a block, a method, the imports." checked={style.folding} onChange={(folding) => set({ folding })} />
         <Toggle label="Errors and warnings" hint="Underlined in the text and marked in the gutter, as you type." checked={style.diagnostics} onChange={(diagnostics) => set({ diagnostics })} />

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { markLineShown, wantedLine } from '../lib/editorReveal';
 import { Annotation, EditorState, Transaction, type Extension } from '@codemirror/state';
-import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter } from '@codemirror/view';
+import { EditorView, keymap, highlightActiveLine, highlightActiveLineGutter } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import {
@@ -25,7 +25,8 @@ import { foldGutter, codeFolding } from '@codemirror/language';
 import { closeBrackets } from '@codemirror/autocomplete';
 import { tokenHighlight } from '../lib/languages/lexical';
 import { languageFor as extensionLanguageFor, onLanguageRules } from '../lib/languages/host';
-import { languageSupport, indentGuides } from '../lib/languages/editorSupport';
+import { languageSupport, indentGuides, flash } from '../lib/languages/editorSupport';
+import { editorChrome } from '../lib/languages/editorChrome';
 import { settingsFor } from '../lib/languages/config';
 
 /**
@@ -134,6 +135,20 @@ export const editorTheme = EditorView.theme(
       color: 'var(--text)',
     },
     '.cm-hover': { padding: '8px 12px', maxWidth: '560px' },
+    '.cm-right-margin': { position: 'absolute', top: '0', width: '1px', background: 'color-mix(in srgb, var(--text) 10%, transparent)', pointerEvents: 'none', zIndex: '0' },
+    '.cm-bookmark-gutter .cm-gutterElement': { width: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' },
+    '.cm-bookmark-mark': { color: '#d9a343', display: 'inline-flex' },
+    '.cm-blame-gutter': { borderRight: '1px solid var(--border)' },
+    '.cm-blame-gutter .cm-gutterElement': { padding: '0 10px 0 8px', minWidth: '150px', textAlign: 'left' },
+    '.cm-blame-mark': { color: 'var(--text-dim)', fontSize: '0.88em', cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'var(--font-ui, inherit)' },
+    '.cm-blame-mark:hover': { color: 'var(--accent)', textDecoration: 'underline' },
+    '.cm-menu-check': { color: 'var(--accent)', fontWeight: '700' },
+    '.cm-quick': {
+      position: 'fixed', zIndex: '60', transform: 'translateY(-100%)', background: 'var(--bg-elevated)', border: '1px solid var(--border-strong)',
+      borderRadius: '8px', boxShadow: '0 10px 30px rgba(0,0,0,0.35)', pointerEvents: 'none', fontSize: 'var(--fs-sm)',
+    },
+    '.cm-quick-origin': { display: 'flex', alignItems: 'center', gap: '6px', marginTop: '7px', paddingTop: '6px', borderTop: '1px solid var(--border)', color: 'var(--text-dim)' },
+    '.cm-quick-origin svg': { width: '13px', height: '13px' },
     '.cm-hover-where': { color: 'var(--text-faint)', fontSize: 'var(--fs-xs)', fontFamily: 'var(--editor-font, ui-monospace, monospace)', marginBottom: '3px' },
     '.cm-hover-signature span.tok-keyword': { fontWeight: '600' },
     '.cm-hover-rule': { height: '1px', background: 'var(--border)', margin: '7px -12px 6px' },
@@ -164,7 +179,7 @@ export const editorTheme = EditorView.theme(
       backgroundColor: 'var(--code-bracket, color-mix(in srgb, var(--accent) 20%, transparent))',
       outline: 'none',
     },
-    '.cm-scroller': { overflow: 'auto', lineHeight: 'var(--code-line-height, 1.6)' },
+    '.cm-scroller': { overflow: 'auto', position: 'relative', lineHeight: 'var(--code-line-height, 1.6)' },
     '.cm-panels input': { fontSize: 'var(--fs-md)' },
   },
   // Everything CodeMirror would colour by itself is coloured above from the
@@ -440,7 +455,7 @@ export function Editor({ path, root = null, onSave, onSelection, onRun, onFindIn
       stop();
     };
   }, []);
-  const lookKey = `${style.indentGuides}|${style.diagnostics}|${style.folding}|${style.symbolHighlight}|${languagesOff.join(',')}`;
+  const lookKey = `${style.indentGuides}|${style.diagnostics}|${style.folding}|${style.symbolHighlight}|${style.lineNumbers}|${style.showRightMargin}|${style.rightMargin}|${style.softWrap}|${languagesOff.join(',')}`;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -451,7 +466,7 @@ export function Editor({ path, root = null, onSave, onSelection, onRun, onFindIn
       state: EditorState.create({
         doc: useStore.getState().buffers[path]?.text ?? '',
         extensions: [
-          lineNumbers(),
+          editorChrome(path, flash),
           highlightActiveLine(),
           highlightActiveLineGutter(),
           history(),

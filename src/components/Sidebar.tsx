@@ -10,7 +10,7 @@ import { compactPath } from '../lib/labels';
 import { PathLabel } from './PathLabel';
 import { AccountsIcon, AppearanceIcon, ClustersIcon, ExtensionsIcon, HistoryIcon, MonitorIcon, UsageIcon, OpenInSectionIcon, RefreshIcon, CloseGlyph } from './icons';
 import { legible } from '../lib/looks';
-import { ToolWindowButtons } from './ToolWindows';
+import { ToolWindowButtons, ToolWindowTop } from './ToolWindows';
 import { useNameMax } from '../lib/useNameMax';
 
 /**
@@ -1940,6 +1940,8 @@ function ActivityBar() {
         <MonitorIcon />
         {alerts > 0 && <span className="activity-count">{alerts}</span>}
       </button>
+
+      <ToolWindowTop />
 
       {hasClusters && (
         <button

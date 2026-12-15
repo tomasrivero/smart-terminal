@@ -1,4 +1,7 @@
-import { useStore } from '../state/store';
+import { useRef, useState } from 'react';
+import { asFilePanel, useStore } from '../state/store';
+import { Popover } from './Popover';
+import { MkItem, MkMenu, MkSep } from './MenuKit';
 import { allLeaves, leafOfTab } from '../state/layout';
 import { openServices } from '../lib/languages/services';
 import { frontFilesPanel } from '../lib/fileActions';
@@ -122,6 +125,114 @@ export function ToolWindowButtons() {
             </button>
           );
         })}
+    </div>
+  );
+}
+
+/* --- the top of the stripe: Project, Commit, Structure, and the rest ------------------ */
+
+
+type Side = 'project' | 'commit' | 'structure';
+
+function sideToggle(which: Side) {
+  const store = useStore.getState();
+  const id = frontFilesPanel();
+  if (!id) return;
+  const panel = asFilePanel(store.panels[id]);
+  if (!panel) return;
+  const view = panel.sideView ?? 'explorer';
+  if (which === 'structure') {
+    store.patchPanel(id, { structureBelow: !panel.structureBelow || Boolean(panel.treeHidden), treeHidden: false });
+    return;
+  }
+  const wanted = which === 'project' ? 'explorer' : 'commit';
+  // The window in front is folded away by its own button; another one takes its place.
+  if (!panel.treeHidden && view === wanted) store.patchPanel(id, { treeHidden: true });
+  else store.patchPanel(id, { treeHidden: false, sideView: wanted });
+}
+
+const SIDE_ICONS: Record<Side, React.ReactElement> = {
+  project: (
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round">
+      <path d="M2.5 4.5h4.6l1.6 1.7h6.8v8.3h-13z" />
+    </svg>
+  ),
+  commit: (
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+      <circle cx="9" cy="9" r="2.8" />
+      <path d="M1.8 9h4.4M11.8 9h4.4" />
+    </svg>
+  ),
+  structure: (
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round">
+      <rect x="2.5" y="2.5" width="5" height="4" rx="1" />
+      <rect x="9.5" y="7" width="6" height="3.6" rx="1" />
+      <rect x="9.5" y="12" width="6" height="3.6" rx="1" />
+      <path d="M5 6.5v7h4.5M5 8.8h4.5" />
+    </svg>
+  ),
+};
+
+export function ToolWindowTop() {
+  const panels = useStore((s) => s.panels);
+  const layout = useStore((s) => s.layout);
+  const activeLeafId = useStore((s) => s.activeLeafId);
+  void panels;
+  void layout;
+  void activeLeafId;
+  const id = frontFilesPanel();
+  const panel = id ? asFilePanel(useStore.getState().panels[id]) : null;
+  const view = panel?.sideView ?? 'explorer';
+  const stateOf = (which: Side) => {
+    if (!panel || panel.treeHidden) return 'closed';
+    if (which === 'structure') return panel.structureBelow || view === 'outline' ? 'front' : 'closed';
+    return (which === 'project' ? view === 'explorer' || view === 'search' : view === 'commit') ? 'front' : 'closed';
+  };
+  const more = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const items: Array<[Side, string, string]> = [
+    ['project', 'Project', 'Project — the folder\'s tree'],
+    ['commit', 'Commit', 'Commit — the changes, and the message'],
+    ['structure', 'Structure', 'Structure of the open file'],
+  ];
+  const run = (fn: () => void) => () => {
+    setOpen(false);
+    fn();
+  };
+  return (
+    <div className="tool-stripe is-top" role="toolbar" aria-label="Side windows">
+      {items.map(([which, label, tip]) => {
+        const state = stateOf(which);
+        return (
+          <button key={which} className={`activity tool-window is-${state}`} data-tip={tip} aria-label={label} aria-pressed={state === 'front'} disabled={!panel} onClick={() => sideToggle(which)}>
+            {SIDE_ICONS[which]}
+            <span className="tool-window-label">{label}</span>
+          </button>
+        );
+      })}
+      <button ref={more} className="activity tool-window is-closed is-more" data-tip="More tool windows" aria-label="More tool windows" onClick={() => setOpen((o) => !o)}>
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor">
+          <circle cx="4" cy="9" r="1.4" />
+          <circle cx="9" cy="9" r="1.4" />
+          <circle cx="14" cy="9" r="1.4" />
+        </svg>
+      </button>
+      {open && (
+        <Popover anchorEl={more.current} onClose={() => setOpen(false)} menu>
+          <MkMenu>
+            <MkItem icon="search" label="Search in Files" shortcut="⇧⌘F" disabled={!id} onClick={run(() => id && useStore.getState().patchPanel(id, { sideView: 'search', treeHidden: false }))} />
+            <MkItem icon="usages" label="Find" onClick={run(() => toggle('usages'))} />
+            <MkItem icon="git" label="Git" disabled={!id} onClick={run(() => id && void useStore.getState().openGit(id))} />
+            <MkItem icon="terminal" label="Terminal" disabled={!id} onClick={run(() => id && void useStore.getState().togglePanelTerminal(id))} />
+            <MkSep />
+            <MkItem icon="debug" label="Debug" onClick={run(() => toggle('debug'))} />
+            <MkItem icon="run" label="Services" onClick={run(() => toggle('services'))} />
+            <MkSep />
+            <MkItem icon="build" label="Extensions" onClick={run(() => useStore.getState().openExtensions())} />
+            <MkItem icon="trash" label="Housekeeping" onClick={run(() => useStore.getState().openHousekeeping())} />
+          </MkMenu>
+        </Popover>
+      )}
     </div>
   );
 }

@@ -5350,3 +5350,50 @@ button.ci-toast-main { cursor: pointer; }
 .tool-rail .activity-spacer { flex: 1; }
 .tool-rail .tool-stripe { border-bottom: 0; margin-bottom: 0; }
 .tool-rail .activity.tool-window { width: 38px; }
+
+/* Tool window buttons, drawn like IntelliJ's stripe: icon over a small label, a soft fill for the one in front. */
+.activity.tool-window {
+  width: calc(40px * var(--ui-scale));
+  min-height: calc(42px * var(--ui-scale));
+  padding: 5px 0 4px;
+  gap: 3px;
+  border-radius: 8px;
+  outline: none;
+  color: var(--text-dim);
+}
+.activity.tool-window:focus { outline: none; }
+.activity.tool-window:focus-visible { box-shadow: 0 0 0 1px var(--accent); }
+.activity.tool-window svg { width: calc(18px * var(--ui-scale)); height: calc(18px * var(--ui-scale)); flex: none; }
+.activity.tool-window .tool-window-label {
+  display: block;
+  max-width: 100%;
+  padding: 0 1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(9px * var(--ui-scale));
+  letter-spacing: -0.01em;
+  color: inherit;
+  opacity: 0.85;
+}
+.activity.tool-window:hover { color: var(--text); background: var(--bg-hover); }
+.activity.tool-window.is-front { color: var(--text); background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: none; }
+.activity.tool-window.is-front .tool-window-label { opacity: 1; }
+.activity.tool-window.is-aside::before { left: -3px; top: 10px; bottom: 10px; }
+.tool-stripe { gap: 4px; width: 100%; }
+.tool-rail { width: calc(48px * var(--ui-scale)); }
+.activity.tool-window { width: calc(42px * var(--ui-scale)); }
+.activity.tool-window .tool-window-label { font-size: calc(8.5px * var(--ui-scale)); letter-spacing: -0.02em; padding: 0; text-overflow: clip; }
+
+/* The side column: Commit, and Structure under it. */
+.files-tree.has-structure { display: flex; flex-direction: column; }
+.files-tree.has-structure > .files-side-view:not([hidden]) { flex: 1 1 55%; min-height: 0; }
+.files-side-structure { flex: 1 1 45%; min-height: 120px; display: flex; flex-direction: column; border-top: 1px solid var(--border); overflow: hidden; }
+.files-side-structure-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; font-weight: 600; font-size: var(--fs-sm); flex: none; }
+.files-side-structure > :last-child { flex: 1; min-height: 0; overflow: auto; }
+.files-side-view.is-commit { display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+.files-side-empty { padding: 14px; color: var(--text-faint); font-size: var(--fs-sm); }
+
+.tool-stripe.is-top { border-top: 0; border-bottom: 1px solid var(--border); padding: 2px 0 6px; margin: 0 0 4px; }
+.activity.tool-window.is-more { min-height: calc(30px * var(--ui-scale)); }
+.activity.tool-window:disabled { opacity: 0.4; }

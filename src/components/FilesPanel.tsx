@@ -13,7 +13,7 @@ import { FileIcon, colourFor } from '../lib/fileIcons';
 import { previewDocument, previewKind, setPreviewInk } from '../lib/preview';
 import { renderWithExtension } from '../lib/extensionRender';
 import type { PreviewKind, PreviewRule } from '../lib/preview';
-import { GitPanel } from './GitPanel';
+import { Changes, GitPanel } from './GitPanel';
 import { TerminalSlot } from './TerminalSlot';
 import { readAll } from '../terminals/registry';
 import { FILE_MIME } from '../lib/drag';
@@ -224,6 +224,7 @@ export function FilesPanel({ panelId }: { panelId: string }) {
     return found?.kind === 'files' ? found : null;
   });
   const homedir = useStore((s) => s.homedir);
+  const patchPanel = useStore((s) => s.patchPanel);
   const closeFile = useStore((s) => s.closeFile);
   const setActiveFile = useStore((s) => s.setActiveFile);
   const saveBuffer = useStore((s) => s.saveBuffer);
@@ -297,8 +298,9 @@ export function FilesPanel({ panelId }: { panelId: string }) {
   return (
     <div className="files-panel">
       {/* The tree never moves, whatever is open on the right. */}
+      {!panel.treeHidden && (
       <div
-        className="files-tree"
+        className={`files-tree${panel.structureBelow && panel.sideView !== 'outline' ? ' has-structure' : ''}`}
         style={{ flexBasis: panel.treeWidth ?? 236 }}
         data-files-panel={panelId}
         tabIndex={-1}
@@ -332,14 +334,31 @@ export function FilesPanel({ panelId }: { panelId: string }) {
             <OutlineView panelId={panelId} />
           </div>
         )}
+        {panel.sideView === 'commit' && (
+          <div className="files-side-view is-commit">
+            <CommitSide panelId={panelId} />
+          </div>
+        )}
+        {panel.structureBelow && panel.sideView !== 'outline' && (
+          <div className="files-side-structure">
+            <div className="files-side-structure-head">
+              <span>Structure</span>
+              <button className="icon-btn tiny" title="Hide Structure" onClick={() => patchPanel(panelId, { structureBelow: false })}>
+                −
+              </button>
+            </div>
+            <OutlineView panelId={panelId} />
+          </div>
+        )}
         {notice && (
           <div className={`git-notice is-floating${notice.good ? '' : ' is-bad'}`} onClick={() => setNotice(null)}>
             {notice.text}
           </div>
         )}
       </div>
+      )}
 
-      <TreeResizer panelId={panelId} />
+      {!panel.treeHidden && <TreeResizer panelId={panelId} />}
 
       <div
         className="files-editor"
@@ -791,8 +810,20 @@ function SideHeader({ panelId }: { panelId: string }) {
             <circle cx="11.5" cy="12.5" r="1.4" />
           </svg>
         </button>
+        <button
+          role="tab"
+          aria-selected={view === 'commit'}
+          className={`files-side-view-btn${view === 'commit' ? ' is-on' : ''}`}
+          title="Commit: the changes, and the message"
+          onClick={() => patch(panelId, { sideView: 'commit' })}
+        >
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+            <circle cx="8" cy="8" r="2.6" />
+            <path d="M1.5 8h3.9M10.6 8h3.9" />
+          </svg>
+        </button>
         {/* The tab icons say where you are; a word beside them only got cut in half. */}
-        <span className="files-side-title is-compact">{view === 'search' ? 'Search' : view === 'outline' ? 'Structure' : 'Explorer'}</span>
+        <span className="files-side-title is-compact">{view === 'search' ? 'Search' : view === 'outline' ? 'Structure' : view === 'commit' ? 'Commit' : 'Explorer'}</span>
       </div>
       <div className="files-head-tools">
         <ServicesButton panelId={panelId} />
@@ -1956,6 +1987,37 @@ function DropZone({
       {children}
     </div>
   );
+}
+
+
+/** Commit, in the side column, as IntelliJ's Commit window: the changes with their boxes, Amend, the message, Commit. */
+function CommitSide({ panelId }: { panelId: string }) {
+  const gitRoot = useStore((s) => asFilePanel(s.panels[panelId])?.gitRoot ?? null);
+  const root = useStore((s) => asFilePanel(s.panels[panelId])?.root ?? null);
+  const [missing, setMissing] = useState(false);
+  useEffect(() => {
+    if (gitRoot || !root) return;
+    let alive = true;
+    void window.api.git.call('root', root).then((found) => {
+      if (!alive) return;
+      const value = typeof found.value === 'string' ? found.value : null;
+      if (!value) {
+        setMissing(true);
+        return;
+      }
+      useStore.getState().patchPanel(panelId, { gitRoot: value });
+      useStore.getState().refreshRepo(value, 'all');
+    });
+    return () => {
+      alive = false;
+    };
+  }, [gitRoot, root, panelId]);
+  useEffect(() => {
+    if (gitRoot) useStore.getState().refreshRepo(gitRoot, 'all');
+  }, [gitRoot]);
+  if (missing) return <div className="files-side-empty">This folder is not a git repository.</div>;
+  if (!gitRoot) return <div className="files-side-empty">Reading git…</div>;
+  return <Changes panelId={panelId} compact />;
 }
 
 /** A name for something an extension is about to create: Enter creates it, Escape does not. */

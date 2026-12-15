@@ -214,7 +214,11 @@ export interface FilePanel {
    */
   find?: string;
   /** Which view the side column shows: the folder's files, or a search inside them. */
-  sideView?: 'explorer' | 'search' | 'outline';
+  sideView?: 'explorer' | 'search' | 'outline' | 'commit';
+  /** The side column folded away (IntelliJ's Project button hides its window). */
+  treeHidden?: boolean;
+  /** Structure shown under the side view, as IntelliJ stacks it under Commit. */
+  structureBelow?: boolean;
   /**
    * How the explorer shows the folder: its files as they are on disk
    * (`files`), or a view a language extension contributes — Java's packages,

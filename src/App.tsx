@@ -11,7 +11,7 @@ import { SearchEverywhere } from './components/SearchEverywhere';
 import { ClassDiagram } from './components/ClassDiagram';
 import { DiffDialog } from './components/DiffDialog';
 import { listenToDebugger } from './lib/debug';
-import { ToolWindowButtons } from './components/ToolWindows';
+import { ToolWindowButtons, ToolWindowTop } from './components/ToolWindows';
 import { goToDeclarationInFocusedEditor } from './lib/languages/editorSupport';
 import { findLeaf } from './state/layout';
 import { GIT_TAB } from './state/types';
@@ -176,6 +176,7 @@ export function App() {
         ) : (
           // The sidebar folded away still leaves the tool windows' stripe, as IntelliJ's is always there.
           <nav className="tool-rail" aria-label="Tool windows">
+            <ToolWindowTop />
             <span className="activity-spacer" />
             <ToolWindowButtons />
           </nav>

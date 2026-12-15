@@ -11,6 +11,7 @@ import { SearchEverywhere } from './components/SearchEverywhere';
 import { ClassDiagram } from './components/ClassDiagram';
 import { DiffDialog } from './components/DiffDialog';
 import { listenToDebugger } from './lib/debug';
+import { ToolWindowButtons } from './components/ToolWindows';
 import { goToDeclarationInFocusedEditor } from './lib/languages/editorSupport';
 import { findLeaf } from './state/layout';
 import { GIT_TAB } from './state/types';
@@ -167,11 +168,17 @@ export function App() {
       <ClassDiagram />
       <DiffDialog />
       <div className="workbench">
-        {settings.sidebarVisible && (
+        {settings.sidebarVisible ? (
           <>
             <Sidebar />
             <SidebarResizer />
           </>
+        ) : (
+          // The sidebar folded away still leaves the tool windows' stripe, as IntelliJ's is always there.
+          <nav className="tool-rail" aria-label="Tool windows">
+            <span className="activity-spacer" />
+            <ToolWindowButtons />
+          </nav>
         )}
         <main className="grid">
           {ready ? (

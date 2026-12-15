@@ -5345,3 +5345,8 @@ button.ci-toast-main { cursor: pointer; }
 .tool-window-badge.is-paused { background: #e5c07b; color: #1b1b1b; border-color: transparent; }
 /* A pane dragged down to its tab strip shows only that. */
 .split-child { min-height: 0; min-width: 0; overflow: hidden; }
+
+.tool-rail { display: flex; flex-direction: column; align-items: center; width: 46px; flex: none; padding: 6px 0; border-right: 1px solid var(--border); background: var(--bg-sidebar, var(--bg-panel)); }
+.tool-rail .activity-spacer { flex: 1; }
+.tool-rail .tool-stripe { border-bottom: 0; margin-bottom: 0; }
+.tool-rail .activity.tool-window { width: 38px; }

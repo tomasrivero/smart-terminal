@@ -237,9 +237,11 @@ const yamlTags = {
  * being read. Nothing is parsed twice and nothing can disagree — the rules live
  * in one place and both callers use them.
  */
-function previewLanguage(spansFor: (line: string, state: LineState) => Span[]) {
+function previewLanguage(spansFor: (line: string, state: LineState) => Span[], commentTokens: { line?: string; block?: { open: string; close: string } }) {
   return StreamLanguage.define<LineState>({
     name: 'preview',
+    // What ⌘/ wraps a line in: without it, toggling a comment did nothing.
+    languageData: { commentTokens },
     startState: () => ({ inBlock: false, blockIndent: -1 }),
     token(stream, state) {
       if (stream.sol()) {
@@ -282,13 +284,13 @@ const yamlLanguage = previewLanguage((line, state) => {
     state.blockIndent = indent;
   }
   return spans;
-});
+}, { line: '#' });
 
 const xmlLanguage = previewLanguage((line, state) => {
   const answer = xmlSpans(line, state.inBlock);
   state.inBlock = answer.inComment;
   return answer.spans;
-});
+}, { block: { open: '<!--', close: '-->' } });
 
 /*
  * Standard tags are painted by class (`tok-keyword`, `tok-string`…) by
@@ -339,8 +341,8 @@ function builtInLanguage(path: string): Extension[] {
    */
   if (['yaml', 'yml'].includes(ext)) return [yamlLanguage];
   if (['xml', 'xsd', 'xsl', 'xslt', 'svg', 'plist', 'pom'].includes(ext)) return [xmlLanguage];
-  if (['sh', 'zsh', 'bash', 'env', 'conf', 'ini', 'toml'].includes(ext)) {
-    return [StreamLanguage.define(simpleShell)];
+  if (['sh', 'zsh', 'bash', 'env', 'conf', 'ini', 'toml', 'properties', 'gitignore', 'dockerignore'].includes(ext) || /(^|\/)(dockerfile|makefile)$/.test(name)) {
+    return [StreamLanguage.define({ ...simpleShell, languageData: { commentTokens: { line: '#' } } })];
   }
   return [];
 }

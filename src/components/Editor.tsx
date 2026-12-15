@@ -327,7 +327,12 @@ function builtInLanguage(path: string): Extension[] {
  * it, when one does, and otherwise the grammars the app carries itself — with
  * folding and bracket closing either way.
  */
-export function languageExtensions(path: string, root: string | null, run?: (debug: boolean) => void): Extension[] {
+export function languageExtensions(
+  path: string,
+  root: string | null,
+  run?: (debug: boolean) => void,
+  hooks: { findInProject?: (text: string) => void; renameFile?: (name: string) => Promise<string | null> } = {},
+): Extension[] {
   const rule = extensionLanguageFor(path);
   if (rule && rule.source) {
     return [
@@ -344,6 +349,8 @@ export function languageExtensions(path: string, root: string | null, run?: (deb
           return { diagnostics: style.diagnostics, symbolHighlight: style.symbolHighlight, folding: style.folding };
         },
         run,
+        findInProject: hooks.findInProject,
+        renameFile: hooks.renameFile,
       }),
     ];
   }
@@ -377,6 +384,10 @@ interface Props {
   root?: string | null;
   /** Run what this file can run; given, the editor draws ▶ beside it. */
   onRun?: (debug: boolean) => void;
+  /** Find Usages across the folder. */
+  onFindInProject?: (text: string) => void;
+  /** Rename this file: a renamed class takes its file with it. */
+  onRenameFile?: (name: string) => Promise<string | null>;
   /** Called on ⌘S and on Ctrl+S — both, deliberately. */
   onSave(): void;
   onSelection(from: number, to: number, text: string): void;
@@ -399,7 +410,9 @@ function takeWantedLine(view: EditorView, path: string, mounting = false) {
 /** Marks a change this component made to match the store, rather than a keystroke. */
 const fromStore = Annotation.define<boolean>();
 
-export function Editor({ path, root = null, onSave, onSelection, onRun }: Props) {
+export function Editor({ path, root = null, onSave, onSelection, onRun, onFindInProject, onRenameFile }: Props) {
+  const hooksRef = useRef({ onFindInProject, onRenameFile });
+  hooksRef.current = { onFindInProject, onRenameFile };
   const runRef = useRef(onRun);
   runRef.current = onRun;
   const hostRef = useRef<HTMLDivElement>(null);
@@ -448,7 +461,10 @@ export function Editor({ path, root = null, onSave, onSelection, onRun }: Props)
           syntaxHighlighting(tokenHighlight),
           syntaxHighlighting(previewHighlight),
           editorTheme,
-          ...languageExtensions(path, root, onRun ? (debug) => runRef.current?.(debug) : undefined),
+          ...languageExtensions(path, root, onRun ? (debug) => runRef.current?.(debug) : undefined, {
+            findInProject: (text) => hooksRef.current.onFindInProject?.(text),
+            renameFile: async (name) => (hooksRef.current.onRenameFile ? hooksRef.current.onRenameFile(name) : 'This file cannot be renamed from here.'),
+          }),
           ...(useStore.getState().settings.codeStyle.indentGuides ? [indentGuides()] : []),
           /*
            * Both chords save. ⌘S is what macOS means, and Ctrl+S is what fingers

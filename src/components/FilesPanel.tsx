@@ -957,6 +957,12 @@ interface SearchState {
   showDetails: boolean;
 }
 const searches = new Map<string, SearchState>();
+/** Asked of a panel's Search view from outside it: Find Usages. */
+const searchRequests = new Map<string, (query: string) => void>();
+function findInFolder(panelId: string, query: string) {
+  useStore.getState().patchPanel(panelId, { sideView: 'search' });
+  searchRequests.get(panelId)?.(query);
+}
 const EMPTY_SEARCH: SearchState = {
   query: '',
   replacement: '',
@@ -991,6 +997,14 @@ function SearchView({ panelId, root }: { panelId: string; root: string }) {
       searches.set(panelId, next);
       return next;
     });
+  // Find Usages from the editor: the name, as a whole word and matching case, across the folder.
+  useEffect(() => {
+    searchRequests.set(panelId, (query) => update({ query, wholeWord: true, caseSensitive: true, regex: false }));
+    return () => {
+      searchRequests.delete(panelId);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [panelId]);
 
   const options = {
     query: state.query,
@@ -2783,6 +2797,11 @@ function OpenFile({
             <Editor
               path={path}
               root={root}
+              onFindInProject={(text) => findInFolder(panelId, text)}
+              onRenameFile={async (name) => {
+                const problem = await useStore.getState().renameEntry(path, name);
+                return problem ?? null;
+              }}
               onSave={onSave}
               onSelection={onSelection}
               onRun={

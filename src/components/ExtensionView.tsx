@@ -662,7 +662,8 @@ function Frame({
         return { ok: true, sessionId, command: line };
       }
       // The briefing is the app's words about the run; the panel names the run and nothing else.
-      const brief = await window.api.spring.call('brief', { id: String(args.id ?? ''), root });
+      // `focus` is a line of the console the person pointed at: it locates the problem in the app's own copy.
+      const brief = await window.api.spring.call('brief', { id: String(args.id ?? ''), root, focus: typeof args.focus === 'string' ? args.focus.slice(0, 600) : undefined });
       if (!brief.ok) return brief;
       const sessionId = await claudeFor(panelId);
       if (!sessionId) return { ok: false, error: 'the app could not open a session' };

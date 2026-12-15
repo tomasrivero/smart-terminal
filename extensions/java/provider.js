@@ -2389,6 +2389,25 @@ function signatureOf(model, decl) {
   }
 }
 
+/** The innermost class, record or enum around an offset. */
+function enclosingType(model, offset) {
+  var best = null;
+  model.decls.forEach(function (d) {
+    if (!/class|record|enum|interface/.test(d.kind) || d.bodyFrom === undefined) return;
+    if (d.bodyFrom <= offset && offset <= d.bodyTo && (!best || d.bodyFrom > best.bodyFrom)) best = d;
+  });
+  return best;
+}
+
+/** A type's own fields, in the order they are declared. */
+function fieldsOf(model, owner) {
+  return model.decls.filter(function (d) {
+    return d.owner === owner.id && (d.kind === 'property' || d.kind === 'constant');
+  }).map(function (d) {
+    return { name: d.name, type: d.type, mods: d.mods || [], isStatic: d.isStatic || (d.mods || []).indexOf('static') >= 0 };
+  });
+}
+
 /* --- completion --- */
 
 var KEYWORDS_STATEMENT = ['if', 'else', 'for', 'while', 'do', 'switch', 'case', 'default', 'return', 'break', 'continue',
@@ -3400,6 +3419,144 @@ var provider = {
 
   newFile: function (params) {
     return newFile(params);
+  },
+
+  /**
+   * Rename the symbol under the caret everywhere this file uses it: the
+   * declaration and every reference the parser resolved to it. Answered as
+   * edits; a type that names its file says so, so the app can offer to rename
+   * the file too.
+   */
+  rename: function (params) {
+    var doc = documents.get(params.uri);
+    if (!doc) return { error: 'The file is not open' };
+    var name = String(params.newName || '');
+    if (!/^[A-Za-z_$][\w$]*$/.test(name)) return { error: "'" + name + "' is not a valid Java identifier" };
+    if (RESERVED.has(name)) return { error: "'" + name + "' is a reserved word" };
+    var model = modelFor(doc, params.settings);
+    var index = tokenAt(model, params.offset);
+    if (index < 0 || model.toks[index].k !== 'id') return { error: 'Put the caret on a name to rename it' };
+    var old = model.toks[index].v;
+    var refs = provider.references(params);
+    if (!refs.length) return { error: 'Nothing to rename here' };
+    var decl = declOfToken(model, index);
+    var file = (doc.path || '').split('/').pop() || '';
+    var renamesFile = Boolean(decl && /class|interface|enum|record|annotation/.test(decl.kind) && decl.owner === null && file === old + '.java');
+    return {
+      oldName: old,
+      edits: refs.map(function (r) { return { from: r.from, to: r.to, insert: name }; }),
+      renameFile: renamesFile ? name + '.java' : null,
+    };
+  },
+
+  /** What the caret is on, for the editor's menu: a name that can be renamed, a class that can be generated into. */
+  context: function (params) {
+    var doc = documents.get(params.uri);
+    if (!doc) return null;
+    var model = modelFor(doc, params.settings);
+    var index = tokenAt(model, params.offset);
+    var tok = index >= 0 ? model.toks[index] : null;
+    var owner = enclosingType(model, params.offset);
+    return {
+      name: tok && tok.k === 'id' ? tok.v : null,
+      declaration: Boolean(tok && model.refs[index] !== undefined && model.decls[model.refs[index]].tok === index),
+      inType: owner ? owner.name : null,
+      fields: owner ? fieldsOf(model, owner).map(function (f) { return f.name; }) : [],
+    };
+  },
+
+  /** Unused imports out, the rest sorted the way IntelliJ's default layout has them: statics last. */
+  optimizeImports: function (params) {
+    var doc = documents.get(params.uri);
+    if (!doc) return null;
+    var model = parse(doc.text, doc.path).run({ missingSemicolon: false, unusedImports: true });
+    if (!model.imports.length) return { text: doc.text, removed: 0 };
+    var unused = {};
+    model.diagnostics.forEach(function (d) {
+      if (d.code === 'unused-import' || d.code === 'duplicate-import') unused[d.from] = true;
+    });
+    var kept = model.imports.filter(function (imp) { return !unused[imp.from]; });
+    var seen = {};
+    kept = kept.filter(function (imp) {
+      var key = imp.name + (imp.wildcard ? '.*' : '') + (imp.isStatic ? 'S' : '') + (imp.isModule ? 'M' : '');
+      if (seen[key]) return false;
+      seen[key] = true;
+      return true;
+    });
+    var line = function (imp) {
+      return 'import ' + (imp.isModule ? 'module ' : imp.isStatic ? 'static ' : '') + imp.name + (imp.wildcard ? '.*' : '') + ';';
+    };
+    var plain = kept.filter(function (i) { return !i.isStatic && !i.isModule; }).map(line).sort();
+    var modules = kept.filter(function (i) { return i.isModule; }).map(line).sort();
+    var statics = kept.filter(function (i) { return i.isStatic; }).map(line).sort();
+    var block = [modules.join('\n'), plain.join('\n'), statics.join('\n')].filter(Boolean).join('\n\n');
+    var from = model.imports[0].from;
+    var to = model.imports[model.imports.length - 1].to;
+    if (!block) {
+      // No import left: the gap they leave closes to the one blank line between package and class.
+      var head = doc.text.slice(0, from).replace(/\s+$/, '');
+      var tail = doc.text.slice(to).replace(/^\s+/, '');
+      return { text: (head ? head + '\n\n' : '') + tail, removed: model.imports.length };
+    }
+    return { text: doc.text.slice(0, from) + block + doc.text.slice(to), removed: model.imports.length - kept.length };
+  },
+
+  /**
+   * Generate: a constructor, getters, setters, toString, equals and hashCode
+   * for the fields of the class around the caret — what IntelliJ's ⌘N does.
+   * Answered as text to insert before the class's closing brace.
+   */
+  generate: function (params) {
+    var doc = documents.get(params.uri);
+    if (!doc) return { error: 'The file is not open' };
+    var model = modelFor(doc, params.settings);
+    var owner = enclosingType(model, params.offset);
+    if (!owner) return { error: 'Put the caret inside a class' };
+    var fields = fieldsOf(model, owner).filter(function (f) { return !f.isStatic; });
+    var wanted = params.fields && params.fields.length ? fields.filter(function (f) { return params.fields.indexOf(f.name) >= 0; }) : fields;
+    var unit = '    ';
+    var cap = function (n) { return n.charAt(0).toUpperCase() + n.slice(1); };
+    var out = [];
+    var kind = params.kind;
+    if (kind === 'constructor') {
+      out.push(unit + 'public ' + owner.name + '(' + wanted.map(function (f) { return f.type + ' ' + f.name; }).join(', ') + ') {');
+      wanted.forEach(function (f) { out.push(unit + unit + 'this.' + f.name + ' = ' + f.name + ';'); });
+      out.push(unit + '}');
+    }
+    if (kind === 'getters' || kind === 'accessors') {
+      wanted.forEach(function (f) {
+        var prefix = f.type === 'boolean' ? 'is' : 'get';
+        out.push(unit + 'public ' + f.type + ' ' + prefix + cap(f.name) + '() {', unit + unit + 'return ' + f.name + ';', unit + '}', '');
+      });
+    }
+    if (kind === 'setters' || kind === 'accessors') {
+      wanted.filter(function (f) { return f.mods.indexOf('final') < 0; }).forEach(function (f) {
+        out.push(unit + 'public void set' + cap(f.name) + '(' + f.type + ' ' + f.name + ') {', unit + unit + 'this.' + f.name + ' = ' + f.name + ';', unit + '}', '');
+      });
+    }
+    if (kind === 'toString') {
+      out.push(unit + '@Override', unit + 'public String toString() {',
+        unit + unit + 'return "' + owner.name + '{" +' + wanted.map(function (f, i) {
+          return '\n' + unit + unit + unit + '"' + (i ? ', ' : '') + f.name + '=" + ' + f.name + ' +';
+        }).join('') + '\n' + unit + unit + unit + "'}';", unit + '}');
+    }
+    if (kind === 'equals') {
+      out.push(unit + '@Override', unit + 'public boolean equals(Object o) {',
+        unit + unit + 'if (this == o) return true;',
+        unit + unit + 'if (!(o instanceof ' + owner.name + ' that)) return false;',
+        unit + unit + 'return ' + (wanted.length ? wanted.map(function (f) {
+          return /^(int|long|short|byte|char|boolean|float|double)$/.test(f.type) ? f.name + ' == that.' + f.name : 'java.util.Objects.equals(' + f.name + ', that.' + f.name + ')';
+        }).join('\n' + unit + unit + unit + '&& ') : 'true') + ';',
+        unit + '}', '', unit + '@Override', unit + 'public int hashCode() {',
+        unit + unit + 'return java.util.Objects.hash(' + wanted.map(function (f) { return f.name; }).join(', ') + ');', unit + '}');
+    }
+    while (out.length && out[out.length - 1] === '') out.pop();
+    if (!out.length) return { error: 'Nothing to generate: the class has no fields' + (kind === 'setters' ? ' that can be set' : '') };
+    // Before the class's closing brace, after a blank line.
+    var at = owner.bodyTo - 1;
+    var before = doc.text.slice(0, at);
+    var lineStart = before.lastIndexOf('\n') + 1;
+    return { at: lineStart, text: '\n' + out.join('\n') + '\n' };
   },
 
   /** The qualified name of the type in a file, for "Copy Reference". */

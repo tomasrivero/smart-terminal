@@ -549,7 +549,7 @@ function withSources(rules) {
 /** What a provider may say it can do. Anything else in the list is ignored. */
 const LANGUAGE_CAPABILITIES = [
   'semanticTokens', 'symbols', 'diagnostics', 'folding', 'completion', 'definition', 'references',
-  'hover', 'format', 'describe', 'project', 'projectRoots', 'newFile', 'mavenAction', 'qualifiedName', 'locate', 'findSymbol',
+  'hover', 'format', 'describe', 'project', 'projectRoots', 'newFile', 'mavenAction', 'rename', 'context', 'optimizeImports', 'generate', 'qualifiedName', 'locate', 'findSymbol',
 ];
 
 /**

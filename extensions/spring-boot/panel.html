@@ -115,6 +115,15 @@
   #console .l { display: block; }
   #console .err { color: color-mix(in srgb, var(--danger) 80%, var(--text)); }
   #console .app { color: var(--text-faint); }
+  #console .issue { position: relative; }
+  #console .issue:hover { background: color-mix(in srgb, var(--danger) 8%, transparent); }
+  .ask-line {
+    position: absolute; right: 4px; top: 0; display: none; align-items: center; gap: 4px; padding: 0 7px; height: 18px;
+    border: 1px solid color-mix(in srgb, #d97757 50%, var(--border)); border-radius: 9px; background: var(--bg-panel);
+    color: var(--text); font: 11px system-ui, sans-serif; cursor: pointer; white-space: nowrap;
+  }
+  #console .issue:hover .ask-line { display: inline-flex; }
+  .ask-line:hover { background: color-mix(in srgb, #d97757 15%, var(--bg-panel)); }
   #console .final { color: var(--text); margin-top: 6px; }
   .a-b { font-weight: 600; }
   .a-d { opacity: 0.6; }
@@ -618,7 +627,7 @@
     exit: '<rect x="2.5" y="2.5" width="8" height="11" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M7 8h7M11.5 5.5 14 8l-2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
     gauge: '<path d="M2.5 11.5a5.5 5.5 0 1 1 11 0" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M8 11.5 10.8 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.5" r="1" fill="currentColor"/>',
     terminal: '<rect x="2" y="3" width="12" height="10" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.8 6.3 6.8 8l-2 1.7M8.2 10h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
-    claude: '<path d="M8 2v3M8 11v3M2 8h3M11 8h3M3.8 3.8l2.1 2.1M10.1 10.1l2.1 2.1M3.8 12.2l2.1-2.1M10.1 5.9l2.1-2.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
+    claude: '<path d="M8 1.8v3.4M8 10.8v3.4M1.8 8h3.4M10.8 8h3.4M3.6 3.6l2.4 2.4M10 10l2.4 2.4M3.6 12.4 6 10M10 6l2.4-2.4" stroke="#d97757" stroke-width="1.6" stroke-linecap="round"/>',
     gear: '<circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
     up: '<path d="M8 13V3M4 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
     down: '<path d="M8 3v10M4 9l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -979,6 +988,13 @@
       return;
     }
     pane.innerHTML = '<pre id="console"' + (state.wrap ? '' : ' class="nowrap"') + '></pre>';
+    // Ask Claude about one problem in the log: the line it starts on.
+    pane.onclick = function (event) {
+      var button = event.target.closest('.ask-line');
+      if (!button) return;
+      ask(runFor(app), button.getAttribute('data-ask'));
+      say('Claude is looking at that line.');
+    };
     rebuildConsole(run);
   }
 
@@ -1026,7 +1042,17 @@
     if (cr >= 0) text = text.slice(cr + 1);
     var cls = 'l' + (line.stream === 'err' ? ' err' : line.stream === 'app' ? ' app' : '');
     var parsed = line.stream === 'app' ? null : logHtml(text);
-    return '<span class="' + cls + '">' + (parsed || ansiToHtml(text)) + '</span>';
+    var issue = line.stream !== 'app' && isIssue(text);
+    return '<span class="' + cls + (issue ? ' issue' : '') + '">' + (parsed || ansiToHtml(text)) +
+      (issue ? '<button class="ask-line" data-ask="' + esc(text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').slice(0, 500)) + '" title="Ask Claude">' + icon('claude', 13) + '<span>Ask Claude</span></button>' : '') + '</span>';
+  }
+
+  /** A line worth asking about: an error, an exception, its cause, a failed start or build. */
+  function isIssue(raw) {
+    var text = raw.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
+    if (/^\s+at |^\s+\.\.\. \d+ (more|common)/.test(text)) return false;
+    return /\b(ERROR|FATAL)\b/.test(text) || /^(Caused by: |Exception in thread )/.test(text) ||
+      /^[\w.$]+(Exception|Error)(: |$)/.test(text) || /APPLICATION FAILED TO START|BUILD FAILURE|BUILD FAILED/.test(text);
   }
 
   /*
@@ -1859,9 +1885,9 @@
       .catch(function (error) { say(error.message, true); });
   }
 
-  function ask(run) {
+  function ask(run, focus) {
     if (!run) return;
-    call('spring.ask', { id: run.id }).then(function (result) {
+    call('spring.ask', focus ? { id: run.id, focus: focus } : { id: run.id }).then(function (result) {
       if (result && result.delivered === false) say('The briefing is waiting for Claude to start; it lands when the session is at its prompt.');
     }).catch(function (error) { say(error.message, true); });
   }

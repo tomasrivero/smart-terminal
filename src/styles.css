@@ -5003,3 +5003,45 @@ button.ci-toast-main { cursor: pointer; }
 .bg-bar > span { display: block; height: 100%; background: var(--accent); border-radius: 2px; transition: width 0.3s; }
 .bg-bar.is-busy > span { width: 35%; position: absolute; animation: bg-busy 1.2s ease-in-out infinite; }
 @keyframes bg-busy { 0% { left: -35%; } 100% { left: 100%; } }
+
+/* The editor's own context menu, and the rename field. */
+.cm-menu {
+  position: fixed; z-index: 2000; min-width: 230px; padding: 4px; border-radius: var(--r-md);
+  background: var(--bg-panel); border: 1px solid var(--border); box-shadow: 0 10px 34px rgba(0, 0, 0, 0.4);
+  font-size: var(--fs-md);
+}
+.cm-menu-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 24px; width: 100%; padding: 5px 10px;
+  border: none; border-radius: var(--r-sm); background: none; color: var(--text); cursor: pointer; text-align: left; font: inherit;
+}
+.cm-menu-item:hover:not([disabled]) { background: var(--accent-soft); }
+.cm-menu-item[disabled] { color: var(--text-faint); cursor: default; }
+.cm-menu-item kbd { color: var(--text-faint); font-family: inherit; font-size: var(--fs-sm); background: none; border: none; }
+.cm-menu-sep { height: 1px; margin: 4px 6px; background: var(--border); }
+.cm-ask {
+  position: fixed; z-index: 2000; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--r-md);
+  background: var(--bg-panel); border: 1px solid var(--accent); box-shadow: 0 8px 26px rgba(0, 0, 0, 0.35); font-size: var(--fs-sm); color: var(--text-dim);
+}
+.cm-ask input { font: inherit; font-family: var(--editor-font, ui-monospace, monospace); font-size: var(--fs-md); color: var(--text); background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 2px 6px; min-width: 200px; }
+.cm-ask input:focus { outline: none; border-color: var(--accent); }
+.cm-nav-link { text-decoration: underline; text-underline-offset: 3px; cursor: pointer; color: var(--accent) !important; }
+.cm-nav-link * { color: var(--accent) !important; }
+
+/* Search Everywhere: files, classes and symbols in one box. */
+.se-backdrop { position: fixed; inset: 0; z-index: 1500; background: rgba(0, 0, 0, 0.25); display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; }
+.se { width: min(760px, 92vw); max-height: 62vh; display: flex; flex-direction: column; background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); overflow: hidden; }
+.se-tabs { display: flex; align-items: center; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid var(--border); }
+.se-tab { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: none; border-bottom: 2px solid transparent; background: none; color: var(--text-dim); cursor: pointer; font: inherit; font-size: var(--fs-md); }
+.se-tab kbd { font-family: inherit; font-size: var(--fs-xs); color: var(--text-faint); border: none; background: none; }
+.se-tab.is-on { color: var(--text); border-bottom-color: var(--accent); }
+.se-where { margin-left: auto; color: var(--text-faint); font-size: var(--fs-xs); padding-right: 6px; }
+.se-input { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--border); color: var(--text-faint); }
+.se-input input { flex: 1; font: inherit; font-size: 15px; color: var(--text); background: none; border: none; outline: none; }
+.se-list { overflow: auto; padding: 4px 0; min-height: 60px; }
+.se-row { display: flex; align-items: center; gap: 8px; padding: 4px 14px; cursor: pointer; font-size: var(--fs-md); white-space: nowrap; }
+.se-row.is-on { background: var(--accent-soft); }
+.se-label { color: var(--text); }
+.se-label mark { background: none; color: var(--accent); font-weight: 600; }
+.se-detail { color: var(--text-faint); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.se-empty { padding: 18px 14px; color: var(--text-faint); }
+.se-foot { display: flex; justify-content: space-between; padding: 5px 12px; border-top: 1px solid var(--border); color: var(--text-faint); font-size: var(--fs-xs); }

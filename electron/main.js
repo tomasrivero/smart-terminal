@@ -3020,7 +3020,7 @@ function registerIpc() {
       const run = runOr(args.id, rootOf(args));
       const held = springRuns.output(run.id);
       const text = held.lines.map((line) => line.text).join('\n') + (held.rest ? `\n${held.rest}` : '');
-      return spring.brief(run, text);
+      return spring.brief(run, text, { focus: typeof args.focus === 'string' ? args.focus.slice(0, 600) : '' });
     },
   };
 

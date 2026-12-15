@@ -1,7 +1,7 @@
 {
   "id": "java",
   "name": "Java",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "Smart Terminal",
   "summary": "Java the way an IDE reads it: colour by meaning, errors as you type, navigation, outline, formatting — and an explorer that knows a record from an interface.",
   "description": "A real Java front end that runs beside the editor in a worker of its own: a lexer for the whole lexical grammar of Java 25 (text blocks, every literal form, non-sealed, unnamed _) and a tolerant recursive-descent parser for compilation units, modules, compact source files with a top-level void main(), classes, interfaces, enums, records, annotation types, sealed hierarchies, pattern matching in switch and instanceof, record patterns and lambdas. From that one parse: colour by what each name is (a field, a parameter, a static method, a type parameter, a constant), JavaDoc with its tags, errors and warnings as you type (unclosed brackets and strings, missing semicolons, a public class in the wrong file, a package that does not match its folder, unused and duplicate imports), folding, completion with IntelliJ-style templates (psvm, sout, fori, iter, tryc…), hover with the declaration and its JavaDoc, go to definition — across files, by package — every use of the symbol under the caret, an outline and breadcrumbs, and a formatter that keeps the file's own indentation. In the explorer, each .java file is drawn for what it declares — class, abstract class, interface, enum, record, annotation, exception, test, a file with a main — source and test roots, resources, packages, Maven and Gradle projects and modules are recognised, and two more views sit beside the folder: Packages and Project (modules, source roots and dependencies). Four colour themes come with it. What it cannot know is what lives in your libraries: that needs a classpath, which is what a Java language server adds.",
@@ -33,7 +33,11 @@
           "newFile",
           "qualifiedName",
           "locate",
-          "findSymbol"
+          "findSymbol",
+          "rename",
+          "context",
+          "optimizeImports",
+          "generate"
         ],
         "comments": {
           "line": "//",

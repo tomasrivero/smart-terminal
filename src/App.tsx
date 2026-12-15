@@ -7,6 +7,8 @@ import { applyLook } from './lib/looks';
 import { allThemes, applyCodeStyle, codeStyleSheet, themeInForce } from './lib/languages/codeStyle';
 import { setLanguageRules } from './lib/languages/host';
 import { BackgroundTasks } from './components/BackgroundTasks';
+import { SearchEverywhere } from './components/SearchEverywhere';
+import { goToDeclarationInFocusedEditor } from './lib/languages/editorSupport';
 import { findLeaf } from './state/layout';
 import { GIT_TAB } from './state/types';
 import { applyAppearance, copySelection, focusedTerminalId, getTerminal, selectAllIn } from './terminals/registry';
@@ -156,6 +158,7 @@ export function App() {
       <TitleBar />
       <CiToasts />
       <BackgroundTasks />
+      <SearchEverywhere />
       <div className="workbench">
         {settings.sidebarVisible && (
           <>
@@ -372,6 +375,8 @@ export function handleMenuAction(id: string) {
       break;
     }
     case 'toggle-sidebar':
+      // ⌘B in a code editor is Go to Declaration, as in IntelliJ; anywhere else it is the sidebar.
+      if (goToDeclarationInFocusedEditor()) break;
       store.updateSettings({ sidebarVisible: !store.settings.sidebarVisible });
       break;
     case 'find':

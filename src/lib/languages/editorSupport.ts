@@ -1,7 +1,7 @@
 import { EditorState, StateEffect, StateField, RangeSetBuilder, Prec, type Extension, type Text } from '@codemirror/state';
 import { Decoration, EditorView, GutterMarker, ViewPlugin, gutter, hoverTooltip, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { RangeSet } from '@codemirror/state';
-import { foldService, indentService, getIndentUnit, codeFolding, foldGutter, foldKeymap, indentUnit } from '@codemirror/language';
+import { foldService, indentService, getIndentUnit, codeFolding, foldGutter, foldKeymap, indentUnit, foldAll, unfoldAll } from '@codemirror/language';
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, snippetCompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
 import { setDiagnostics, lintGutter, lintKeymap, type Diagnostic } from '@codemirror/lint';
 import type { LanguageRule } from '../../global';
@@ -33,6 +33,10 @@ export interface SupportOptions {
   look(): { diagnostics: boolean; symbolHighlight: boolean; folding: boolean };
   /** Run what this file can run (a main, an application); `debug` with a debugger attached. Absent: no ▶ in the gutter. */
   run?: (debug: boolean) => void;
+  /** Look for a name in every file of the folder: Find Usages beyond this file. */
+  findInProject?: (text: string) => void;
+  /** Rename the file itself, after renaming the type it is named after. */
+  renameFile?: (newName: string) => Promise<string | null>;
 }
 
 type SemanticToken = [number, number, string, string];
@@ -212,6 +216,172 @@ export function languageSupport(options: SupportOptions): Extension {
   const client = clientFor(rule);
   const uri = `file://${path}#${(uriCounter += 1)}`;
   const can = (name: string) => hasCapability(rule, name);
+
+  /* --- ⌘ held over a name: underlined, the way an IDE shows it can be followed --- */
+  const linkMark = Decoration.mark({ class: 'cm-nav-link' });
+  const setLink = StateEffect.define<{ from: number; to: number } | null>();
+  const linkField = StateField.define<DecorationSet>({
+    create: () => Decoration.none,
+    update(value, tr) {
+      for (const effect of tr.effects) if (effect.is(setLink)) return effect.value ? Decoration.set([linkMark.range(effect.value.from, effect.value.to)]) : Decoration.none;
+      return tr.docChanged ? Decoration.none : value;
+    },
+    provide: (field) => EditorView.decorations.from(field),
+  });
+  const wordAt = (view: EditorView, pos: number) => {
+    const word = view.state.wordAt(pos);
+    return word && /^[A-Za-z_$]/.test(view.state.sliceDoc(word.from, word.to)) ? word : null;
+  };
+  const linkHover = EditorView.domEventHandlers({
+    mousemove(event, view) {
+      if (!(event.metaKey || event.ctrlKey)) {
+        if (view.state.field(linkField).size) view.dispatch({ effects: setLink.of(null) });
+        return false;
+      }
+      const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+      const word = pos === null ? null : wordAt(view, pos);
+      const current = view.state.field(linkField);
+      let same = false;
+      current.between(0, view.state.doc.length, (from, to) => {
+        if (word && from === word.from && to === word.to) same = true;
+      });
+      if (!same) view.dispatch({ effects: setLink.of(word) });
+      return false;
+    },
+    keyup(event, view) {
+      if ((event.key === 'Meta' || event.key === 'Control') && view.state.field(linkField).size) view.dispatch({ effects: setLink.of(null) });
+      return false;
+    },
+    mouseleave(_event, view) {
+      if (view.state.field(linkField).size) view.dispatch({ effects: setLink.of(null) });
+      return false;
+    },
+  });
+
+  /* --- refactoring --- */
+  const rename = async (view: EditorView) => {
+    if (!can('rename')) return false;
+    const pos = view.state.selection.main.head;
+    const word = wordAt(view, pos);
+    if (!word) {
+      flash(view, 'Put the caret on a name to rename it.');
+      return true;
+    }
+    const current = view.state.sliceDoc(word.from, word.to);
+    const name = await askInline(view, word.from, current, 'Rename');
+    if (!name || name === current) return true;
+    type Renamed = { edits?: Array<{ from: number; to: number; insert: string }>; renameFile?: string | null; error?: string };
+    const answer: Renamed | null = await client
+      .request<Renamed>('rename', { uri, offset: pos, newName: name, settings: options.settings() })
+      .catch((error): Renamed => ({ error: String(error.message) }));
+    if (!answer || answer.error || !answer.edits) {
+      flash(view, answer?.error ?? 'It could not be renamed.');
+      return true;
+    }
+    view.dispatch({ changes: answer.edits, userEvent: 'rename' });
+    flash(view, `Renamed ${answer.edits.length} use${answer.edits.length === 1 ? '' : 's'} of ${current}.`);
+    if (answer.renameFile && options.renameFile) {
+      const problem = await options.renameFile(answer.renameFile);
+      if (problem) flash(view, problem);
+    }
+    return true;
+  };
+
+  const optimizeImports = async (view: EditorView) => {
+    if (!can('optimizeImports')) return false;
+    const asked = view.state.doc.toString();
+    const answer = await client.request<{ text: string; removed: number } | null>('optimizeImports', { uri, settings: options.settings() }).catch(() => null);
+    if (!answer || view.state.doc.toString() !== asked) return true;
+    if (answer.text !== asked) view.dispatch({ changes: minimalChange(asked, answer.text), userEvent: 'optimizeImports' });
+    flash(view, answer.removed ? `Removed ${answer.removed} unused import${answer.removed === 1 ? '' : 's'}.` : 'Imports sorted; none was unused.');
+    return true;
+  };
+
+  const generate = async (view: EditorView, kind: string) => {
+    type Generated = { at?: number; text?: string; error?: string };
+    const answer: Generated | null = await client
+      .request<Generated>('generate', { uri, offset: view.state.selection.main.head, kind, settings: options.settings() })
+      .catch((error): Generated => ({ error: String(error.message) }));
+    if (!answer || answer.error || answer.at === undefined || !answer.text) {
+      flash(view, answer?.error ?? 'Nothing to generate here.');
+      return;
+    }
+    view.dispatch({ changes: { from: answer.at, insert: answer.text }, selection: { anchor: answer.at + 1 }, effects: EditorView.scrollIntoView(answer.at, { y: 'center' }), userEvent: 'generate' });
+  };
+
+  const findUsages = (view: EditorView) => {
+    const word = wordAt(view, view.state.selection.main.head);
+    if (!word) return false;
+    const text = view.state.sliceDoc(word.from, word.to);
+    if (options.findInProject) options.findInProject(text);
+    return true;
+  };
+
+  const copyReference = async (view: EditorView) => {
+    const answer = await client.request<{ clipboard?: string } | null>('qualifiedName', { path, text: view.state.doc.toString() }).catch(() => null);
+    const word = wordAt(view, view.state.selection.main.head);
+    const member = word ? view.state.sliceDoc(word.from, word.to) : '';
+    const reference = answer?.clipboard ? answer.clipboard + (member && !answer.clipboard.endsWith(`.${member}`) && /^[a-z]/.test(member) ? `#${member}` : '') : path;
+    await navigator.clipboard.writeText(reference);
+    flash(view, `Copied ${reference}`);
+  };
+
+  /* --- the editor's own menu, on a right click --- */
+  const contextMenu = EditorView.domEventHandlers({
+    contextmenu(event, view) {
+      event.preventDefault();
+      const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+      // A right click outside the selection moves the caret there first, as every editor does.
+      const sel = view.state.selection.main;
+      if (pos !== null && (pos < sel.from || pos > sel.to)) view.dispatch({ selection: { anchor: pos } });
+      const hasWord = Boolean(wordAt(view, view.state.selection.main.head));
+      const item = (label: string, hint: string, run: () => unknown, enabled = true): MenuEntry => ({ label, hint, run, enabled });
+      showMenu(view, event.clientX, event.clientY, [
+        item('Go to Declaration', '⌘B', () => goToDefinition(view, view.state.selection.main.head), hasWord && can('definition')),
+        item('Find Usages', '⌥F7', () => findUsages(view), hasWord && Boolean(options.findInProject)),
+        item('Highlight Usages in File', '', () => view.dispatch({ selection: view.state.selection }), hasWord && can('references')),
+        'separator',
+        {
+          label: 'Refactor',
+          hint: '',
+          enabled: can('rename'),
+          submenu: [item('Rename…', '⇧F6', () => rename(view), hasWord)],
+        },
+        {
+          label: 'Generate…',
+          hint: '',
+          enabled: can('generate'),
+          submenu: [
+            item('Constructor', '', () => generate(view, 'constructor')),
+            item('Getter', '', () => generate(view, 'getters')),
+            item('Setter', '', () => generate(view, 'setters')),
+            item('Getter and Setter', '', () => generate(view, 'accessors')),
+            item('toString()', '', () => generate(view, 'toString')),
+            item('equals() and hashCode()', '', () => generate(view, 'equals')),
+          ],
+        },
+        'separator',
+        item('Reformat Code', '⌥⌘L', () => format(view), can('format')),
+        item('Optimize Imports', '⌃⌥O', () => optimizeImports(view), can('optimizeImports')),
+        'separator',
+        item('Copy Reference', '⌥⇧⌘C', () => copyReference(view), can('qualifiedName')),
+        item('Cut', '⌘X', () => document.execCommand('cut'), !view.state.selection.main.empty),
+        item('Copy', '⌘C', () => document.execCommand('copy'), !view.state.selection.main.empty),
+        item('Paste', '⌘V', async () => {
+          const text = await navigator.clipboard.readText();
+          view.dispatch(view.state.replaceSelection(text));
+        }),
+        'separator',
+        {
+          label: 'Folding',
+          hint: '',
+          enabled: true,
+          submenu: [item('Expand All', '⌘⇧+', () => unfoldAll(view)), item('Collapse All', '⌘⇧−', () => foldAll(view))],
+        },
+      ]);
+      return true;
+    },
+  });
 
   const format = async (view: EditorView) => {
     if (!can('format')) return false;
@@ -441,6 +611,19 @@ export function languageSupport(options: SupportOptions): Extension {
     return true;
   };
 
+  extensions.push(linkField, linkHover, contextMenu);
+  extensions.push(
+    ViewPlugin.fromClass(
+      class {
+        constructor(readonly view: EditorView) {
+          if (can('definition')) focusedNavigators.set(view, () => goToDefinition(view, view.state.selection.main.head));
+        }
+        destroy() {
+          focusedNavigators.delete(this.view);
+        }
+      },
+    ),
+  );
   extensions.push(
     EditorView.domEventHandlers({
       mousedown(event, view) {
@@ -461,6 +644,12 @@ export function languageSupport(options: SupportOptions): Extension {
         { key: 'Mod-b', run: (view) => (void goToDefinition(view, view.state.selection.main.head), true) },
         { key: 'Shift-Alt-f', run: (view) => (void format(view), true) },
         { key: 'Mod-Alt-l', run: (view) => (void format(view), true) },
+        { key: 'Shift-F6', run: (view) => (void rename(view), true) },
+        { key: 'Ctrl-Alt-o', run: (view) => (void optimizeImports(view), true) },
+        { key: 'Alt-F7', run: (view) => findUsages(view) },
+        { key: 'Alt-Shift-Mod-c', run: (view) => (void copyReference(view), true) },
+        { key: 'Mod-Shift-=', run: (view) => unfoldAll(view) },
+        { key: 'Mod-Shift--', run: (view) => foldAll(view) },
         ...closeBracketsKeymap,
         ...completionKeymap,
         ...foldKeymap,
@@ -471,6 +660,24 @@ export function languageSupport(options: SupportOptions): Extension {
 
   return extensions;
 }
+
+/**
+ * Go to Declaration for the code editor that has the focus. The app's menu
+ * owns ⌘B (the sidebar); when a code editor is focused it means this instead,
+ * as it does in IntelliJ.
+ */
+export function goToDeclarationInFocusedEditor(): boolean {
+  const active = document.activeElement as HTMLElement | null;
+  if (!active?.closest('.cm-editor')) return false;
+  for (const [view, go] of focusedNavigators) {
+    if (view.hasFocus) {
+      void go();
+      return true;
+    }
+  }
+  return false;
+}
+const focusedNavigators = new Map<EditorView, () => Promise<boolean>>();
 
 /** What the window around an editor can ask of it: the Format button, say. */
 export const editorActions = new Map<string, { format(): Promise<boolean>; language: string }>();
@@ -694,4 +901,103 @@ function guideLine(levels: number, unit: number, active: number): Decoration {
     guideCache.set(key, deco);
   }
   return deco;
+}
+
+/* --- a menu and a one-word question, drawn inside the editor ------------------ */
+
+type MenuEntry = { label: string; hint: string; run?: () => unknown; enabled: boolean; submenu?: MenuEntry[] } | 'separator';
+
+function closeMenus() {
+  document.querySelectorAll('.cm-menu').forEach((menu) => menu.remove());
+}
+
+/** The editor's context menu: the app's own menu look, in the window, closed by a click anywhere or Escape. */
+function showMenu(view: EditorView, x: number, y: number, entries: MenuEntry[], nested = false): HTMLElement {
+  if (!nested) closeMenus();
+  const menu = document.createElement('div');
+  menu.className = 'cm-menu';
+  for (const entry of entries) {
+    if (entry === 'separator') {
+      const line = document.createElement('div');
+      line.className = 'cm-menu-sep';
+      menu.appendChild(line);
+      continue;
+    }
+    const row = document.createElement('button');
+    row.className = `cm-menu-item${entry.submenu ? ' has-sub' : ''}`;
+    row.disabled = !entry.enabled;
+    const label = document.createElement('span');
+    label.textContent = entry.label;
+    const hint = document.createElement('kbd');
+    hint.textContent = entry.submenu ? '›' : entry.hint;
+    row.append(label, hint);
+    if (entry.submenu) {
+      row.addEventListener('mouseenter', () => {
+        menu.querySelectorAll(':scope > .cm-menu').forEach((sub) => sub.remove());
+        const box = row.getBoundingClientRect();
+        const sub = showMenu(view, box.right - 2, box.top - 4, entry.submenu!, true);
+        sub.classList.add('is-sub');
+      });
+    } else {
+      row.addEventListener('mouseenter', () => menu.querySelectorAll(':scope ~ .cm-menu.is-sub').forEach((sub) => sub.remove()));
+      row.addEventListener('click', () => {
+        closeMenus();
+        void entry.run?.();
+        view.focus();
+      });
+    }
+    menu.appendChild(row);
+  }
+  document.body.appendChild(menu);
+  // Inside the window, whichever way it has room.
+  const box = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - box.width - 6))}px`;
+  menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - box.height - 6))}px`;
+  if (!nested) {
+    const away = (event: Event) => {
+      if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
+      if (event instanceof MouseEvent && (event.target as HTMLElement).closest?.('.cm-menu')) return;
+      closeMenus();
+      window.removeEventListener('mousedown', away, true);
+      window.removeEventListener('keydown', away, true);
+    };
+    window.setTimeout(() => {
+      window.addEventListener('mousedown', away, true);
+      window.addEventListener('keydown', away, true);
+    });
+  }
+  return menu;
+}
+
+/** A small field over a word, the way IntelliJ asks for a new name in place. Resolves to the text, or null. */
+function askInline(view: EditorView, at: number, value: string, title: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const coords = view.coordsAtPos(at);
+    const box = document.createElement('div');
+    box.className = 'cm-ask';
+    const label = document.createElement('span');
+    label.textContent = title;
+    const input = document.createElement('input');
+    input.value = value;
+    box.append(label, input);
+    document.body.appendChild(box);
+    box.style.left = `${(coords?.left ?? 100) - 4}px`;
+    box.style.top = `${(coords?.bottom ?? 100) + 4}px`;
+    input.focus();
+    input.select();
+    let done = false;
+    const finish = (answer: string | null) => {
+      if (done) return;
+      done = true;
+      box.remove();
+      view.focus();
+      resolve(answer);
+    };
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') finish(input.value.trim() || null);
+      if (event.key === 'Escape') finish(null);
+      event.stopPropagation();
+    });
+    input.addEventListener('blur', () => finish(null));
+  });
 }

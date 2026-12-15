@@ -5289,3 +5289,47 @@ button.ci-toast-main { cursor: pointer; }
 .us-preview-code .us-mark { background: color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 2px; }
 .us-preview-code .us-mark.is-current { background: color-mix(in srgb, #5fb865 38%, transparent); outline: 1px solid color-mix(in srgb, #5fb865 70%, transparent); }
 .us-empty { padding: 18px; color: var(--text-faint); }
+
+/* ---- The Debug window ------------------------------------------------------------ */
+.dbg-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg-panel); font-size: var(--fs-md); }
+.dbg-head { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-bottom: 1px solid var(--border); flex: none; white-space: nowrap; }
+.dbg-title { font-weight: 600; }
+.dbg-session { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: var(--r-pill); background: var(--bg-hover); }
+.dbg-session small { color: var(--text-faint); }
+.dbg-dot { width: 7px; height: 7px; border-radius: 50%; background: #5fb865; }
+.dbg-session.is-paused .dbg-dot { background: #e5c07b; }
+.dbg-hint, .dbg-state { color: var(--text-faint); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; }
+.dbg-state { margin-left: auto; }
+.dbg-body { flex: 1; min-height: 0; display: grid; grid-template-columns: auto minmax(220px, 38%) minmax(0, 1fr); }
+.dbg-tools { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; border-right: 1px solid var(--border); }
+.dbg-tool { width: 28px; height: 26px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px; color: var(--text-dim); }
+.dbg-tool:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.dbg-tool:disabled { opacity: 0.35; }
+.dbg-sep { width: 16px; height: 1px; background: var(--border); margin: 4px 0; }
+.dbg-frames, .dbg-vars { min-height: 0; overflow: auto; }
+.dbg-frames { border-right: 1px solid var(--border); }
+.dbg-section { padding: 6px 10px 4px; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-faint); }
+.dbg-frame { display: flex; align-items: baseline; gap: 6px; padding: 3px 10px; white-space: nowrap; cursor: default; }
+.dbg-frame:hover { background: var(--bg-hover); }
+.dbg-frame.is-on { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.dbg-frame.is-library { opacity: 0.6; }
+.dbg-method { color: var(--text); }
+.dbg-where { color: var(--text-dim); font-size: var(--fs-sm); }
+.dbg-class { color: var(--text-faint); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; }
+.dbg-eval { padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.dbg-eval input { width: 100%; padding: 4px 8px; border-radius: var(--r-sm); border: 1px solid var(--border); background: var(--bg-input); color: var(--text); font-family: var(--editor-font, ui-monospace, monospace); font-size: var(--fs-sm); }
+.dbg-eval input:focus { outline: none; border-color: var(--accent); }
+.dbg-var { display: flex; align-items: baseline; gap: 6px; padding: 3px 10px; white-space: nowrap; font-family: var(--editor-font, ui-monospace, monospace); font-size: 0.92em; cursor: default; }
+.dbg-var:hover { background: var(--bg-hover); }
+.dbg-var.is-field { padding-left: 30px; }
+.dbg-chevron { width: 10px; color: var(--text-faint); display: inline-block; transition: transform 100ms; }
+.dbg-chevron.is-leaf { visibility: hidden; }
+.dbg-chevron.is-open { transform: rotate(90deg); }
+.dbg-badge { display: inline-flex; align-items: center; justify-content: center; width: 13px; height: 13px; border-radius: 3px; font-size: 8.5px; font-weight: 700; color: #fff; background: #548af7; font-family: var(--font-ui, inherit); }
+.dbg-badge.is-arg { background: #c77dbb; }
+.dbg-badge.is-field { background: #d9a343; }
+.dbg-badge.is-eval { background: #5fb865; }
+.dbg-name { color: var(--text); }
+.dbg-name::after { content: ' ='; color: var(--text-faint); }
+.dbg-value { color: #7aa6ff; overflow: hidden; text-overflow: ellipsis; }
+.dbg-empty { padding: 10px 12px; color: var(--text-faint); font-size: var(--fs-sm); white-space: normal; }

@@ -869,7 +869,7 @@
         ib('metricsBtn', 'gauge', 'Metrics', tabIsOn('a:metrics') ? 'on' : '', !up) +
         '<span class="sep"></span>' +
         ib('shell', 'terminal', 'A terminal in this folder, with this JDK') +
-        (live && run.debugPort ? ib('jdb', 'debug', 'jdb — the JDK debugger, attached to this JVM on :' + run.debugPort) : '') +
+        (live && run.debugPort ? ib('debugger', 'debug', 'Debugger: breakpoints, stack and variables of this JVM on :' + run.debugPort) + ib('jdb', 'terminal', 'jdb in a terminal, attached to this JVM on :' + run.debugPort) : '') +
         ib('ask', 'claude', 'Ask Claude about this run', '', !run) +
         ib('cfg', 'gear', 'Run configuration', state.tab === 'config' ? 'on' : '') +
         tabs +
@@ -910,6 +910,7 @@
     // A restart keeps the debugger if this run had one.
     if ((el = $('restart'))) el.onclick = function () { state.restarting[app.dir] = Boolean(run.debugPort); stop(run); draw(); };
     if ((el = $('jdb'))) el.onclick = function () { debuggerFor(app, run); };
+    if ((el = $('debugger'))) el.onclick = function () { host.emit('openDebugger', { id: run.id }); };
     if ((el = $('shell'))) el.onclick = function () { shell(app); };
     if ((el = $('ask'))) el.onclick = function () { ask(run); };
     if ((el = $('url'))) el.onclick = function () { host.emit('copy', { text: el.textContent }); say('Copied ' + el.textContent); };

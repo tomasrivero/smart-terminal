@@ -368,6 +368,9 @@ function Frame({
           // repository or a project, not about the disk.
           const wanted = normalisePath(message.payload.path);
           if (wanted === root || wanted.startsWith(`${root}/`)) revealFile(root, wanted);
+        } else if (message.name === 'openDebugger' && view.from === 'spring-boot') {
+          // The Debug window, as a tab beside this panel: part of Services, and movable out of it.
+          void import('../lib/debug').then((m) => m.showDebugPanel(null));
         } else if (message.name === 'openLocal' && view.from === 'spring-boot') {
           // A running service in the browser: only ever http(s)://localhost:<port><path> —
           // the panel names a port and a path, never an address.

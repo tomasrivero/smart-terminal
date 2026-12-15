@@ -214,6 +214,16 @@ contextBridge.exposeInMainWorld('api', {
     },
   },
   /** What language extensions need from the disk, asked for by the explorer on their behalf. */
+  debug: {
+    breakpoints: (list) => ipcRenderer.invoke('debug:breakpoints', { list }),
+    command: (args) => ipcRenderer.invoke('debug:command', args),
+    sessions: () => ipcRenderer.invoke('debug:sessions'),
+    onEvent: (fn) => {
+      const listener = (_e, payload) => fn(payload);
+      ipcRenderer.on('debug:event', listener);
+      return () => ipcRenderer.removeListener('debug:event', listener);
+    },
+  },
   lang: {
     heads: (items) => ipcRenderer.invoke('lang:heads', { items }),
     probe: (dirs, names) => ipcRenderer.invoke('lang:probe', { dirs, names }),

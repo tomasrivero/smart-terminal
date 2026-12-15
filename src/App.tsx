@@ -10,6 +10,7 @@ import { BackgroundTasks } from './components/BackgroundTasks';
 import { SearchEverywhere } from './components/SearchEverywhere';
 import { ClassDiagram } from './components/ClassDiagram';
 import { DiffDialog } from './components/DiffDialog';
+import { listenToDebugger } from './lib/debug';
 import { goToDeclarationInFocusedEditor } from './lib/languages/editorSupport';
 import { findLeaf } from './state/layout';
 import { GIT_TAB } from './state/types';
@@ -42,6 +43,8 @@ export function App() {
   const appearanceOpen = useStore((s) => s.appearanceOpen);
   const updatePanelOpen = useStore((s) => s.updatePanelOpen);
 
+  // Breakpoints reach the debugger, and a stop opens the Debug window.
+  useEffect(() => listenToDebugger(), []);
   useEffect(() => {
     useStore.getState().init();
   }, []);

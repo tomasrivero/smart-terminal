@@ -470,6 +470,21 @@ export interface RosterEntry {
   groupId: string | null;
 }
 
+/** What the debugger says happened. */
+export interface DebugEvent {
+  type: 'attached' | 'paused' | 'resumed' | 'detached' | 'output' | 'error';
+  runId: string;
+  name?: string;
+  port?: number;
+  thread?: string;
+  className?: string;
+  method?: string;
+  line?: number;
+  reason?: string;
+  text?: string;
+  message?: string;
+}
+
 export interface SearchOptions {
   query: string;
   regex?: boolean;
@@ -1251,6 +1266,21 @@ declare global {
         cancel(id: string): Promise<{ ok: boolean }>;
         dismiss(id: string): Promise<{ ok: boolean }>;
         onChanged(fn: (task: BuildTask | { id: string; gone: true }) => void): () => void;
+      };
+      debug: {
+        breakpoints(list: Array<{ className: string; line: number }>): Promise<{ ok: boolean; sessions?: number }>;
+        command(args: { runId?: string; action: string; expr?: string; count?: number }): Promise<{
+          ok: boolean;
+          error?: string;
+          text?: string;
+          value?: string;
+          note?: string | null;
+          frames?: Array<{ index: number; className: string; method: string; file: string; line: number | null }>;
+          variables?: Array<{ name: string; value: string; kind: string }>;
+          fields?: Array<{ name: string; value: string }>;
+        }>;
+        sessions(): Promise<{ ok: boolean; sessions: Array<{ runId: string; name: string; port: number; paused: unknown }> }>;
+        onEvent(fn: (payload: DebugEvent) => void): () => void;
       };
       lang: {
         heads(items: Array<{ path: string; mtimeMs?: number }>): Promise<{

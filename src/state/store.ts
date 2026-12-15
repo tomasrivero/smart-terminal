@@ -192,6 +192,7 @@ export function panelLabel(panel: Panel | undefined | null): string {
   if (panel?.kind === 'housekeeping') return 'Housekeeping';
   if (panel?.kind === 'settings') return 'Settings';
   if (panel?.kind === 'usages') return 'Find';
+  if (panel?.kind === 'debug') return 'Debug';
   if (panel?.kind === 'extension') return panel.title;
   const root = panel?.kind === 'files' ? panel.root : '';
   return root.split('/').filter(Boolean).pop() ?? 'section';
@@ -779,6 +780,8 @@ interface State {
   openSettingsTab(): void;
   /** The Find window, as a tab; placed by whoever opens it. */
   openUsagesPanel(): void;
+  /** A tool window (Find, Debug) as a tab, once; placed by whoever opens it. */
+  openToolPanel(kind: 'usages' | 'debug'): void;
   /** The tab the last open asked for; the panel reads it on mount and when it changes, then clears it. */
   housekeepingTab: 'sessions' | 'worktrees' | 'app' | 'health' | 'log' | null;
   clearHousekeepingTab(): void;
@@ -3577,12 +3580,21 @@ export const useStore = create<State>((set, get) => ({
   },
 
   openUsagesPanel() {
+    get().openToolPanel('usages');
+  },
+
+  openToolPanel(kind) {
     const state = get();
-    if (Object.values(state.panels).some((panel) => panel.kind === 'usages')) return;
+    const existing = Object.values(state.panels).find((panel) => panel.kind === kind);
+    if (existing) {
+      // Minimized: brought back rather than made twice.
+      if (!allLeaves(state.layout).some((leaf) => leaf.tabs.includes(existing.id))) get().restoreMinimized(existing.id);
+      return;
+    }
     const panelId = crypto.randomUUID();
     const targetLeafId = state.activeLeafId || allLeaves(state.layout)[0]?.id;
     set((prev) => {
-      const panels = { ...prev.panels, [panelId]: { id: panelId, kind: 'usages' as const } };
+      const panels = { ...prev.panels, [panelId]: { id: panelId, kind } };
       const target = landingLeaf(prev.layout, targetLeafId);
       if (!target) {
         const leaf = makeLeaf([panelId]);

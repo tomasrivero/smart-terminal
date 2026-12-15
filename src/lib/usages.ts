@@ -77,7 +77,7 @@ function showPanel(filesPanelId: string) {
     if (leaf) store.focusPanel(leaf.id, existing.id);
     return;
   }
-  store.openUsagesPanel();
+  store.openToolPanel('usages');
   const after = useStore.getState();
   const opened = Object.values(after.panels).find((panel) => panel.kind === 'usages');
   const filesLeaf = leafOfTab(after.layout, filesPanelId);

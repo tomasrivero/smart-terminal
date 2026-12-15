@@ -3726,6 +3726,34 @@ var provider = {
     return { packageName: model.packageName || '', usages: out };
   },
 
+  /**
+   * The class a line belongs to, as the JVM names it (`a.b.Outer$Inner`): what
+   * a debugger needs to set a breakpoint on that line.
+   */
+  classAt: function (params) {
+    var model = parse(params.text || '', params.path || '').run({});
+    var text = params.text || '';
+    var lines = params.lines || [params.line];
+    var starts = [0];
+    for (var i = 0; i < text.length; i += 1) if (text.charCodeAt(i) === 10) starts.push(i + 1);
+    var pkg = model.packageName ? model.packageName + '.' : '';
+    return lines.map(function (line) {
+      var at = starts[Math.max(0, Math.min(starts.length - 1, line - 1))];
+      while (at < text.length && (text[at] === ' ' || text[at] === '\t')) at += 1;
+      var chain = [];
+      var walk = function (symbols) {
+        symbols.forEach(function (s) {
+          if (!/^(class|interface|enum|record|annotation)$/.test(s.kind) || at < s.from || at > s.to) return;
+          chain.push(s.name);
+          walk(s.children);
+        });
+      };
+      walk(model.symbols);
+      if (!chain.length && model.symbols[0]) chain.push(model.symbols[0].name);
+      return chain.length ? pkg + chain.join('$') : null;
+    });
+  },
+
   /** The qualified name of the type in a file, for "Copy Reference". */
   qualifiedName: function (params) {
     var d = describe(params.path, params.text);

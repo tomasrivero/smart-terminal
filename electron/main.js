@@ -348,9 +348,14 @@ const kubeStreamOwners = new Map();
  * nobody can see is a port taken for no reason. Every window is told every
  * change; a panel keeps the runs that are under its own folder.
  */
+/** The debugger behind the editor's breakpoints: attaches itself to every run started with Debug. */
+const debuggers = new (require('./java-debugger').Debuggers)({ send: (channel, payload) => send(channel, payload) });
 const springRuns = new spring.Runs({
   onOutput: (payload) => send('spring:output', payload),
-  onState: (payload) => send('spring:state', payload),
+  onState: (payload) => {
+    send('spring:state', payload);
+    debuggers.onRunState(payload);
+  },
   scratch: path.join(app.getPath('userData'), 'spring-boot'),
 });
 let springConfigs = null;
@@ -2492,6 +2497,10 @@ function registerIpc() {
     dataDir: app.getPath('userData'),
     env: async () => ({ ...process.env, PATH: await require('./cli-env').resolvedPath().catch(() => process.env.PATH) }),
   });
+  ipcMain.handle('debug:breakpoints', (_e, { list } = {}) => debuggers.setBreakpoints(list));
+  ipcMain.handle('debug:command', (_e, args = {}) => debuggers.command(args));
+  ipcMain.handle('debug:sessions', () => ({ ok: true, sessions: debuggers.list() }));
+
   ipcMain.handle('lang:librarySource', async (_e, { names, from } = {}) => {
     try {
       return await librarySources.open({ names: Array.isArray(names) ? names.slice(0, 20) : [], from: typeof from === 'string' ? from : null });
@@ -4545,6 +4554,7 @@ function retireLegacyWorkspace() {
  */
 let springStopped = false;
 app.on('will-quit', () => {
+  debuggers.closeAll();
   // The phones are told the computer is going, rather than left to time out.
   remoteServer?.stop('Smart Terminal quit on the computer.');
   kubeStreams.stopAll();

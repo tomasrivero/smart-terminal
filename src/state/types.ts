@@ -339,8 +339,14 @@ export interface UsagesPanel {
   kind: 'usages';
 }
 
+/** The Debug window: the stack, the variables and the controls of a stopped program. */
+export interface DebugPanel {
+  id: string;
+  kind: 'debug';
+}
+
 /** What a section can hold besides a terminal. */
-export type Panel = FilePanel | MonitorPanel | ExtensionsPanel | ExtensionViewPanel | HousekeepingPanel | SettingsPanel | UsagesPanel;
+export type Panel = FilePanel | MonitorPanel | ExtensionsPanel | ExtensionViewPanel | HousekeepingPanel | SettingsPanel | UsagesPanel | DebugPanel;
 
 /**
  * Git's place in the content row. A file path is always absolute, so this can

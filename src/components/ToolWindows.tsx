@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { asFilePanel, useStore } from '../state/store';
 import { Popover } from './Popover';
 import { useIsBuildProject } from './LanguageViews';
-import { MkItem, MkMenu, MkSep } from './MenuKit';
+import { MkItem, MkMenu, MkSep, MkSub } from './MenuKit';
+import { openAsProject, openProjectStructure, pickAndOpenProject } from '../lib/projectStructure';
 import { allLeaves, leafOfTab } from '../state/layout';
 import { openServices } from '../lib/languages/services';
 import { frontFilesPanel } from '../lib/fileActions';
@@ -215,6 +216,10 @@ export function ToolWindowTop() {
   };
   const more = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const [recents, setRecents] = useState<import('../global').RecentProject[]>([]);
+  useEffect(() => {
+    if (open) void window.api.project.recents().then((answer) => setRecents(answer.recents));
+  }, [open]);
   const items: Array<[Side, string, string]> = [
     ['project', 'Project', 'Project — the folder\'s tree'],
     ['commit', 'Commit', 'Commit — the changes, and the message'],
@@ -245,6 +250,16 @@ export function ToolWindowTop() {
       {open && (
         <Popover anchorEl={more.current} onClose={() => setOpen(false)} menu>
           <MkMenu>
+            <MkItem icon="build" label="Open Project…" onClick={run(() => void pickAndOpenProject(null, useStore.getState().homedir))} />
+            <MkSub icon="history" label="Open Recent">
+              {recents.length ? (
+                recents.map((one) => <MkItem key={one.file} label={one.name} detail={one.file.split('/').slice(-3, -1).join('/')} onClick={run(() => void openAsProject(one.file))} />)
+              ) : (
+                <MkItem label="No recent projects" disabled onClick={() => {}} />
+              )}
+            </MkSub>
+            {id && panel?.root && <MkItem icon="build" label="Project Structure…" shortcut="⌘;" onClick={run(() => openProjectStructure(panel.root!))} />}
+            <MkSep />
             <MkItem icon="search" label="Search in Files" shortcut="⇧⌘F" disabled={!id} onClick={run(() => id && useStore.getState().patchPanel(id, { sideView: 'search', treeHidden: false }))} />
             <MkItem icon="usages" label="Find" onClick={run(() => toggle('usages'))} />
             <MkItem icon="git" label="Git" disabled={!id} onClick={run(() => id && void useStore.getState().openGit(id))} />

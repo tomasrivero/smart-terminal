@@ -3,6 +3,7 @@ import { Popover } from './Popover';
 import type { BuildAction, DirEntry, GitFile, IconSpec, WorkbenchContributions } from '../global';
 import { asFilePanel, useStore } from '../state/store';
 import { CodeIcon, badgeOverlay } from './CodeIcon';
+import { MARK_COLOR, MARK_LABEL, useFolderMark } from '../lib/projectStructure';
 import { MkItem, MkSep, MkSub } from './MenuKit';
 import {
   describable,
@@ -98,6 +99,8 @@ export interface RowLook {
   gitBelow: GitMark['tone'] | null;
   errors: number;
   symbols?: DescribedSymbol[];
+  markColor?: string;
+  excluded?: boolean;
 }
 
 export function useRowLook(panelId: string, entry: DirEntry, expanded: boolean): RowLook {
@@ -125,6 +128,10 @@ export function useRowLook(panelId: string, entry: DirEntry, expanded: boolean):
     look = { ...fromContent, icon: overlay && !fromContent.icon.overlay ? { ...fromContent.icon, overlay } : fromContent.icon };
   }
 
+  // Marked in Project Structure (Mark Directory as): said beside the name, in its colour.
+  const mark = useFolderMark(entry.isDirectory ? root : '', entry.path);
+  if (mark) look = { ...(look ?? { icon: null }), hint: [MARK_LABEL[mark].replace(' Root', '').toLowerCase(), look?.hint && !/sources|tests|resources/i.test(look.hint) ? look.hint : null].filter(Boolean).join(' · '), markColor: MARK_COLOR[mark], excluded: mark === 'excluded' };
+
   let git: GitMark | null = null;
   let gitBelow: GitMark['tone'] | null = null;
   if (style.explorerGit && files.length) {
@@ -142,6 +149,8 @@ export function useRowLook(panelId: string, entry: DirEntry, expanded: boolean):
     gitBelow,
     errors: look?.errors ?? 0,
     symbols: style.explorerMembers ? look?.symbols : undefined,
+    markColor: look?.markColor,
+    excluded: look?.excluded,
   };
 }
 

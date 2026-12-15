@@ -23,6 +23,7 @@ import { mediaKind, mediaUrl, type MediaKind } from '../lib/media';
 import { CodeIcon } from './CodeIcon';
 import { MkHeading, MkItem, MkMenu, MkSep, MkSub } from './MenuKit';
 import { findUsages } from '../lib/usages';
+import { MARK_COLOR, MARK_LABEL, excludedGlobs, isBuildFile, markFolder, openAsProject, openProjectInPanel, openProjectStructure, pickAndOpenProject, useFolderMark } from '../lib/projectStructure';
 import { CodeAssistanceButton } from './ToolWindows';
 import { canDiagram } from './ClassDiagram';
 import {
@@ -681,6 +682,11 @@ function ChooseFolder({ panelId }: { panelId: string }) {
   useEffect(() => {
     void window.api.history.recentFolders(12).then(setRecent, () => setRecent([]));
   }, []);
+  // Projects opened before (Open as Project), IntelliJ's Open Recent.
+  const [projects, setProjects] = useState<import('../global').RecentProject[]>([]);
+  useEffect(() => {
+    void window.api.project.recents().then((answer) => setProjects(answer.recents), () => setProjects([]));
+  }, []);
 
   const short = (path: string) => (path.startsWith(homedir) ? `~${path.slice(homedir.length)}` : path);
   const working = folders.map((entry) => entry.split('\u0000') as [string, string]);
@@ -706,9 +712,39 @@ function ChooseFolder({ panelId }: { panelId: string }) {
         </div>
         <div className="files-no-folder-body">
           <p>You have not yet opened a folder.</p>
-          <button className="primary-btn files-open-folder" onClick={() => void openFolder()}>
-            Open Folder
-          </button>
+          <div className="files-open-row">
+            <button className="primary-btn files-open-folder" onClick={() => void openFolder()}>
+              Open Folder
+            </button>
+            <button className="ghost-btn files-open-folder" title="A folder with a pom.xml or a Gradle build, opened as a project: its modules imported" onClick={() => void pickAndOpenProject(panelId, homedir)}>
+              Open Project
+            </button>
+          </div>
+          {projects.length > 0 && (
+            <>
+              <p className="files-no-folder-label">Recent Projects</p>
+              <div className="files-choose-list">
+                {projects.map((one) => (
+                  <div key={one.file} className="recent-project">
+                    <button className="menu-item" title={one.file} onClick={() => void openProjectInPanel(panelId, one.file)}>
+                      <span className="recent-project-name">
+                        <span className="recent-project-badge">{one.name.slice(0, 2).toUpperCase()}</span>
+                        {one.name}
+                      </span>
+                      <kbd>{short(one.file.slice(0, one.file.lastIndexOf('/')))}</kbd>
+                    </button>
+                    <button
+                      className="recent-project-x"
+                      title="Remove from Recent Projects"
+                      onClick={() => void window.api.project.forget(one.file).then((answer) => setProjects(answer.recents))}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
           {working.length > 0 && (
             <>
               <p className="files-no-folder-label">Where your sessions are working</p>
@@ -1098,7 +1134,8 @@ function SearchView({ panelId, root }: { panelId: string; root: string }) {
     wholeWord: state.wholeWord,
     regex: state.regex,
     include: state.include,
-    exclude: state.exclude,
+    // Folders marked Excluded in Project Structure are never searched, as in IntelliJ.
+    exclude: [state.exclude, ...excludedGlobs(root)].filter(Boolean).join(', '),
   };
 
   useEffect(() => {
@@ -1403,6 +1440,7 @@ function EntryMenu({
   const layout = useStore((s) => s.layout);
   const root = useStore((s) => asFilePanel(s.panels[panelId])?.root ?? null);
   const iconStyle = useStore((s) => s.settings.fileIcons);
+  const folderMark = useFolderMark(root ?? '', entry.path);
   const dirty = useStore((s) => {
     const b = s.buffers[entry.path] as { text?: string; savedText?: string } | undefined;
     return Boolean(b && b.text !== b.savedText);
@@ -1558,6 +1596,14 @@ function EntryMenu({
             <MkItem key={item.id} icon={icon(item)} label={menuTitle(item, entry)} onClick={() => pick(item)} />
           ))}
         </MkSub>
+        {!entry.isDirectory && isBuildFile(entry.name) && (
+          <MkItem
+            icon="build"
+            label="Open as Project"
+            detail="imports its modules"
+            onClick={act(() => void openAsProject(entry.path, leafId))}
+          />
+        )}
         {!entry.isDirectory && <MkItem icon="open" label="Open" shortcut="⏎" onClick={act(() => openFile(panelId, entry.path))} />}
         <MkSep />
 
@@ -1613,6 +1659,28 @@ function EntryMenu({
         <ContributedSections items={otherItems} entry={entry} workbench={workbench} onPick={pick} />
         <MkSep />
         <MkItem icon="trash" label="Delete…" shortcut="⌫" danger onClick={act(onTrash)} />
+        {entry.isDirectory && root && entry.path.startsWith(`${root}/`) && (
+          <MkSub icon="folder" label="Mark Directory as">
+            {(['sources', 'tests', 'resources', 'test-resources', 'excluded'] as const).map((mark) => (
+              <MkItem
+                key={mark}
+                icon={<span className="mark-dot" style={{ background: MARK_COLOR[mark] }} />}
+                label={MARK_LABEL[mark]}
+                checked={folderMark === mark}
+                onClick={act(() => void markFolder(root, entry.path, mark))}
+              />
+            ))}
+            {folderMark && (
+              <>
+                <MkSep />
+                <MkItem label={`Unmark as ${MARK_LABEL[folderMark]}`} onClick={act(() => void markFolder(root, entry.path, null))} />
+              </>
+            )}
+          </MkSub>
+        )}
+        {root && (
+          <MkItem icon="build" label="Project Structure…" shortcut="⌘;" onClick={act(() => openProjectStructure(root, entry.isDirectory ? 'modules' : 'project'))} />
+        )}
 
         {runItems.length > 0 && <MkSep />}
         {runItems.map((item) => (
@@ -2683,7 +2751,7 @@ function Row({
     if (problem) tell(panelId, problem);
   };
 
-  const rowClass = `files-row${picked ? ' is-picked' : ''}${isOpen ? ' is-open' : ''}${entry.noise ? ' is-noise' : ''}${dragging ? ' is-dragging' : ''}${matched ? ' is-match' : ''}`;
+  const rowClass = `files-row${picked ? ' is-picked' : ''}${isOpen ? ' is-open' : ''}${entry.noise || look.excluded ? ' is-noise' : ''}${look.excluded ? ' is-excluded' : ''}${dragging ? ' is-dragging' : ''}${matched ? ' is-match' : ''}`;
   const rowStyle = { paddingLeft: 6 + depth * 12 };
   const onContextMenu = (event: React.MouseEvent) => {
     event.preventDefault();
@@ -2751,7 +2819,7 @@ function Row({
             {look.label}
           </span>
         )}
-        {look.hint && !renaming && <span className="files-hint">{look.hint}</span>}
+        {look.hint && !renaming && <span className="files-hint" style={look.markColor ? { color: look.markColor } : undefined}>{look.hint}</span>}
         {look.errors > 0 && <span className="files-errors" title={`${look.errors} error${look.errors === 1 ? '' : 's'} in this file`}>{look.errors}</span>}
         {look.git && <GitLetter mark={look.git} />}
         {!look.git && entry.isDirectory && look.gitBelow && <span className={`files-git-dot is-${look.gitBelow}`} title="Changes inside" />}

@@ -11,6 +11,10 @@ import { SearchEverywhere } from './components/SearchEverywhere';
 import { ClassDiagram } from './components/ClassDiagram';
 import { DiffDialog } from './components/DiffDialog';
 import { listenToDebugger } from './lib/debug';
+import { ProjectStructureDialog } from './components/ProjectStructureDialog';
+import { openProjectStructure } from './lib/projectStructure';
+import { frontFilesPanel } from './lib/fileActions';
+import { asFilePanel as asFiles } from './state/store';
 import { CodeRail } from './components/ToolWindows';
 import { goToDeclarationInFocusedEditor } from './lib/languages/editorSupport';
 import { findLeaf } from './state/layout';
@@ -46,6 +50,19 @@ export function App() {
 
   // Breakpoints reach the debugger, and a stop opens the Debug window.
   useEffect(() => listenToDebugger(), []);
+  // ⌘; — Project Structure of the folder in front, as in IntelliJ.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.key !== ';') return;
+      const id = frontFilesPanel();
+      const root = id ? asFiles(useStore.getState().panels[id])?.root : null;
+      if (!root) return;
+      event.preventDefault();
+      openProjectStructure(root);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   useEffect(() => {
     useStore.getState().init();
   }, []);
@@ -167,6 +184,7 @@ export function App() {
       <SearchEverywhere />
       <ClassDiagram />
       <DiffDialog />
+      <ProjectStructureDialog />
       <div className="workbench">
         {settings.sidebarVisible ? (
           <>

@@ -33,6 +33,9 @@ export interface EntryLook {
   errors?: number;
   /** The file's members, for showing its structure under it. */
   symbols?: DescribedSymbol[];
+  /** Marked in Project Structure: the colour of its mark, and whether it is Excluded. */
+  markColor?: string;
+  excluded?: boolean;
 }
 
 export interface DescribedSymbol {

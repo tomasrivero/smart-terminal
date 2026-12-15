@@ -221,6 +221,8 @@ export interface FilePanel {
   find?: string;
   /** Which view the side column shows: the folder's files, or a search inside them. */
   sideView?: 'explorer' | 'search' | 'outline' | 'commit';
+  /** Opened as a project from this build file (Open as Project): its modules, ../ ones too, are the project. */
+  projectFile?: string | null;
   /** The side column folded away (IntelliJ's Project button hides its window). */
   treeHidden?: boolean;
   /** Structure shown under the side view, as IntelliJ stacks it under Commit. */

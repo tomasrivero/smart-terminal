@@ -214,6 +214,18 @@ contextBridge.exposeInMainWorld('api', {
     },
   },
   /** What language extensions need from the disk, asked for by the explorer on their behalf. */
+  project: {
+    get: (root) => ipcRenderer.invoke('project:get', { root }),
+    set: (root, patch) => ipcRenderer.invoke('project:set', { root, patch }),
+    modules: (root) => ipcRenderer.invoke('project:modules', { root }),
+    sdks: () => ipcRenderer.invoke('project:sdks'),
+    addSdk: (home, name) => ipcRenderer.invoke('project:addSdk', { home, name }),
+    removeSdk: (home) => ipcRenderer.invoke('project:removeSdk', { home }),
+    recents: () => ipcRenderer.invoke('project:recents'),
+    remember: (file, name) => ipcRenderer.invoke('project:remember', { file, name }),
+    forget: (file) => ipcRenderer.invoke('project:forget', { file }),
+    buildFileIn: (dir) => ipcRenderer.invoke('project:buildFileIn', { dir }),
+  },
   debug: {
     breakpoints: (list) => ipcRenderer.invoke('debug:breakpoints', { list }),
     command: (args) => ipcRenderer.invoke('debug:command', args),

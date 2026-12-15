@@ -125,7 +125,8 @@ export async function findUsages({
 
   const rule = languageFor(path);
   const include = rule?.extensions.length ? rule.extensions.map((ext) => `*.${ext}`).join(', ') : '';
-  const found = await window.api.files.search(root, { query: name, wholeWord: true, caseSensitive: true, regex: false, include });
+  const { excludedGlobs } = await import('./projectStructure');
+  const found = await window.api.files.search(root, { query: name, wholeWord: true, caseSensitive: true, regex: false, include, exclude: excludedGlobs(root).join(', ') });
   if (!found.ok) {
     useUsages.getState().patch(id, { loading: false, note: found.error ?? 'The search failed.' });
     return;

@@ -70,6 +70,7 @@ export function PanelTab({
   // "Files", which is neither what it is nor what it shows.
   const view = panel.kind === 'extension' ? panel : null;
   const root = panel.kind === 'files' ? panel.root : '';
+  const project = panel.kind === 'files' && panel.projectFile ? panel.projectFile : null;
   const name = monitor
     ? 'Monitor'
     : shop
@@ -173,6 +174,11 @@ export function PanelTab({
         )}
       </svg>
       <span className="tab-title">{cutName(name, nameMax)}</span>
+      {project && (
+        <span className="tab-project" title={`Opened as a project from ${project.split('/').pop()}`}>
+          project
+        </span>
+      )}
       {!monitor && !view && !shop && !housekeeping && !settings && !usages && !debug && unsaved && <span className="file-tab-dirty" title="unsaved changes" />}
       {/*
         The same two colours the Git tab uses for the same two things, so a

@@ -348,6 +348,8 @@ const kubeStreamOwners = new Map();
  * nobody can see is a port taken for no reason. Every window is told every
  * change; a panel keeps the runs that are under its own folder.
  */
+/** Project Structure (⌘;): SDKs and marked folders, per folder, on this machine. */
+const projectStructure = new (require('./project-structure').ProjectStructure)({ dataDir: app.getPath('userData') });
 /** The debugger behind the editor's breakpoints: attaches itself to every run started with Debug. */
 const debuggers = new (require('./java-debugger').Debuggers)({ send: (channel, payload) => send(channel, payload) });
 const springRuns = new spring.Runs({
@@ -2497,6 +2499,23 @@ function registerIpc() {
     dataDir: app.getPath('userData'),
     env: async () => ({ ...process.env, PATH: await require('./cli-env').resolvedPath().catch(() => process.env.PATH) }),
   });
+  ipcMain.handle('project:get', (_e, { root } = {}) => ({ ok: true, config: projectStructure.get(String(root ?? '')), sdks: projectStructure.sdks() }));
+  ipcMain.handle('project:set', (_e, { root, patch } = {}) => ({ ok: true, config: projectStructure.set(String(root ?? ''), patch ?? {}) }));
+  ipcMain.handle('project:modules', (_e, { root } = {}) => {
+    try {
+      return { ok: true, modules: projectStructure.modules(String(root ?? '')) };
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error), modules: [] };
+    }
+  });
+  ipcMain.handle('project:recents', () => ({ ok: true, recents: projectStructure.recents() }));
+  ipcMain.handle('project:remember', (_e, { file, name } = {}) => ({ ok: true, recents: projectStructure.remember(String(file ?? ''), name ? String(name) : null) }));
+  ipcMain.handle('project:forget', (_e, { file } = {}) => ({ ok: true, recents: projectStructure.forget(String(file ?? '')) }));
+  ipcMain.handle('project:buildFileIn', (_e, { dir } = {}) => ({ ok: true, file: projectStructure.buildFileIn(String(dir ?? '')) }));
+  ipcMain.handle('project:sdks', async () => ({ ok: true, detected: (await spring.jdks()).jdks ?? [], added: projectStructure.sdks() }));
+  ipcMain.handle('project:addSdk', (_e, { home, name } = {}) => projectStructure.addSdk(String(home ?? ''), name ? String(name) : null));
+  ipcMain.handle('project:removeSdk', (_e, { home } = {}) => projectStructure.removeSdk(String(home ?? '')));
+
   ipcMain.handle('debug:breakpoints', (_e, { list } = {}) => debuggers.setBreakpoints(list));
   ipcMain.handle('debug:command', (_e, args = {}) => debuggers.command(args));
   ipcMain.handle('debug:sessions', () => ({ ok: true, sessions: debuggers.list() }));
@@ -2998,7 +3017,11 @@ function registerIpc() {
       const list = (await spring.jdks()).jdks;
       const config = args.config && typeof args.config === 'object' ? args.config : {};
       const named = config.jdk ? list.find((candidate) => candidate.home === String(config.jdk)) : null;
-      const chosen = named ?? spring.chooseJdk(list, application.javaVersion);
+      // Then Project Structure's: the module's SDK, or the project's.
+      const structureRoot = projectStructure.rootOf(dir) ?? root;
+      const sdkHome = projectStructure.sdkFor(structureRoot, dir);
+      const fromStructure = sdkHome ? list.find((candidate) => candidate.home === sdkHome) ?? (fs.existsSync(path.join(sdkHome, 'bin', 'java')) ? { home: sdkHome, name: path.basename(sdkHome), version: '' } : null) : null;
+      const chosen = named ?? fromStructure ?? spring.chooseJdk(list, application.javaVersion);
       const id = randomUUID();
       const started = await springRuns.start({ id, root, app: application, config, jdk: chosen, debug: args.debug === true });
       return { ok: true, run: started };

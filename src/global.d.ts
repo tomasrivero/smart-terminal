@@ -470,6 +470,37 @@ export interface RosterEntry {
   groupId: string | null;
 }
 
+export interface RecentProject {
+  file: string;
+  name: string;
+  openedAt: number;
+}
+
+export type FolderMark = 'sources' | 'tests' | 'resources' | 'test-resources' | 'excluded';
+export interface ProjectConfig {
+  sdk: string | null;
+  languageLevel: string | null;
+  name: string | null;
+  /** By path from the root. */
+  marks: Record<string, FolderMark>;
+  /** A module's own JDK, by its path from the root. */
+  moduleSdk: Record<string, string>;
+}
+export interface ProjectModule {
+  dir: string;
+  relative: string;
+  name: string;
+  groupId: string | null;
+  artifactId: string | null;
+  version: string | null;
+  packaging: string;
+  parent: string | null;
+  javaVersion: string | null;
+  dependencies: Array<{ groupId: string; artifactId: string; version: string | null; scope: string }>;
+  modules: string[];
+  roots: Record<string, FolderMark>;
+}
+
 /** What the debugger says happened. */
 export interface DebugEvent {
   type: 'attached' | 'paused' | 'resumed' | 'detached' | 'output' | 'error';
@@ -1266,6 +1297,18 @@ declare global {
         cancel(id: string): Promise<{ ok: boolean }>;
         dismiss(id: string): Promise<{ ok: boolean }>;
         onChanged(fn: (task: BuildTask | { id: string; gone: true }) => void): () => void;
+      };
+      project: {
+        get(root: string): Promise<{ ok: boolean; config: ProjectConfig; sdks: Array<{ home: string; name: string }> }>;
+        set(root: string, patch: Partial<ProjectConfig>): Promise<{ ok: boolean; config: ProjectConfig }>;
+        modules(root: string): Promise<{ ok: boolean; error?: string; modules: ProjectModule[] }>;
+        sdks(): Promise<{ ok: boolean; detected: Array<{ home: string; name: string; version: string; vendor?: string }>; added: Array<{ home: string; name: string }> }>;
+        addSdk(home: string, name?: string | null): Promise<{ ok: boolean; error?: string; sdks?: Array<{ home: string; name: string }> }>;
+        removeSdk(home: string): Promise<{ ok: boolean; sdks: Array<{ home: string; name: string }> }>;
+        recents(): Promise<{ ok: boolean; recents: RecentProject[] }>;
+        remember(file: string, name?: string | null): Promise<{ ok: boolean; recents: RecentProject[] }>;
+        forget(file: string): Promise<{ ok: boolean; recents: RecentProject[] }>;
+        buildFileIn(dir: string): Promise<{ ok: boolean; file: string | null }>;
       };
       debug: {
         breakpoints(list: Array<{ className: string; line: number }>): Promise<{ ok: boolean; sessions?: number }>;

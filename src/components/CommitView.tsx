@@ -60,7 +60,9 @@ function StashView({ repos, onChanged }: { repos: string[]; onChanged(): void })
   const [lists, setLists] = useState<Record<string, Array<{ ref: string; subject: string; date: string }>>>({});
   const [note, setNote] = useState<{ text: string; good: boolean } | null>(null);
   const [message, setMessage] = useState('');
-  const changedRepos = useStore((s) => repos.filter((repo) => (s.repos[repo]?.files ?? []).length));
+  // A string, not a fresh array: a selector that builds a new array on every read never settles.
+  const changedKey = useStore((s) => repos.filter((repo) => (s.repos[repo]?.files?.length ?? 0) > 0).join('\u0000'));
+  const changedRepos = changedKey ? changedKey.split('\u0000') : [];
   const load = async () => {
     const next: typeof lists = {};
     for (const repo of repos) {

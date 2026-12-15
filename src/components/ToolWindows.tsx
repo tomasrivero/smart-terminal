@@ -283,6 +283,7 @@ export function ToolWindowTop() {
  * and gone over a terminal, a monitor or a plain folder.
  */
 const NO_FILES: never[] = [];
+const NO_FORCED: Record<string, 'on' | 'off'> = {};
 export function useCodeContext(): boolean {
   const front = useStore((s) => {
     const leaf = allLeaves(s.layout).find((one) => one.id === s.activeLeafId);
@@ -295,7 +296,7 @@ export function useCodeContext(): boolean {
   });
   const projectFiles = useStore((s) => s.extensions.workbench?.projectFiles ?? NO_FILES);
   const root = front?.kind === 'files' ? asFilePanel(front)?.root ?? '' : '';
-  const forced = useStore((s) => s.settings.codeAssistance ?? {});
+  const forced = useStore((s) => s.settings.codeAssistance ?? NO_FORCED);
   const isProject = useIsBuildProject(root, projectFiles);
   const toolProject = useIsBuildProject(isToolPanel(front ?? undefined) ? lastRoot : '', projectFiles);
   if (!front) return false;

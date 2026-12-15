@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { EditorState, RangeSetBuilder, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, EditorView, lineNumbers, type DecorationSet } from '@codemirror/view';
 import { syntaxHighlighting } from '@codemirror/language';
-import { useStore } from '../state/store';
+import { asFilePanel, useStore } from '../state/store';
+import { frontFilesPanel } from '../lib/fileActions';
 import { useUsages, findUsages, type UsageHit, type UsageSearch } from '../lib/usages';
 import { revealLine } from '../lib/editorReveal';
 import { editorTheme } from './Editor';
@@ -377,6 +378,48 @@ function SearchView({ search }: { search: UsageSearch }) {
   );
 }
 
+/** An empty Find window: a name to look for, and how else it fills. */
+function EmptyFind() {
+  const [name, setName] = useState('');
+  const files = frontFilesPanel();
+  const root = files ? asFilePanel(useStore.getState().panels[files])?.root ?? null : null;
+  const go = () => {
+    const wanted = name.trim();
+    if (!wanted || !files) return;
+    // Where it is declared is not known from a typed name; the search starts from the open file's language.
+    const active = asFilePanel(useStore.getState().panels[files])?.active ?? '';
+    const path = active && !active.startsWith('::') ? active : `${root}/Untitled.java`;
+    void findUsages({ filesPanelId: files, name: wanted, path, declaration: null, qualified: null });
+  };
+  return (
+    <div className="us-empty-find">
+      <div className="us-empty-title">Find Usages</div>
+      <div className="us-empty-row">
+        <input
+          autoFocus
+          placeholder={root ? 'A class, method or field name, e.g. OverviewView' : 'Open a code folder first'}
+          disabled={!root}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          onKeyDown={(event) => event.key === 'Enter' && go()}
+        />
+        <button className="primary-btn" disabled={!root || !name.trim()} onClick={go}>
+          Find
+        </button>
+      </div>
+      <ul className="us-empty-help">
+        <li>
+          In the editor: right-click a name → <b>Find Usages</b>, or <kbd>⌥F7</kbd> with the caret on it.
+        </li>
+        <li>
+          In the tree: right-click a Java file → <b>Find Usages</b> of its class.
+        </li>
+        <li>Each search stays as a tab here, grouped by kind of usage, module, package, class and method, with the code beside.</li>
+      </ul>
+    </div>
+  );
+}
+
 export function UsagesPanel() {
   const { searches, active, setActive, close } = useUsages();
   const current = searches.find((one) => one.id === active) ?? searches[searches.length - 1] ?? null;
@@ -402,7 +445,7 @@ export function UsagesPanel() {
         ))}
         {current && <span className="us-total">{current.loading ? current.progress : `${current.hits.length} ${current.hits.length === 1 ? 'result' : 'results'}`}</span>}
       </div>
-      {current ? <SearchView key={current.id} search={current} /> : <div className="us-empty">Find Usages (⌥F7) on a name shows where it is used here.</div>}
+      {current ? <SearchView key={current.id} search={current} /> : <EmptyFind />}
     </div>
   );
 }

@@ -5470,3 +5470,10 @@ button.ci-toast-main { cursor: pointer; }
 .files-side-structure .files-find { flex: none; height: auto; padding: 4px 8px 6px; }
 .files-side-structure .files-find-input { height: 26px; min-height: 0; flex: none; }
 .files-side-structure .files-tree-scroll { flex: 1; min-height: 0; overflow: auto; }
+
+.us-empty-find { padding: 18px 22px; display: flex; flex-direction: column; gap: 10px; max-width: 640px; }
+.us-empty-title { font-weight: 600; }
+.us-empty-row { display: flex; gap: 8px; }
+.us-empty-row input { flex: 1; font-family: var(--editor-font, ui-monospace, monospace); }
+.us-empty-help { margin: 4px 0 0; padding-left: 18px; color: var(--text-dim); font-size: var(--fs-sm); line-height: 1.7; }
+.us-empty-help kbd { font-family: inherit; padding: 0 4px; border: 1px solid var(--border); border-radius: 3px; }

@@ -6,6 +6,8 @@ import { Pane } from './Pane';
 
 const SASH = 6;
 const MIN_FRACTION = 0.06;
+/** A pane can be dragged down to its tab strip and no further; past that it stays there, collapsed. */
+const MIN_PIXELS = 34;
 
 export function LayoutView({ node }: { node: LayoutNode }) {
   if (node.type === 'leaf') return <Pane leaf={node} />;
@@ -30,11 +32,13 @@ function Split({ node }: { node: SplitNode }) {
       const startSizes = node.sizes.slice();
       const pairTotal = startSizes[index] + startSizes[index + 1];
 
+      // Across, a pane keeps a little width; down, only its tab strip.
+      const least = horizontal ? MIN_FRACTION : Math.min(MIN_FRACTION, MIN_PIXELS / Math.max(1, usable));
       const onMove = (moveEvent: PointerEvent) => {
         const delta = ((horizontal ? moveEvent.clientX : moveEvent.clientY) - startPos) / usable;
         const first = Math.min(
-          Math.max(startSizes[index] + delta, MIN_FRACTION),
-          pairTotal - MIN_FRACTION,
+          Math.max(startSizes[index] + delta, least),
+          pairTotal - least,
         );
         const next = startSizes.slice();
         next[index] = first;

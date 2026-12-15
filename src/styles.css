@@ -5333,3 +5333,15 @@ button.ci-toast-main { cursor: pointer; }
 .dbg-name::after { content: ' ='; color: var(--text-faint); }
 .dbg-value { color: #7aa6ff; overflow: hidden; text-overflow: ellipsis; }
 .dbg-empty { padding: 10px 12px; color: var(--text-faint); font-size: var(--fs-sm); white-space: normal; }
+
+/* IntelliJ's tool window stripe, at the foot of the activity bar. */
+.tool-stripe { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.activity.tool-window { position: relative; height: auto; min-height: 40px; flex-direction: column; gap: 1px; padding: 4px 0 3px; }
+.tool-window-label { font-size: 9px; line-height: 1; color: var(--text-faint); letter-spacing: 0.01em; }
+.activity.tool-window.is-front { background: color-mix(in srgb, var(--accent) 26%, transparent); color: var(--text); }
+.activity.tool-window.is-front .tool-window-label { color: var(--text); }
+.activity.tool-window.is-aside::before { content: ''; position: absolute; left: 1px; top: 8px; bottom: 8px; width: 2px; border-radius: 2px; background: var(--accent); }
+.tool-window-badge { position: absolute; top: 2px; right: 3px; min-width: 12px; height: 12px; padding: 0 3px; border-radius: 6px; font-size: 8px; line-height: 12px; background: var(--bg-elevated); color: var(--text-dim); border: 1px solid var(--border); }
+.tool-window-badge.is-paused { background: #e5c07b; color: #1b1b1b; border-color: transparent; }
+/* A pane dragged down to its tab strip shows only that. */
+.split-child { min-height: 0; min-width: 0; overflow: hidden; }

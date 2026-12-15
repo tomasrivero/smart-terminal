@@ -10,6 +10,7 @@ import { compactPath } from '../lib/labels';
 import { PathLabel } from './PathLabel';
 import { AccountsIcon, AppearanceIcon, ClustersIcon, ExtensionsIcon, HistoryIcon, MonitorIcon, UsageIcon, OpenInSectionIcon, RefreshIcon, CloseGlyph } from './icons';
 import { legible } from '../lib/looks';
+import { ToolWindowButtons } from './ToolWindows';
 import { useNameMax } from '../lib/useNameMax';
 
 /**
@@ -1981,6 +1982,7 @@ function ActivityBar() {
       <HousekeepingActivity />
 
       <span className="activity-spacer" />
+      <ToolWindowButtons />
 
       <button className="activity" onClick={() => setProfileEditorOpen(true)} data-tip="Accounts (⌘,)" aria-label="Accounts">
         <AccountsIcon />

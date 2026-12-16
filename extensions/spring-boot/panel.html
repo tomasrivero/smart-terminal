@@ -4,7 +4,8 @@
    * Java. Everything it knows arrives through `host.call`; everything it looks
    * like comes from the app's own tokens.
    */
-  #app { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0; }
+  /* One row: the title line is gone, and the list and the service take the whole height. */
+  #app { display: grid; grid-template-rows: minmax(0, 1fr); height: 100%; min-height: 0; }
 
   .top {
     display: flex; align-items: center; gap: 8px;
@@ -218,6 +219,19 @@
   .ib.on { background: var(--accent-soft); color: var(--accent); }
   .ib svg { display: block; }
   .bar .spacer { flex: 1; }
+  /* No application to list: the list and its divider step aside, the message takes the window. */
+  .body.is-empty { grid-template-columns: minmax(0, 1fr); }
+  .body.is-empty > #nav, .body.is-empty > #split { display: none; }
+  main.is-empty { grid-template-rows: auto minmax(0, 1fr); }
+  .bar .bar-title { font-weight: 600; font-size: 12.5px; margin-left: 6px; color: var(--text); }
+  .bar > svg { color: #6db33f; margin-left: 4px; flex: 0 0 auto; }
+  .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; min-height: 0; overflow: auto; }
+  .empty-icon { width: 54px; height: 54px; border-radius: 14px; display: flex; align-items: center; justify-content: center; color: #6db33f; background: color-mix(in srgb, #6db33f 13%, transparent); }
+  .empty-icon.is-busy { animation: run-pulse 1.2s ease-in-out infinite; }
+  .empty-title { font-size: 14px; font-weight: 600; color: var(--text); }
+  .empty-detail { max-width: 440px; font-size: 12.5px; line-height: 1.55; color: var(--text-dim); }
+  .empty-detail code { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; padding: 1px 5px; border-radius: 4px; background: var(--bg-elevated); }
+  .empty-state .btn { margin-top: 4px; }
   /* Each button's name, on hover: drawn by the panel, quicker and clearer than the system's. */
   .tip {
     position: fixed; z-index: 1000; max-width: 320px; padding: 4px 8px; border-radius: 6px; pointer-events: none;
@@ -793,8 +807,43 @@
     return dir;
   }
 
+  /*
+   * Nothing to list — still looking, an error, or no Spring Boot application
+   * in the folder: one message across the whole window, with Refresh (and,
+   * docked, the window's controls) on a single bar above it, rather than a
+   * narrow column of text beside an empty pane.
+   */
+  function drawEmpty() {
+    var main = $('main');
+    var title, detail;
+    if (state.error) { title = 'Spring Boot could not read this folder'; detail = esc(state.error); }
+    else if (state.loading) { title = 'Looking for Spring Boot applications…'; detail = ''; }
+    else {
+      title = 'No Spring Boot application in this folder';
+      detail = 'An application is a Maven or Gradle module with the Spring Boot plugin, or a class annotated <code>@SpringBootApplication</code>. ' +
+        'Open the folder that holds one, or press Refresh once it is there.';
+    }
+    main.innerHTML = '<div class="bar empty-bar">' + icon('spring', 15) + '<span class="bar-title">Services</span><span class="spacer"></span>' +
+      ib('emptyRefresh', 'refresh', state.stale ? 'The folder changed — look at it again' : 'Look at the folder again', state.stale ? 'stale' : '', state.loading) +
+      '</div>' +
+      '<div class="empty-state">' +
+        '<div class="empty-icon' + (state.loading ? ' is-busy' : '') + '">' + icon('spring', 30) + '</div>' +
+        '<div class="empty-title">' + title + '</div>' +
+        (detail ? '<div class="empty-detail">' + detail + '</div>' : '') +
+        (!state.loading ? '<button class="btn small" id="emptyRefresh2">Refresh</button>' : '') +
+      '</div>';
+    var el;
+    if ((el = $('emptyRefresh'))) el.onclick = function () { load(); };
+    if ((el = $('emptyRefresh2'))) el.onclick = function () { load(); };
+    addDock();
+  }
+
   function drawMain() {
     var main = $('main');
+    var nothing = !state.apps.length;
+    $('body').classList.toggle('is-empty', nothing);
+    main.classList.toggle('is-empty', nothing);
+    if (nothing) { drawEmpty(); return; }
     if (state.selected === '__dash__' || (!state.selected && listedApps().length)) { drawDash(); return; }
     var app = state.selected ? appById(state.selected) : null;
     if (!app) {

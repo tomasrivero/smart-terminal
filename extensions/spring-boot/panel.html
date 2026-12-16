@@ -138,9 +138,25 @@
   .a-cyan { color: var(--info, #5fb3b3); }
   .a-white { color: var(--text); }
   .a-black { color: var(--text-dim); }
-  .console-empty { padding: 28px 16px; color: var(--text-dim); line-height: 1.7; max-width: 620px; }
-  .console-empty b { color: var(--text); font-weight: 600; }
-  .console-empty code { font-family: ui-monospace, Menlo, monospace; background: var(--bg-elevated); padding: 1px 5px; border-radius: calc(var(--radius, 8px) / 2); }
+  /* Not running: a card that says what Run will do. */
+  .console-empty { margin: 22px 18px; padding: 16px 18px 14px; max-width: 560px; border: 1px solid var(--border); border-radius: var(--radius, 8px); background: color-mix(in srgb, var(--bg-elevated) 55%, transparent); color: var(--text-dim); line-height: 1.6; }
+  .console-empty code { font-family: ui-monospace, Menlo, monospace; font-size: 0.92em; background: var(--bg-elevated); color: var(--text); padding: 1px 6px; border-radius: calc(var(--radius, 8px) / 2); }
+  .ce-head { display: flex; align-items: center; gap: 12px; }
+  .ce-icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 9px; color: #6db33f; background: color-mix(in srgb, #6db33f 14%, transparent); flex: none; }
+  .ce-title { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+  .ce-title b { color: var(--text); font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ce-title span { color: var(--text-faint); font-size: 12px; }
+  .ce-actions { margin-left: auto; display: inline-flex; gap: 6px; flex: none; }
+  .ce-btn { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+  .ce-btn:hover { border-color: var(--text-faint); background: var(--bg-elevated); }
+  .ce-btn.is-run { color: #fff; background: #4fa356; border-color: #4fa356; }
+  .ce-btn.is-run:hover { background: #45924c; }
+  .ce-steps { margin: 14px 0 0; padding: 12px 0 0 0; border-top: 1px solid var(--border); list-style: none; counter-reset: step; display: grid; gap: 6px; }
+  .ce-steps li { counter-increment: step; display: flex; align-items: baseline; gap: 10px; }
+  .ce-steps li::before { content: counter(step); flex: none; width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; color: var(--text-dim); background: var(--bg-elevated); transform: translateY(-1px); }
+  .ce-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+  .ce-label { color: var(--text-faint); font-size: 12px; margin-right: 4px; }
+  .ce-note { margin: 12px 0 0; font-size: 12px; color: var(--text-faint); }
 
   /* The configuration. */
   form.config { padding: 12px 14px 24px; display: grid; grid-template-columns: minmax(90px, 150px) minmax(0, 1fr); gap: 10px 14px; align-items: start; max-width: 760px; }
@@ -1158,12 +1174,30 @@
   function drawConsole(app, run) {
     var pane = $('pane');
     if (!run) {
-      pane.innerHTML = '<div class="console-empty">Not running. <b>Run</b> starts it' +
-        (app.mainClass && configOf(app).mode === 'exec'
-          ? ' the way the IDE does: compile' + (app.module ? ' <code>' + esc(app.module) + '</code> and what it needs' : '') + ', then <code>java ' + esc(app.mainClass.split('.').pop()) + '</code>'
-          : app.module ? ' from <code>' + esc(relativeTo(state.root, app.reactor)) + '</code> with <code>-pl ' + esc(app.module) + '</code>' : '') +
-        (app.profiles && app.profiles.length ? '; the profiles it has are ' + app.profiles.map(function (p) { return '<code>' + esc(p) + '</code>'; }).join(', ') : '') +
-        '.<br><br>The console appears here, and the panel reads it: the port it takes, when it is up, and why when it is not.</div>';
+      // Not running: what Run does, step by step, and what the console will show — a card, not a paragraph.
+      var exec = app.mainClass && configOf(app).mode === 'exec';
+      var steps = exec
+        ? [(app.module ? 'Compiles <code>' + esc(app.module) + '</code> and the modules it needs' : 'Compiles the project'), 'Starts <code>java ' + esc(app.mainClass.split('.').pop()) + '</code>, the way the IDE does']
+        : app.module
+          ? ['Runs Maven from <code>' + esc(relativeTo(state.root, app.reactor)) + '</code> with <code>-pl ' + esc(app.module) + '</code>']
+          : ['Runs the build’s Spring Boot goal'];
+      pane.innerHTML = '<div class="console-empty">' +
+        '<div class="ce-head">' +
+          '<span class="ce-icon">' + icon('spring', 20) + '</span>' +
+          '<div class="ce-title"><b>' + esc(app.name) + '</b><span>Not running</span></div>' +
+          '<span class="ce-actions">' +
+            '<button class="ce-btn is-run" id="ceRun">' + icon('run', 13) + 'Run</button>' +
+            '<button class="ce-btn" id="ceDebug">' + icon('debug', 13) + 'Debug</button>' +
+          '</span>' +
+        '</div>' +
+        '<ol class="ce-steps">' + steps.map(function (step) { return '<li>' + step + '</li>'; }).join('') + '</ol>' +
+        (app.profiles && app.profiles.length
+          ? '<div class="ce-row"><span class="ce-label">Profiles</span>' + app.profiles.map(function (p) { return '<code>' + esc(p) + '</code>'; }).join('') + '</div>'
+          : '') +
+        '<p class="ce-note">The console shows up here, and the panel reads it: the port it takes, when it is up, and why when it is not.</p>' +
+      '</div>';
+      $('ceRun').onclick = function () { start(app, false); };
+      $('ceDebug').onclick = function () { start(app, true); };
       return;
     }
     pane.innerHTML = '<pre id="console"' + (state.wrap ? '' : ' class="nowrap"') + '></pre>';

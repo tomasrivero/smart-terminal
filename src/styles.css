@@ -5714,3 +5714,21 @@ body.is-col-resizing { cursor: col-resize; user-select: none; }
 .bw-link { display: inline; padding: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; font: inherit; background: none; border: none; cursor: pointer; }
 .bw-empty { padding: 24px 18px; color: var(--text-dim); font-size: var(--fs-sm); }
 .bw-empty p { margin: 0 0 6px; }
+
+/* A build's outcome where it is looked for: the module's row, the Build button, its tab. */
+.build-mark { display: inline-flex; align-items: center; flex: none; margin-left: 5px; cursor: pointer; }
+.build-mark.is-done { color: #59a869; }
+.build-mark.is-failed { color: #e5534b; }
+.build-mark.is-running { color: var(--accent); }
+.build-mark.is-running svg { animation: build-spin 0.9s linear infinite; }
+@keyframes build-spin { to { transform: rotate(360deg); } }
+.tool-window-badge.is-build-done { background: #59a869; box-shadow: 0 0 0 2px color-mix(in srgb, #59a869 30%, transparent); }
+.tool-window-badge.is-build-failed { background: #e5534b; box-shadow: 0 0 0 2px color-mix(in srgb, #e5534b 30%, transparent); }
+.tool-window-badge.is-build-running { background: var(--accent); animation: bw-pulse 1.2s ease-in-out infinite; }
+.tool-dock-tab.is-build-done .tool-dock-tab-icon { color: #59a869; }
+.tool-dock-tab.is-build-failed .tool-dock-tab-icon { color: #e5534b; }
+.tool-dock-tab.is-build-running .tool-dock-tab-icon { color: var(--accent); }
+/* A file in a project view reads as plainly as in IntelliJ: full text colour, not the dim of a folder's detail. */
+.files-row.is-view-row .files-name.is-file { color: var(--text); }
+/* A file in a project view reads as plainly as in IntelliJ: full text colour, not the dim of a folder's detail. */
+.files-row.is-view-row .files-name.is-file { color: var(--text); }

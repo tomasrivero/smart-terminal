@@ -1,4 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { BuildMark, buildWords } from './BuildMark';
+import { belongsTo, onBuildEnded, useModuleBuild } from '../lib/buildStatus';
+import { DOCK_BUILD as BUILD_TAB, showBuild as showBuildWindow } from '../lib/toolDock';
 import { startDrag } from '../lib/resize';
 import { useShallow } from 'zustand/react/shallow';
 import { asFilePanel, isDarkAppearance, useStore } from '../state/store';
@@ -264,6 +267,17 @@ export function FilesPanel({ panelId }: { panelId: string }) {
     const timer = window.setTimeout(() => setNotice(null), 4500);
     return () => window.clearTimeout(timer);
   }, [notice]);
+
+  // A build of this project ended while its window was not in front: said here, green or red, at once.
+  const buildRoot = panel?.root ?? null;
+  useEffect(() => {
+    if (!buildRoot) return;
+    return onBuildEnded((task) => {
+      if (!belongsTo(task, buildRoot, panelId) || task.status === 'cancelled') return;
+      if (asFilePanel(useStore.getState().panels[panelId])?.dockShown === BUILD_TAB) return;
+      tell(panelId, buildWords(task), task.status === 'done');
+    });
+  }, [buildRoot, panelId]);
 
   // A definition in another file: this panel opens it when it is showing the folder that file is in.
   const panelRoot = panel?.root ?? null;
@@ -2806,6 +2820,8 @@ function Row({
   const [dragging, setDragging] = useState(false);
   // What the installed languages say it is: its icon, its name, git, its members.
   const look = useRowLook(panelId, entry, expanded);
+  // The newest build run in this folder, when it is a module: marked beside its name.
+  const moduleBuild = useModuleBuild(entry.isDirectory ? entry.path : null);
   const [membersOpen, setMembersOpen] = useState(false);
   const hasMembers = Boolean(look.symbols?.length) || Boolean(nested?.length);
 
@@ -2890,6 +2906,7 @@ function Row({
           </span>
         )}
         {look.hint && !renaming && <span className="files-hint" style={look.markColor ? { color: look.markColor } : undefined}>{look.hint}</span>}
+        {entry.isDirectory && !renaming && <BuildMark task={moduleBuild} onClick={() => showBuildWindow(panelId)} />}
         {look.errors > 0 && <span className="files-errors" title={`${look.errors} error${look.errors === 1 ? '' : 's'} in this file`}>{look.errors}</span>}
         {look.git && <GitLetter mark={look.git} />}
         {!look.git && entry.isDirectory && look.gitBelow && <span className={`files-git-dot is-${look.gitBelow}`} title="Changes inside" />}

@@ -3126,6 +3126,13 @@ function packagesOf(root, rdir, files, noCompact) {
 }
 
 /** Resources: a plain folder tree (files under it, as walked). */
+/** A resource's icon, as IntelliJ draws it: Spring Boot's configuration with its leaf, other properties with a gear. */
+function resourceIcon(name) {
+  if (/^(application|bootstrap)(-[\w.-]+)?\.(ya?ml|properties)$/i.test(name)) return 'spring-config';
+  if (/\.properties$/i.test(name)) return 'properties';
+  return null;
+}
+
 function folderTree(root, rdir, files) {
   var tree = { children: Object.create(null), files: [] };
   files.forEach(function (f) {
@@ -3143,7 +3150,7 @@ function folderTree(root, rdir, files) {
       out.push({ id: 'res:' + rdir + '/' + prefix + name, label: name, icon: 'folder', path: joinRoot(root, rdir + '/' + prefix + name), isDirectory: true, children: toNodes(node.children[name], prefix + name + '/') });
     });
     node.files.forEach(function (f) {
-      out.push({ id: 'file:' + f.path, label: f.file, icon: null, path: joinRoot(root, f.path), children: null });
+      out.push({ id: 'file:' + f.path, label: f.file, icon: resourceIcon(f.file), path: joinRoot(root, f.path), children: null });
     });
     return out;
   };

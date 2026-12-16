@@ -68,6 +68,22 @@ const BY_NAME: Record<string, string> = {
   makefile: '#ff9e64',
 };
 
+/** Spring Boot's configuration — `application.yml`, `application-dev.properties`, `bootstrap.yaml` — marked as IntelliJ marks it. */
+export const isSpringConfig = (name: string) => /^(application|bootstrap)(-[\w.-]+)?\.(ya?ml|properties)$/i.test(name);
+
+export const SPRING_GREEN = '#6db33f';
+
+/** A green leaf with a power sign: Spring Boot's mark on its configuration files. */
+export function SpringConfigIcon({ size = 14 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" style={{ flex: '0 0 auto' }} aria-hidden="true">
+      <path d="M14.6 1.4C9.2 1.2 2.4 3 1.6 9.4c-.3 2.4.8 4.4 2.6 5.2 1.9.9 4.6.6 6.6-.9 3.3-2.5 4.4-7.4 3.8-12.3z" fill={SPRING_GREEN} />
+      <path d="M8.1 5.4v3.3" stroke="#fff" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M5.9 6.6a3.1 3.1 0 1 0 4.4 0" fill="none" stroke="#fff" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function colourFor(
   name: string,
   isDirectory: boolean,
@@ -112,6 +128,7 @@ export function FileIcon({
   folderStyle = 'open-shut',
 }: Props) {
   if (style === 'none') return <span style={{ width: 0, flex: '0 0 auto' }} />;
+  if (!isDirectory && isSpringConfig(name)) return <SpringConfigIcon size={size + 1} />;
 
   const colour = colourFor(name, isDirectory, style, folderColour);
   const filled = style === 'solid' || style === 'colour';

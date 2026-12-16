@@ -109,7 +109,7 @@ export const DEFAULT_SETTINGS: Settings = {
   limitPattern:
     'usage limit reached|reached your usage limit|limit will reset|out of (?:credits|usage)|rate limit exceeded',
   theme: 'system',
-  darkTheme: 'midnight',
+  darkTheme: 'intellij-dark',
   lightTheme: 'paper',
   accent: null,
   uiScale: 1,

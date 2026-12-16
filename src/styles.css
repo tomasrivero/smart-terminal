@@ -5678,3 +5678,39 @@ body.is-col-resizing { cursor: col-resize; user-select: none; }
 .cm-fold-chevron { display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center; border-radius: 3px; color: var(--text-dim); cursor: pointer; transform: rotate(-90deg); transition: transform 0.1s ease, color 0.1s ease; }
 .cm-fold-chevron.is-open { transform: none; }
 .cm-fold-chevron:hover { color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); }
+
+/* --- The Build window, docked at the foot of a folder: IntelliJ's ---------------------------- */
+.bw { display: flex; flex-direction: column; min-height: 0; height: 100%; background: var(--bg-panel); }
+.bw-head { display: flex; align-items: center; gap: 10px; height: calc(32px * var(--ui-scale)); padding: 0 6px 0 12px; border-bottom: 1px solid var(--border); flex: none; }
+.bw-title { font-weight: 600; font-size: var(--fs-sm); color: var(--text); }
+.bw-status { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--text-dim); }
+.bw-status em { font-style: normal; color: var(--text-faint); }
+.bw-status.is-done { color: #59a869; }
+.bw-status.is-failed { color: var(--danger); }
+.bw-status.is-running::before { content: ''; width: 10px; height: 10px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent); border-top-color: var(--accent); animation: bw-spin 0.8s linear infinite; }
+@keyframes bw-spin { to { transform: rotate(360deg); } }
+.bw-spacer { flex: 1; }
+.bw-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 24px; border-radius: 5px; color: var(--text-dim); }
+.bw-btn:hover { color: var(--text); background: var(--bg-hover); }
+.bw-btn[data-tip]::after { left: auto; right: 0; top: calc(100% + 6px); transform: none; }
+.bw-body { display: grid; grid-template-columns: minmax(180px, min(26%, 300px)) 1fr; flex: 1; min-height: 0; }
+.bw-list { overflow-y: auto; border-right: 1px solid var(--border); padding: 4px; }
+.bw-item { display: flex; align-items: center; gap: 8px; width: 100%; height: 26px; padding: 0 8px; border-radius: 5px; font-size: var(--fs-sm); color: var(--text-dim); text-align: left; }
+.bw-item:hover { background: var(--bg-hover); color: var(--text); }
+.bw-item.is-on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); }
+.bw-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bw-item-time { color: var(--text-faint); font-size: 11px; flex: none; }
+.bw-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--text-faint); }
+.bw-dot.is-running { background: var(--accent); animation: bw-pulse 1.2s ease-in-out infinite; }
+.bw-dot.is-done { background: #59a869; }
+.bw-dot.is-failed { background: var(--danger); }
+@keyframes bw-pulse { 50% { opacity: 0.35; } }
+.bw-out { overflow: auto; padding: 8px 12px 16px; font-family: var(--editor-font, ui-monospace, monospace); font-size: calc(var(--editor-size, 12.5px) * 0.94); line-height: 1.55; color: var(--text-dim); background: var(--code-bg, var(--bg)); }
+.bw-cmd { color: var(--text-faint); margin-bottom: 4px; }
+.bw-line { white-space: pre-wrap; word-break: break-word; }
+.bw-line.is-error { color: color-mix(in srgb, var(--danger) 85%, var(--text)); }
+.bw-line.is-warn { color: color-mix(in srgb, var(--warn) 85%, var(--text)); }
+.bw-line.is-ok { color: #59a869; }
+.bw-link { display: inline; padding: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; font: inherit; background: none; border: none; cursor: pointer; }
+.bw-empty { padding: 24px 18px; color: var(--text-dim); font-size: var(--fs-sm); }
+.bw-empty p { margin: 0 0 6px; }

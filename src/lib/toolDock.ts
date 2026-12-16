@@ -62,6 +62,27 @@ export async function toggleDockTerminal(filesId: string) {
   toggleDocked(filesId, DOCK_TERMINAL);
 }
 
+/** The Build window: the project's builds and their output, a tab of the strip. */
+export const DOCK_BUILD = '@build';
+
+/** Open it in front, as a build started from this folder does. */
+export function showBuild(filesId: string) {
+  if (!hasDock(filesId)) return;
+  useStore.getState().patchPanel(filesId, { buildOpen: true, dockShown: DOCK_BUILD });
+}
+
+export function toggleDockBuild(filesId: string) {
+  const files = asFilePanel(useStore.getState().panels[filesId]);
+  if (!files) return;
+  if (!files.buildOpen) useStore.getState().patchPanel(filesId, { buildOpen: true, dockShown: DOCK_BUILD });
+  else toggleDocked(filesId, DOCK_BUILD);
+}
+
+export function closeDockBuild(filesId: string) {
+  nextShown(filesId, DOCK_BUILD);
+  useStore.getState().patchPanel(filesId, { buildOpen: false });
+}
+
 /** Git, the same way: a tab of the strip, not of the editor. */
 export const DOCK_GIT = '@git';
 
@@ -80,7 +101,7 @@ function nextShown(filesId: string, going: string) {
   const files = asFilePanel(useStore.getState().panels[filesId]);
   if (!files || files.dockShown !== going) return;
   const tools = (files.dockTools ?? []).filter((id) => useStore.getState().panels[id]);
-  const rest = [...tools, ...(files.terminalId ? [DOCK_TERMINAL] : []), ...(files.gitOpen ? [DOCK_GIT] : [])].filter((id) => id !== going);
+  const rest = [...tools, ...(files.buildOpen ? [DOCK_BUILD] : []), ...(files.terminalId ? [DOCK_TERMINAL] : []), ...(files.gitOpen ? [DOCK_GIT] : [])].filter((id) => id !== going);
   useStore.getState().patchPanel(filesId, { dockShown: rest[rest.length - 1] ?? null });
 }
 

@@ -461,7 +461,7 @@ function EmptyFind({ root: own }: { root: string }) {
   );
 }
 
-export function UsagesPanel({ panelId }: { panelId: string }) {
+export function UsagesPanel({ panelId, actions }: { panelId: string; actions?: ReactNode }) {
   const { searches: all, active, setActive, close } = useUsages();
   // This project's searches; a Find window opened from no folder shows them all.
   const root = useStore((s) => (s.panels[panelId]?.kind === 'usages' ? (s.panels[panelId] as { root?: string }).root ?? '' : ''));
@@ -488,6 +488,7 @@ export function UsagesPanel({ panelId }: { panelId: string }) {
           </div>
         ))}
         {current && <span className="us-total">{current.loading ? current.progress : `${current.hits.length} ${current.hits.length === 1 ? 'result' : 'results'}`}</span>}
+        {actions && <span className="tool-head-actions">{actions}</span>}
       </div>
       {current ? <SearchView key={current.id} search={current} /> : <EmptyFind root={root} />}
     </div>

@@ -4,7 +4,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { asFilePanel, isDarkAppearance, useStore } from '../state/store';
 import { activeTheme, previewInkFor } from '../lib/looks';
 import type { DirEntry, SearchResult } from '../global';
-import { GIT_TAB } from '../state/types';
+import { DIFF_TAB, GIT_TAB, isDiffTab } from '../state/types';
+import { DiffTab } from './DiffTab';
 import { leafOfTab } from '../state/layout';
 import { Editor } from './Editor';
 import { revealLine } from '../lib/editorReveal';
@@ -287,7 +288,7 @@ export function FilesPanel({ panelId }: { panelId: string }) {
   const follow = useStore((s) => s.settings.codeStyle.explorerFollow);
   const activeFile = panel?.active ?? null;
   useEffect(() => {
-    if (!follow || !activeFile || activeFile === GIT_TAB) return;
+    if (!follow || !activeFile || activeFile === GIT_TAB || isDiffTab(activeFile)) return;
     void locateOpenFile(panelId, true);
   }, [follow, activeFile, panelId]);
   // Something changed under the folder: what the languages said about those files is stale.
@@ -301,8 +302,11 @@ export function FilesPanel({ panelId }: { panelId: string }) {
     };
   }, [panelRoot]);
 
+  // With the stripe, the terminal is a tab of the strip at the foot, beside Services and Find.
+  const stripe = useCodeStripe(panelId);
   if (!panel) return null;
-  const active = panel.active;
+  // With the stripe, Git is a tab of the strip below, not of the editor.
+  const active = stripe && panel.active === GIT_TAB ? (panel.open[panel.open.length - 1] ?? null) : panel.active;
 
   // Opened without a folder. Asking is better than guessing: the folders worth
   // offering are the ones sessions are actually working in.
@@ -386,10 +390,18 @@ export function FilesPanel({ panelId }: { panelId: string }) {
           }
         }}
       >
-        {(panel.open.length > 0 || panel.gitOpen) && (
+        {(panel.open.length > 0 || (panel.gitOpen && !stripe)) && (
           <div className="file-tabs">
-            {panel.gitOpen && <GitTab panelId={panelId} selected={active === GIT_TAB} />}
-            {panel.open.map((path) => (
+            {panel.gitOpen && !stripe && <GitTab panelId={panelId} selected={active === GIT_TAB} />}
+            {panel.open.map((path) => isDiffTab(path) ? (
+              <DiffFileTab
+                key={path}
+                path={path.slice(DIFF_TAB.length)}
+                selected={path === active}
+                onSelect={() => setActiveFile(panelId, path)}
+                onClose={() => closeFile(panelId, path)}
+              />
+            ) : (
               <FileTab
                 key={path}
                 path={path}
@@ -403,6 +415,8 @@ export function FilesPanel({ panelId }: { panelId: string }) {
 
         {active === GIT_TAB ? (
           <GitPanel panelId={panelId} />
+        ) : isDiffTab(active) ? (
+          <DiffTab key={active} panelId={panelId} path={(active ?? "").slice(DIFF_TAB.length)} />
         ) : active ? (
           <OpenFile
             key={active}
@@ -425,7 +439,7 @@ export function FilesPanel({ panelId }: { panelId: string }) {
           </div>
         )}
 
-        {panel.terminalId && (
+        {panel.terminalId && !stripe && (
           <>
             <TerminalResizer panelId={panelId} />
             <div className="files-terminal" style={{ height: panel.terminalHeight ?? 220 }}>
@@ -467,7 +481,7 @@ export function FilesPanel({ panelId }: { panelId: string }) {
  * shell, and typing `cd` in the shell does not move the tree. Whichever way they
  * drift, the strip has to say where the prompt you are looking at is standing.
  */
-function TerminalName({ sessionId }: { sessionId: string }) {
+export function TerminalName({ sessionId }: { sessionId: string }) {
   const cwd = useStore((s) => s.sessions[sessionId]?.cwd ?? '');
   const homedir = useStore((s) => s.homedir);
   const here = cwd.split('/').filter(Boolean).pop() ?? cwd;
@@ -488,7 +502,7 @@ function TerminalName({ sessionId }: { sessionId: string }) {
  * that is not this app. It says what it took, because a copy button that gives
  * no sign of having worked is a button people press twice.
  */
-function CopyOutput({ sessionId }: { sessionId: string }) {
+export function CopyOutput({ sessionId }: { sessionId: string }) {
   const [took, setTook] = useState<number | null>(null);
 
   return (
@@ -718,6 +732,8 @@ function ChooseFolder({ panelId }: { panelId: string }) {
     const picked = await window.api.system.pickDirectory(homedir);
     if (picked) setPanelRoot(panelId, picked);
   };
+  // What Open Project has to say: a file picked that is no build file, or a folder without one.
+  const [projectNote, setProjectNote] = useState<string | null>(null);
 
   return (
     <div className="files-panel">
@@ -739,10 +755,11 @@ function ChooseFolder({ panelId }: { panelId: string }) {
             <button className="primary-btn files-open-folder" onClick={() => void openFolder()}>
               Open Folder
             </button>
-            <button className="ghost-btn files-open-folder" title="A folder with a pom.xml or a Gradle build, opened as a project: its modules imported" onClick={() => void pickAndOpenProject(panelId, homedir)}>
+            <button className="ghost-btn files-open-folder" title="A pom.xml or build.gradle, or the folder that holds one, opened as a project: its modules imported" onClick={() => void pickAndOpenProject(panelId, homedir).then(setProjectNote)}>
               Open Project
             </button>
           </div>
+          {projectNote && <p className="form-hint">{projectNote}</p>}
           {projects.length > 0 && (
             <>
               <p className="files-no-folder-label">Recent Projects</p>
@@ -1881,7 +1898,7 @@ async function expandEverything(panelId: string) {
 async function locateOpenFile(panelId: string, quiet = false) {
   const panel = asFilePanel(useStore.getState().panels[panelId]);
   const active = panel?.active;
-  if (!panel?.root || !active || active === GIT_TAB) return;
+  if (!panel?.root || !active || active === GIT_TAB || isDiffTab(active)) return;
   if (panel.explorerView && panel.explorerView !== 'files') {
     explorerCommand(panelId, 'locate');
     return;
@@ -3115,6 +3132,29 @@ function FileTab({
   );
 }
 
+/** A diff's tab, IntelliJ's "Commit: file": the compare icon and the file's name. */
+function DiffFileTab({ path, selected, onSelect, onClose }: { path: string; selected: boolean; onSelect(): void; onClose(): void }) {
+  return (
+    <div className={`file-tab is-diff${selected ? ' is-selected' : ''}`} onMouseDown={onSelect} title={`Changes in ${path}`}>
+      <svg className="file-tab-icon" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M5.5 2.5v11M2.5 5.5 5.5 2.5l3 3M10.5 13.5v-11M7.5 10.5l3 3 3-3" />
+      </svg>
+      <span className="file-tab-name">Commit: {path.split('/').pop()}</span>
+      <button
+        className="tab-close"
+        onMouseDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          onClose();
+        }}
+        aria-label="Close diff"
+      >
+        ×
+      </button>
+    </div>
+  );
+}
+
 function OpenFile({
   panelId,
   path,
@@ -3188,7 +3228,8 @@ function OpenFile({
           </span>
         ))}
         <SymbolCrumbs path={path} />
-        {kind && (
+        {/* XML is code: edited in the editor, in the same colours as every other file, with no preview to switch to. */}
+        {kind && kind !== 'xml' && (
           <span className="file-view">
             <button className={showing === 'code' ? 'is-on' : ''} onClick={() => setShowing('code')}>
               Code
@@ -3231,8 +3272,8 @@ function OpenFile({
         </div>
       )}
 
-      <div className={`editor-wrap${kind && showing === 'both' ? ' is-split' : ''}`}>
-        {(!kind || showing !== 'preview') && (
+      <div className={`editor-wrap${kind && kind !== 'xml' && showing === 'both' ? ' is-split' : ''}`}>
+        {(!kind || kind === 'xml' || showing !== 'preview') && (
           <>
             <Editor
               path={path}
@@ -3253,7 +3294,7 @@ function OpenFile({
             <SyncButton panelId={panelId} path={path} />
           </>
         )}
-        {kind && showing !== 'code' && <Preview path={path} text={buffer.text} kind={kind} />}
+        {kind && kind !== 'xml' && showing !== 'code' && <Preview path={path} text={buffer.text} kind={kind} />}
       </div>
 
       <footer className="files-status">

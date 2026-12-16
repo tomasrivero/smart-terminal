@@ -138,9 +138,25 @@
   .a-cyan { color: var(--info, #5fb3b3); }
   .a-white { color: var(--text); }
   .a-black { color: var(--text-dim); }
-  .console-empty { padding: 28px 16px; color: var(--text-dim); line-height: 1.7; max-width: 620px; }
-  .console-empty b { color: var(--text); font-weight: 600; }
-  .console-empty code { font-family: ui-monospace, Menlo, monospace; background: var(--bg-elevated); padding: 1px 5px; border-radius: calc(var(--radius, 8px) / 2); }
+  /* Not running: a card that says what Run will do. */
+  .console-empty { margin: 22px 18px; padding: 16px 18px 14px; max-width: 560px; border: 1px solid var(--border); border-radius: var(--radius, 8px); background: color-mix(in srgb, var(--bg-elevated) 55%, transparent); color: var(--text-dim); line-height: 1.6; }
+  .console-empty code { font-family: ui-monospace, Menlo, monospace; font-size: 0.92em; background: var(--bg-elevated); color: var(--text); padding: 1px 6px; border-radius: calc(var(--radius, 8px) / 2); }
+  .ce-head { display: flex; align-items: center; gap: 12px; }
+  .ce-icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 9px; color: #6db33f; background: color-mix(in srgb, #6db33f 14%, transparent); flex: none; }
+  .ce-title { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+  .ce-title b { color: var(--text); font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ce-title span { color: var(--text-faint); font-size: 12px; }
+  .ce-actions { margin-left: auto; display: inline-flex; gap: 6px; flex: none; }
+  .ce-btn { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+  .ce-btn:hover { border-color: var(--text-faint); background: var(--bg-elevated); }
+  .ce-btn.is-run { color: #fff; background: #4fa356; border-color: #4fa356; }
+  .ce-btn.is-run:hover { background: #45924c; }
+  .ce-steps { margin: 14px 0 0; padding: 12px 0 0 0; border-top: 1px solid var(--border); list-style: none; counter-reset: step; display: grid; gap: 6px; }
+  .ce-steps li { counter-increment: step; display: flex; align-items: baseline; gap: 10px; }
+  .ce-steps li::before { content: counter(step); flex: none; width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; color: var(--text-dim); background: var(--bg-elevated); transform: translateY(-1px); }
+  .ce-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+  .ce-label { color: var(--text-faint); font-size: 12px; margin-right: 4px; }
+  .ce-note { margin: 12px 0 0; font-size: 12px; color: var(--text-faint); }
 
   /* The configuration. */
   form.config { padding: 12px 14px 24px; display: grid; grid-template-columns: minmax(90px, 150px) minmax(0, 1fr); gap: 10px 14px; align-items: start; max-width: 760px; }
@@ -285,21 +301,49 @@
   :root[data-theme='light'] .lg-pid { color: #8a4db3; }
   :root[data-theme='light'] .lg-lg { color: #0f7f78; }
 
+  /* A service's menu, on a right click: IntelliJ's Services menu. */
+  .ctx { position: fixed; z-index: 50; min-width: 250px; padding: 5px; border-radius: 9px; border: 1px solid var(--border-strong, var(--border)); background: var(--bg-elevated); box-shadow: 0 14px 38px rgba(0,0,0,0.42), 0 2px 6px rgba(0,0,0,0.25); font-size: 12.5px; color: var(--text); user-select: none; }
+  .ctx-item { display: flex; align-items: center; gap: 9px; height: 26px; padding: 0 10px 0 8px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
+  .ctx-item .ctx-ic { width: 16px; display: inline-flex; justify-content: center; color: var(--text-dim); flex: none; }
+  .ctx-item .ctx-ic.go { color: #4fa356; }
+  .ctx-item .ctx-ic.stop { color: var(--danger); }
+  .ctx-item .ctx-label { flex: 1; }
+  .ctx-item .ctx-key { margin-left: 24px; color: var(--text-faint); font-size: 11.5px; letter-spacing: 0.02em; }
+  .ctx-item:hover, .ctx-item.is-active { background: var(--accent, #3574f0); color: #fff; }
+  .ctx-item:hover .ctx-ic, .ctx-item:hover .ctx-key, .ctx-item.is-active .ctx-ic, .ctx-item.is-active .ctx-key { color: #fff; }
+  .ctx-item.is-off { color: var(--text-faint); cursor: default; }
+  .ctx-item.is-off:hover { background: none; color: var(--text-faint); }
+  .ctx-item.is-off:hover .ctx-ic, .ctx-item.is-off:hover .ctx-key { color: var(--text-faint); }
+  .ctx-item.is-off .ctx-ic { opacity: 0.45; }
+  .ctx-sep { height: 1px; margin: 5px 6px; background: var(--border); }
+
   /* The list on the left: a Run Dashboard tree. */
-  nav .tree-head { display: flex; align-items: center; gap: 6px; padding: 6px 10px; cursor: pointer; font-size: 12.5px; color: var(--text); }
+  nav .tree-head { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; cursor: pointer; font-size: 12.5px; color: var(--text); }
+  nav .tree-head.is-root { cursor: pointer; }
+  nav .tree-head.is-root .run-root { display: inline-flex; color: #4fa356; }
+  nav .tree-head.is-group { padding-left: 26px; }
   nav .tree-head:hover { background: var(--bg-elevated); }
   nav .tree-head.is-selected { background: var(--accent-soft); }
-  nav .tree-head .caret { color: var(--text-faint); width: 10px; }
-  nav .item { grid-template-columns: 14px minmax(0, 1fr) auto; padding: 4px 10px 4px 26px; gap: 6px; border-left: none; }
+  nav .tree-head .caret { color: var(--text-dim); width: 18px; height: 18px; margin-left: -4px; display: inline-flex; align-items: center; justify-content: center; border-radius: 3px; cursor: pointer; transition: transform 0.12s ease; }
+  nav .tree-head .caret:hover { color: var(--text); background: var(--bg-elevated); }
+  nav .tree-head .caret.is-folded { transform: rotate(-90deg); }
+  nav .tree-head .fold-count { margin-left: 4px; font-size: 11px; }
+  /* A service: the leaf, its name, and beside the name, faint, the port it serves on — IntelliJ's Run Dashboard. */
+  nav .item { grid-template-columns: 16px minmax(0, 1fr) 18px; height: 24px; padding: 0 6px 0 58px; gap: 6px; border-left: none; align-items: center; }
   nav .item.is-selected { background: var(--accent-soft); }
-  nav .item .label .n { font-weight: 600; color: var(--text); }
+  nav .item .label { display: flex; align-items: baseline; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; }
+  /* Narrow, the port gives way before the name does. */
+  nav .item .label .n { flex: 0 1 auto; min-width: 3ch; font-weight: 400; color: var(--text); overflow: hidden; text-overflow: ellipsis; }
   nav .item .label .s { display: none; }
-  nav .item .port { color: #5a8fe8; font-size: 12px; font-family: inherit; }
+  nav .item .port { color: #5a8fe8; font-size: 12px; font-family: inherit; flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   nav .item .port.off { color: var(--text-faint); }
-  nav .item .glyph { display: inline-flex; color: #4fa356; }
+  nav .item .glyph { position: relative; display: inline-flex; color: #4fa356; }
   nav .item .glyph.busy { color: var(--warn, #d9a441); }
   nav .item .glyph.bad { color: var(--danger); }
-  nav .item .glyph.idle { color: #4fa356; opacity: 0.85; }
+  nav .item .glyph.idle { color: #6aa86f; opacity: 0.75; }
+  /* Running: a small green play mark on the leaf, as IntelliJ does. */
+  nav .item .glyph .live { position: absolute; right: -3px; bottom: -2px; width: 0; height: 0; border-left: 5px solid #4fa356; border-top: 3.5px solid transparent; border-bottom: 3.5px solid transparent; filter: drop-shadow(0 0 1px var(--bg)); }
+  nav .item .glyph.busy .live { border-left-color: var(--warn, #d9a441); }
   :root[data-theme='light'] nav .item .port { color: #2f6fd8; }
 
   /* The dashboard: every service, checked to be run together. */
@@ -311,7 +355,6 @@
   nav .adding-row.all { color: var(--accent); }
   nav .item .rm { width: 18px; height: 18px; opacity: 0; }
   nav .item:hover .rm { opacity: 0.8; }
-  nav .item { grid-template-columns: 14px minmax(0, 1fr) auto 18px; }
   nav > .bar { padding: 0 4px; min-height: 30px; }
   .dash { padding: 8px 14px; display: grid; gap: 2px; align-content: start; }
   .dash label { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: 4px; cursor: pointer; }
@@ -369,6 +412,8 @@
   'use strict';
 
   var state = {
+    // The tree's folded nodes: the Run Dashboard and Spring Boot under it.
+    folded: {},
     root: null,
     showing: true,
     started: false,
@@ -649,6 +694,9 @@
    * ---------------------------------------------------------------------- */
 
   var ICONS = {
+    pencil: '<path d="M10.5 3.2l2.3 2.3L6 12.3l-2.9.6.6-2.9z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>',
+    eraser: '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
+    jump: '<path d="M4 2.5h4.5M4 2.5v8.5h7.5V7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 2.5h3.5V6M12.5 2.5 8 7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
     run: '<path d="M4.5 3l8 5-8 5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
     runFill: '<path d="M4.5 3l8 5-8 5z" fill="currentColor"/>',
     rerun: '<path d="M12.5 6.5A4.8 4.8 0 1 0 13 9.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M13.4 2.6v4.2H9.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -763,8 +811,12 @@
           : '<div class="adding-h">Every application here is in Services.</div>') +
         '</div>';
     }
-    html += '<div class="tree-head' + (state.selected === '__dash__' ? ' is-selected' : '') + '" data-dash="1"><span class="caret">▾</span>' + icon('spring', 15) + '<span>Spring Boot</span></div>';
-    if (!listed.length) {
+    var rootOpen = !state.folded.root;
+    var bootOpen = rootOpen && !state.folded.boot;
+    html += '<div class="tree-head is-root" data-fold="root"><span class="caret' + (rootOpen ? '' : ' is-folded') + '" data-fold="root"><svg width=\"12\" height=\"12\" viewBox=\"0 0 12 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 4.5 6 7.5 9 4.5\"/></svg></span><span class="run-root">' + icon('run', 14) + '</span><span>Run Dashboard</span></div>';
+    if (rootOpen) html += '<div class="tree-head is-group' + (state.selected === '__dash__' ? ' is-selected' : '') + '" data-dash="1"><span class="caret' + (bootOpen ? '' : ' is-folded') + '" data-fold="boot"><svg width=\"12\" height=\"12\" viewBox=\"0 0 12 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 4.5 6 7.5 9 4.5\"/></svg></span>' + icon('spring', 15) + '<span>Spring Boot</span>' + (bootOpen ? '' : '<span class="faint fold-count">' + listed.length + '</span>') + '</div>';
+    if (!bootOpen) listed = [];
+    if (!listed.length && bootOpen) {
       html += '<div class="empty">No services yet. <b>+</b> adds the applications of this project you want here. Running one adds it too.</div>';
     }
     for (var i = 0; i < listed.length; i += 1) {
@@ -772,14 +824,14 @@
       var run = runFor(app);
       var cls = run ? statusClass(run.status) : '';
       var port = run && run.port ? ':' + run.port + '/' : portLabel(app) + '/';
-      var glyph = run && cls === 'up' ? '<span class="glyph">' + icon('spring', 14) + '</span>'
-        : run && cls === 'busy' ? '<span class="glyph busy">' + icon('spring', 14) + '</span>'
-        : run && cls === 'bad' ? '<span class="glyph bad">' + icon('run', 14) + '</span>'
-        : '<span class="glyph idle">' + icon('run', 14) + '</span>';
+      var glyph = run && cls === 'up' ? '<span class="glyph">' + icon('spring', 14) + '<i class="live"></i></span>'
+        : run && cls === 'busy' ? '<span class="glyph busy">' + icon('spring', 14) + '<i class="live"></i></span>'
+        : run && cls === 'bad' ? '<span class="glyph bad">' + icon('spring', 14) + '</span>'
+        : '<span class="glyph idle">' + icon('spring', 14) + '</span>';
       html += '<div class="item' + (state.selected === app.dir ? ' is-selected' : '') + '" data-app="' + esc(app.dir) + '" title="' + esc(run ? statusWords(run) : relativeTo(state.root, app.dir)) + '">' +
         glyph +
-        '<span class="label"><span class="n">' + esc(app.name) + '</span><span class="s"></span></span>' +
-        '<span class="port' + (run && cls === 'up' ? '' : ' off') + '">' + esc(port.replace(/ (\w+)\/$/, '/ $1')) + '</span>' +
+        '<span class="label"><span class="n">' + esc(app.name) + '</span>' +
+        '<span class="port' + (run && cls === 'up' ? '' : ' off') + '">' + esc(port.replace(/ (\w+)\/$/, '/ $1')) + '</span></span>' +
         '<button class="ib rm" data-rm="' + esc(app.dir) + '" title="Remove from Services">' + icon('close', 12) + '</button></div>';
     }
     nav.innerHTML = html;
@@ -1149,12 +1201,30 @@
   function drawConsole(app, run) {
     var pane = $('pane');
     if (!run) {
-      pane.innerHTML = '<div class="console-empty">Not running. <b>Run</b> starts it' +
-        (app.mainClass && configOf(app).mode === 'exec'
-          ? ' the way the IDE does: compile' + (app.module ? ' <code>' + esc(app.module) + '</code> and what it needs' : '') + ', then <code>java ' + esc(app.mainClass.split('.').pop()) + '</code>'
-          : app.module ? ' from <code>' + esc(relativeTo(state.root, app.reactor)) + '</code> with <code>-pl ' + esc(app.module) + '</code>' : '') +
-        (app.profiles && app.profiles.length ? '; the profiles it has are ' + app.profiles.map(function (p) { return '<code>' + esc(p) + '</code>'; }).join(', ') : '') +
-        '.<br><br>The console appears here, and the panel reads it: the port it takes, when it is up, and why when it is not.</div>';
+      // Not running: what Run does, step by step, and what the console will show — a card, not a paragraph.
+      var exec = app.mainClass && configOf(app).mode === 'exec';
+      var steps = exec
+        ? [(app.module ? 'Compiles <code>' + esc(app.module) + '</code> and the modules it needs' : 'Compiles the project'), 'Starts <code>java ' + esc(app.mainClass.split('.').pop()) + '</code>, the way the IDE does']
+        : app.module
+          ? ['Runs Maven from <code>' + esc(relativeTo(state.root, app.reactor)) + '</code> with <code>-pl ' + esc(app.module) + '</code>']
+          : ['Runs the build’s Spring Boot goal'];
+      pane.innerHTML = '<div class="console-empty">' +
+        '<div class="ce-head">' +
+          '<span class="ce-icon">' + icon('spring', 20) + '</span>' +
+          '<div class="ce-title"><b>' + esc(app.name) + '</b><span>Not running</span></div>' +
+          '<span class="ce-actions">' +
+            '<button class="ce-btn is-run" id="ceRun">' + icon('run', 13) + 'Run</button>' +
+            '<button class="ce-btn" id="ceDebug">' + icon('debug', 13) + 'Debug</button>' +
+          '</span>' +
+        '</div>' +
+        '<ol class="ce-steps">' + steps.map(function (step) { return '<li>' + step + '</li>'; }).join('') + '</ol>' +
+        (app.profiles && app.profiles.length
+          ? '<div class="ce-row"><span class="ce-label">Profiles</span>' + app.profiles.map(function (p) { return '<code>' + esc(p) + '</code>'; }).join('') + '</div>'
+          : '') +
+        '<p class="ce-note">The console shows up here, and the panel reads it: the port it takes, when it is up, and why when it is not.</p>' +
+      '</div>';
+      $('ceRun').onclick = function () { start(app, false); };
+      $('ceDebug').onclick = function () { start(app, true); };
       return;
     }
     pane.innerHTML = '<pre id="console"' + (state.wrap ? '' : ' class="nowrap"') + '></pre>';
@@ -2179,6 +2249,7 @@
       follow: state.follow,
       actuatorTab: state.actuator.tab,
       navWidth: state.navWidth || null,
+      folded: state.folded,
     });
   }
 
@@ -2186,6 +2257,7 @@
     if (!saved) return;
     if (saved.selected) state.selected = saved.selected;
     if (saved.tab) state.tab = saved.tab;
+    if (saved.folded && typeof saved.folded === 'object') state.folded = saved.folded;
     if (typeof saved.follow === 'boolean') state.follow = saved.follow;
     if (saved.actuatorTab) state.actuator.tab = saved.actuatorTab;
     if (saved.navWidth) {
@@ -2217,6 +2289,15 @@
       draw();
       return;
     }
+    // A caret folds its node; the Run Dashboard folds from anywhere on its row.
+    var fold = event.target.closest('[data-fold]');
+    if (fold) {
+      var node = fold.getAttribute('data-fold');
+      state.folded[node] = !state.folded[node];
+      remember();
+      drawNav();
+      return;
+    }
     if (event.target.closest('[data-dash]')) {
       state.selected = '__dash__';
       remember();
@@ -2233,6 +2314,122 @@
     draw();
   });
 
+
+  /* ----- a service's menu, on a right click, and its keys ----- */
+
+  /** The file a service starts from, where a project lays its code out the usual way. */
+  function sourceOf(app) {
+    if (!app.mainClass) return null;
+    return app.dir + '/src/main/java/' + app.mainClass.replace(/\./g, '/') + '.java';
+  }
+
+  /** What a service offers, in IntelliJ's order: running it first, its configuration, the rest, and its source last. */
+  function serviceActions(app) {
+    var run = runFor(app);
+    var live = isLive(run);
+    var up = run && run.status === 'up';
+    var url = up && run.port ? (run.scheme || 'http') + '://localhost:' + run.port + (run.contextPath || '') + '/' : null;
+    var acts = [];
+    if (live) {
+      acts.push({ icon: 'rerun', tone: 'go', label: 'Rerun', key: '⌃R', run: function () { state.restarting[app.dir] = Boolean(run.debugPort); stop(run); draw(); } });
+      acts.push({ icon: 'stop', tone: 'stop', label: 'Stop', key: '⌘F2', run: function () { stop(run); } });
+    } else {
+      acts.push({ icon: 'run', tone: 'go', label: 'Run', key: '⌃R', run: function () { start(app, false); } });
+      acts.push({ icon: 'debug', tone: 'go', label: 'Debug', key: '⌃D', run: function () { start(app, true); } });
+    }
+    acts.push('sep');
+    acts.push({ icon: 'pencil', label: 'Edit Configuration…', key: '⇧F4', run: function () { state.selected = app.dir; setTab('config'); } });
+    acts.push('sep');
+    acts.push({ icon: 'exit', label: 'Open in Browser', off: !url, run: function () { host.emit('openLocal', { port: run.port, path: (run.contextPath || '') + '/', scheme: run.scheme || 'http' }); } });
+    acts.push({ icon: 'terminal', label: 'Open Terminal Here', run: function () { shell(app); } });
+    acts.push({ icon: 'claude', label: 'Ask Claude About This Run', off: !run, run: function () { ask(run); } });
+    acts.push('sep');
+    acts.push({ icon: 'eraser', label: 'Clear Content', off: !(run && !live), run: function () { forget(run); } });
+    acts.push('sep');
+    acts.push({ icon: 'trash', label: 'Remove from Services', key: '⌫', run: function () { setListed(app, false); } });
+    acts.push('sep');
+    acts.push({ icon: 'jump', label: 'Jump to Source', key: '⌘↓', off: !sourceOf(app), run: function () { host.emit('openFile', { path: sourceOf(app) }); } });
+    return acts;
+  }
+
+  function closeMenu() {
+    var open = document.querySelector('.ctx');
+    if (open) open.remove();
+  }
+
+  function openMenu(app, x, y) {
+    closeMenu();
+    var acts = serviceActions(app);
+    var menu = document.createElement('div');
+    menu.className = 'ctx';
+    menu.setAttribute('role', 'menu');
+    menu.innerHTML = acts.map(function (one, i) {
+      if (one === 'sep') return '<div class="ctx-sep"></div>';
+      return '<div class="ctx-item' + (one.off ? ' is-off' : '') + '" role="menuitem" data-i="' + i + '">' +
+        '<span class="ctx-ic' + (one.tone ? ' ' + one.tone : '') + '">' + icon(one.icon, 14) + '</span>' +
+        '<span class="ctx-label">' + esc(one.label) + '</span>' +
+        (one.key ? '<span class="ctx-key">' + esc(one.key) + '</span>' : '') + '</div>';
+    }).join('');
+    document.body.appendChild(menu);
+    // Inside the window, whichever corner it was opened from.
+    var w = menu.offsetWidth, h = menu.offsetHeight;
+    menu.style.left = Math.max(4, Math.min(x, innerWidth - w - 4)) + 'px';
+    menu.style.top = Math.max(4, Math.min(y, innerHeight - h - 4)) + 'px';
+    menu.addEventListener('click', function (event) {
+      var item = event.target.closest('.ctx-item');
+      if (!item || item.classList.contains('is-off')) return;
+      closeMenu();
+      acts[Number(item.getAttribute('data-i'))].run();
+    });
+  }
+
+  $('nav').addEventListener('contextmenu', function (event) {
+    var item = event.target.closest('.item');
+    if (!item) return;
+    event.preventDefault();
+    var app = appById(item.getAttribute('data-app'));
+    if (!app) return;
+    if (state.selected !== app.dir) {
+      state.selected = app.dir;
+      remember();
+      draw();
+    }
+    openMenu(app, event.clientX, event.clientY);
+  });
+  document.addEventListener('mousedown', function (event) { if (!event.target.closest('.ctx')) closeMenu(); }, true);
+  window.addEventListener('blur', closeMenu);
+  document.addEventListener('keydown', function (event) {
+    var menu = document.querySelector('.ctx');
+    if (menu) {
+      var items = [].slice.call(menu.querySelectorAll('.ctx-item:not(.is-off)'));
+      var at = items.indexOf(menu.querySelector('.ctx-item.is-active'));
+      if (event.key === 'Escape') { closeMenu(); event.preventDefault(); return; }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (at >= 0) items[at].classList.remove('is-active');
+        var next = items[(at + (event.key === 'ArrowDown' ? 1 : items.length - 1) + (at < 0 && event.key === 'ArrowUp' ? 1 : 0)) % items.length];
+        if (next) next.classList.add('is-active');
+        return;
+      }
+      if (event.key === 'Enter' && at >= 0) { event.preventDefault(); items[at].click(); return; }
+    }
+    // The menu's keys work on the service selected in the list, without opening it.
+    if (event.target.closest('input, textarea, [contenteditable]')) return;
+    var app = state.selected && state.selected !== '__dash__' ? appById(state.selected) : null;
+    if (!app) return;
+    var label = event.ctrlKey && !event.metaKey && (event.key === 'r' || event.key === 'R') ? (runFor(app) ? 'Rerun' : 'Run')
+      : event.ctrlKey && !event.metaKey && (event.key === 'd' || event.key === 'D') ? 'Debug'
+      : event.metaKey && event.key === 'F2' ? 'Stop'
+      : event.shiftKey && event.key === 'F4' ? 'Edit Configuration…'
+      : event.metaKey && event.key === 'ArrowDown' ? 'Jump to Source'
+      : (event.key === 'Backspace' || event.key === 'Delete') && event.target.closest('nav') ? 'Remove from Services'
+      : null;
+    if (!label) return;
+    var act = serviceActions(app).filter(function (one) { return one !== 'sep' && one.label === label && !one.off; })[0];
+    if (!act) return;
+    event.preventDefault();
+    act.run();
+  });
 
   /* The divider between the list and the service, dragged; the width is kept with the panel. */
   (function () {

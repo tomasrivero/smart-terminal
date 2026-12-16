@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { DIFF_TAB } from '../state/types';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { asFilePanel, useStore } from '../state/store';
 import type { GitFile } from '../global';
-import { showGitDiff } from '../lib/fileActions';
 import { FileIcon } from '../lib/fileIcons';
 
 /*
@@ -138,7 +138,33 @@ async function discover(root: string): Promise<string[]> {
   return entries.filter((entry) => entry.isDirectory && entry.repo).map((entry) => entry.path);
 }
 
+const MESSAGE_HEIGHT_KEY = 'commit-message-height';
+
 export function CommitView({ panelId }: { panelId: string }) {
+  // How tall the message box is: dragged from the top edge of the commit area, and remembered.
+  const [messageHeight, setMessageHeight] = useState(() => Number(localStorage.getItem(MESSAGE_HEIGHT_KEY)) || 90);
+  const messageRef = useRef<HTMLTextAreaElement>(null);
+  const startMessageResize = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const startY = event.clientY;
+    const start = messageRef.current?.getBoundingClientRect().height ?? messageHeight;
+    const view = (event.currentTarget.closest('.cv') as HTMLElement | null)?.getBoundingClientRect().height ?? 600;
+    const room = Math.max(80, view - 220);
+    let last = start;
+    const move = (e: PointerEvent) => {
+      last = Math.round(Math.min(room, Math.max(56, start + (startY - e.clientY))));
+      setMessageHeight(last);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      document.body.classList.remove('is-row-resizing');
+      localStorage.setItem(MESSAGE_HEIGHT_KEY, String(last));
+    };
+    document.body.classList.add('is-row-resizing');
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
   const root = useStore((s) => asFilePanel(s.panels[panelId])?.root ?? null);
   const repos = useStore((s) => s.repos);
   const [found, setFound] = useState<string[] | null>(null);
@@ -410,7 +436,7 @@ export function CommitView({ panelId }: { panelId: string }) {
                           )}
                           {!dirClosed &&
                             inDir.map((file) => (
-                              <div key={file.path} className={`cv-row is-file${dir ? ' is-nested' : ''}`} title={`${file.path} — double-click for the changes`} onDoubleClick={() => void showGitDiff(file.absolute)}>
+                              <div key={file.path} className={`cv-row is-file${dir ? ' is-nested' : ''}`} title={`${file.path} — double-click for the changes`} onDoubleClick={() => void useStore.getState().openFile(panelId, `${DIFF_TAB}${file.absolute}`)}>
                                 <input type="checkbox" checked={ticked.has(key(repo, file))} onChange={(event) => setMany([key(repo, file)], event.target.checked)} />
                                 <FileIcon name={file.name} isDirectory={false} style="colour" />
                                 <span className={`cv-file ${letterClass(file)}`}>{file.name}</span>
@@ -427,6 +453,8 @@ export function CommitView({ panelId }: { panelId: string }) {
         )}
       </div>
       <div className="cv-commit">
+        {/* Its top edge is dragged up or down: a longer message gets the room, the list gives it. */}
+        <div className="cv-commit-resize" role="separator" aria-orientation="horizontal" aria-label="Resize the commit message" onPointerDown={startMessageResize} />
         <div className="cv-amend-row">
           <label className="cv-amend">
             <input type="checkbox" checked={amend} onChange={(event) => setAmend(event.target.checked)} /> Amend
@@ -459,7 +487,9 @@ export function CommitView({ panelId }: { panelId: string }) {
           </span>
         </div>
         <textarea
+          ref={messageRef}
           className="cv-message"
+          style={{ height: messageHeight }}
           placeholder="Commit message"
           value={message}
           onChange={(event) => setMessage(event.target.value)}

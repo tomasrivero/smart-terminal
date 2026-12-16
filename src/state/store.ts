@@ -12,7 +12,7 @@ import { forgetPanel, releasePanelHolds, whereEachPanelWas } from '../lib/panelH
 import { baseOf, movedPath, moveProblem, nameProblem, parentOf } from '../lib/fileOps';
 import { arrangeGroup, moveGroupTo } from './groups';
 import { placementOf, closePane, movePane, panePlace, restorePaneAt, splitEmpty, splitOffTabs, swapPanes } from './layout';
-import { GIT_TAB , RemoteStatus } from './types';
+import { DIFF_TAB, GIT_TAB, isDiffTab, type RemoteStatus } from './types';
 import type {
   Advice,
   MonitorPanel,
@@ -225,6 +225,11 @@ export function cleanCodeStyle(raw: unknown): Settings['codeStyle'] {
  * first. Narrowing here rather than at each of twenty call sites keeps the check
  * in one place, and keeps a monitor tab from ever being read as a folder.
  */
+/** Whether a folder shows a tool window stripe, so its Git and terminal open as tabs of its strip. */
+function inStrip(panelId: string) {
+  return typeof document !== 'undefined' && Boolean(document.querySelector(`[data-stripe-for="${CSS.escape(panelId)}"]`));
+}
+
 export function asFilePanel(panel: Panel | undefined | null): FilePanel | null {
   return panel?.kind === 'files' ? panel : null;
 }
@@ -254,6 +259,7 @@ export function panelLabel(panel: Panel | undefined | null): string {
   if (panel?.kind === 'settings') return 'Settings';
   if (panel?.kind === 'usages') return 'Find';
   if (panel?.kind === 'debug') return 'Debug';
+  if (panel?.kind === 'git') return 'Git';
   if (panel?.kind === 'extension') return panel.title;
   const root = panel?.kind === 'files' ? panel.root : '';
   return root.split('/').filter(Boolean).pop() ?? 'section';
@@ -807,6 +813,8 @@ interface State {
   loadDir(path: string): Promise<void>;
   toggleDir(panelId: string, path: string): void;
   openFile(panelId: string, path: string): Promise<void>;
+  /** The file read into a buffer, if it is not already, without opening a tab for it. */
+  ensureBuffer(path: string): Promise<void>;
   closeFile(panelId: string, path: string): void;
   setActiveFile(panelId: string, path: string): void;
   editBuffer(path: string, text: string): void;
@@ -2581,7 +2589,7 @@ export const useStore = create<State>((set, get) => ({
       const current = asFilePanel(prev.panels[panelId]);
       if (!current) return prev;
       return {
-        panels: { ...prev.panels, [panelId]: { ...current, terminalId: sessionId, terminalOpen: true } },
+        panels: { ...prev.panels, [panelId]: { ...current, terminalId: sessionId, terminalOpen: true, ...(inStrip(panelId) ? { dockShown: '@terminal' } : {}) } },
       };
     });
     schedulePersist(get);
@@ -2796,7 +2804,9 @@ export const useStore = create<State>((set, get) => ({
       const found = await window.api.git.call('root', panel.root);
       gitRoot = typeof found.value === 'string' ? found.value : null;
     }
-    get().patchPanel(panelId, { gitOpen: true, gitRoot, active: GIT_TAB });
+    // A folder with a tool window stripe shows Git as a tab of its strip; the editor keeps its file.
+    if (inStrip(panelId)) get().patchPanel(panelId, { gitOpen: true, gitRoot, dockShown: '@git' });
+    else get().patchPanel(panelId, { gitOpen: true, gitRoot, active: GIT_TAB });
     if (gitRoot) get().refreshRepo(gitRoot, 'all');
   },
 
@@ -3037,6 +3047,8 @@ export const useStore = create<State>((set, get) => ({
       get().setActiveFile(panelId, path);
       return;
     }
+    // A diff tab: a tab of its own, reading the file it compares without opening that one as a tab too.
+    const real = isDiffTab(path) ? path.slice(DIFF_TAB.length) : path;
 
     set((prev) => {
       const current = filesPanel(prev, panelId);
@@ -3053,6 +3065,10 @@ export const useStore = create<State>((set, get) => ({
       };
     });
 
+    await get().ensureBuffer(real);
+  },
+
+  async ensureBuffer(path) {
     // Already loaded, and possibly edited — re-reading would throw that away.
     if (get().buffers[path]) return;
 

@@ -5402,9 +5402,12 @@ button.ci-toast-main { cursor: pointer; }
 .cv-file.is-deleted { color: var(--text-faint); text-decoration: line-through; }
 .cv-file.is-conflict { color: var(--danger); }
 .cv-dir { color: var(--text-faint); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; }
-.cv-commit { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 10px; border-top: 1px solid var(--border); }
+.cv-commit { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 10px; border-top: 1px solid var(--border); position: relative; }
+.cv-commit-resize { position: absolute; left: 0; right: 0; top: -4px; height: 8px; cursor: row-resize; z-index: 2; }
+.cv-commit-resize:hover, body.is-row-resizing .cv-commit-resize { background: linear-gradient(to bottom, transparent 3px, color-mix(in srgb, var(--accent) 60%, transparent) 3px, color-mix(in srgb, var(--accent) 60%, transparent) 5px, transparent 5px); }
+body.is-row-resizing { cursor: row-resize; user-select: none; }
 .cv-amend { display: flex; align-items: center; gap: 6px; font-size: var(--fs-md); color: var(--text-dim); }
-.cv-message { min-height: 70px; resize: vertical; padding: 6px 8px; border-radius: var(--r-md); border: 1px solid var(--border); background: var(--bg-input); color: var(--text); font-family: var(--editor-font, var(--font-mono)); font-size: var(--fs-md); }
+.cv-message { min-height: 56px; resize: none; flex: none; padding: 6px 8px; border-radius: var(--r-md); border: 1px solid var(--border); background: var(--bg-input); color: var(--text); font-family: var(--editor-font, var(--font-mono)); font-size: var(--fs-md); }
 .cv-message:focus { outline: none; border-color: var(--accent); }
 .cv-actions { display: flex; gap: 8px; }
 .cv-actions button:disabled { opacity: 0.5; }
@@ -5573,14 +5576,22 @@ button.ci-toast-main { cursor: pointer; }
 .tool-dock { position: relative; flex: none; display: flex; flex-direction: column; min-height: 120px; max-height: calc(100% - 120px); border-top: 1px solid var(--border); background: var(--bg-panel); }
 .tool-dock-resize { position: absolute; left: 0; right: 0; top: -3px; height: 6px; cursor: row-resize; z-index: 3; }
 .tool-dock-resize:hover { background: color-mix(in srgb, var(--accent) 40%, transparent); }
-.tool-dock-head { display: flex; align-items: center; gap: 2px; height: calc(32px * var(--ui-scale)); padding: 0 6px; border-bottom: 1px solid var(--border); flex: none; }
-.tool-dock-tab { display: inline-flex; align-items: center; gap: 4px; height: calc(24px * var(--ui-scale)); padding: 0 4px 0 10px; border-radius: var(--r-sm, 5px); font-size: var(--fs-sm); font-weight: 600; color: var(--text-dim); cursor: pointer; outline: none; }
+.tool-dock-head { display: flex; align-items: stretch; gap: 2px; height: calc(32px * var(--ui-scale)); padding: 0 6px 0 4px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--bg-panel) 88%, var(--bg)); flex: none; }
+.tool-dock-head > .tool-dock-tool, .tool-dock-head > .files-terminal-copy { align-self: center; }
+/* A tab: its icon and its name, a line of the accent under the one in front, as IntelliJ's tool tabs. */
+.tool-dock-tab { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; margin: 0; font-size: var(--fs-sm); font-weight: 500; color: var(--text-dim); cursor: pointer; outline: none; border-radius: 0; transition: color 0.12s ease, background-color 0.12s ease; }
+.tool-dock-tab::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; border-radius: 2px 2px 0 0; background: transparent; transition: background-color 0.12s ease; }
 .tool-dock-tab:hover { color: var(--text); background: var(--bg-hover); }
-.tool-dock-tab.is-on { color: var(--text); background: color-mix(in srgb, var(--accent) 18%, transparent); }
-.tool-dock-tab:focus-visible { box-shadow: 0 0 0 1px var(--accent); }
-.tool-dock-x { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 4px; color: var(--text-faint); opacity: 0; }
-.tool-dock-tab:hover .tool-dock-x, .tool-dock-tab.is-on .tool-dock-x, .tool-dock-x:focus-visible { opacity: 1; }
-.tool-dock-x:hover { color: var(--text); background: var(--bg-hover); }
+.tool-dock-tab.is-on { color: var(--text); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.tool-dock-tab.is-on::after { background: var(--accent); }
+.tool-dock-tab:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+.tool-dock-tab-icon { display: inline-flex; width: 14px; height: 14px; flex: none; opacity: 0.8; }
+.tool-dock-tab-icon svg { width: 14px; height: 14px; }
+.tool-dock-tab.is-on .tool-dock-tab-icon { color: var(--accent); opacity: 1; }
+.tool-dock-x { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; margin-left: 2px; border-radius: 4px; color: var(--text-faint); opacity: 0; transition: opacity 0.12s ease; }
+.tool-dock-x svg { flex: none; width: 12px; height: 12px; stroke-width: 1.5; }
+.tool-dock-tab:hover .tool-dock-x, .tool-dock-tab.is-on .tool-dock-x, .tool-dock-x:focus-visible { opacity: 1; color: var(--text-dim); }
+.tool-dock-x:hover { color: var(--text); background: color-mix(in srgb, var(--text) 12%, transparent); }
 .tool-dock-spacer { flex: 1; }
 .tool-dock-tool { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 24px; border-radius: 5px; color: var(--text-dim); }
 .tool-dock-tool:hover { color: var(--text); background: var(--bg-hover); }
@@ -5590,8 +5601,72 @@ button.ci-toast-main { cursor: pointer; }
 .tool-head-actions { display: inline-flex; align-items: center; gap: 1px; margin-left: auto; padding-left: 6px; flex: none; }
 .us-total + .tool-head-actions { margin-left: 8px; }
 /* The dock's controls sit at the right edge: their names open below and to the left. */
+.tool-dock-terminal { display: flex; flex-direction: column; background: var(--bg); }
+.tool-dock-terminal .terminal-slot { flex: 1; min-height: 0; padding: 4px 2px 2px 6px; }
+.tool-dock-terminal .files-terminal-head { gap: 2px; background: var(--bg-panel); }
+.tool-dock-head .files-terminal-copy { margin-right: 2px; }
 .tool-dock-tool[data-tip]::after { left: auto; right: 0; top: calc(100% + 6px); transform: none; }
 
 /* In a contributed view the name is what the row is about: the detail beside it gives way first. */
 .files-row.is-view-row .files-name { flex: 0 0 auto; max-width: 75%; overflow: hidden; text-overflow: ellipsis; }
 .files-row.is-view-row .files-hint { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* --- The diff tab: IntelliJ's diff, in the editor's row ------------------------------ */
+.dt { --dt-add: color-mix(in srgb, #59a869 20%, transparent); --dt-add-strong: color-mix(in srgb, #59a869 42%, transparent); --dt-add-band: color-mix(in srgb, #59a869 16%, transparent); --dt-add-edge: color-mix(in srgb, #59a869 55%, transparent);
+  --dt-change: color-mix(in srgb, #4a83d4 20%, transparent); --dt-change-strong: color-mix(in srgb, #4a83d4 44%, transparent); --dt-change-band: color-mix(in srgb, #4a83d4 16%, transparent); --dt-change-edge: color-mix(in srgb, #4a83d4 55%, transparent);
+  --dt-del: color-mix(in srgb, #9aa0a6 16%, transparent); --dt-del-strong: color-mix(in srgb, #c75450 38%, transparent); --dt-del-band: color-mix(in srgb, #9aa0a6 13%, transparent); --dt-del-edge: color-mix(in srgb, #9aa0a6 50%, transparent);
+  display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--code-bg, var(--bg)); }
+.dt-bar { display: flex; align-items: center; gap: 3px; height: 34px; padding: 0 8px; border-bottom: 1px solid var(--border); flex: none; }
+.dt-tool { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 24px; border-radius: 5px; color: var(--text-dim); }
+.dt-tool:hover:not(:disabled) { color: var(--text); background: var(--bg-hover); }
+.dt-tool:disabled { opacity: 0.35; cursor: default; }
+.dt-tool.is-on { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.dt-tool[data-tip]::after { top: calc(100% + 6px); }
+.dt-sep { width: 1px; height: 16px; margin: 0 4px; background: var(--border); }
+.dt-spacer { flex: 1; }
+.dt-count { color: var(--text-dim); font-size: var(--fs-sm); white-space: nowrap; }
+.dt-choice { position: relative; display: inline-flex; align-items: center; margin-left: 4px; }
+.dt-choice select { appearance: none; height: 24px; padding: 0 24px 0 9px; border-radius: 5px; border: 1px solid var(--border-strong, var(--border)); background: var(--bg-panel); color: var(--text); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.dt-choice select:hover { border-color: var(--text-faint); }
+.dt-choice svg { position: absolute; right: 8px; pointer-events: none; color: var(--text-dim); }
+.dt-titles { display: grid; grid-template-columns: 1fr 112px 1fr; align-items: center; height: 26px; border-bottom: 1px solid var(--border); flex: none; font-size: var(--fs-sm); }
+.dt-title { display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; color: var(--text-dim); min-width: 0; white-space: nowrap; overflow: hidden; }
+.dt-title b { color: var(--text); font-weight: 600; }
+.dt-title.is-right { grid-column: 3; color: var(--text); }
+.dt-body { position: relative; display: grid; grid-template-columns: 1fr 112px 1fr; flex: 1; min-height: 0; }
+.dt.is-unified .dt-body { grid-template-columns: 52px 1fr; }
+.dt-side { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.dt-side .cm-editor { height: 100%; }
+.dt-side .cm-gutters { display: none; }
+.dt-middle, .dt-numbers { position: relative; overflow: hidden; background: var(--code-gutter, var(--code-bg, var(--bg))); border-left: 1px solid var(--border); border-right: 1px solid var(--border); font-family: var(--editor-font, ui-monospace, monospace); font-size: calc(var(--editor-size, 12.5px) * 0.92); }
+.dt-bands { position: absolute; inset: 0; pointer-events: none; }
+.dt-band.is-add { fill: var(--dt-add-band); stroke: var(--dt-add-edge); stroke-width: 0.8; }
+.dt-band.is-change { fill: var(--dt-change-band); stroke: var(--dt-change-edge); stroke-width: 0.8; }
+.dt-band.is-del { fill: var(--dt-del-band); stroke: var(--dt-del-edge); stroke-width: 0.8; }
+.dt-band.is-current { stroke-width: 1.4; }
+.dt-n { position: absolute; width: 34px; text-align: right; color: var(--code-line-number, var(--text-faint)); pointer-events: none; }
+.dt-n.is-left { left: 8px; }
+.dt-n.is-right { right: 8px; }
+.dt-numbers .dt-n { right: 10px; }
+.dt-n.is-on { color: var(--text-dim); }
+.dt-take { position: absolute; left: 2px; width: 20px; height: 20px; transform: translateY(-1px); display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; color: var(--text-dim); z-index: 1; }
+.dt-take:hover { color: var(--text); background: var(--bg-hover); }
+.dt-line.is-add { background: var(--dt-add); }
+.dt-line.is-change { background: var(--dt-change); }
+.dt-line.is-del { background: var(--dt-del); }
+.dt-line-quiet { box-shadow: inset 3px 0 0 var(--dt-change-edge); }
+.dt-line-quiet.is-add { box-shadow: inset 3px 0 0 var(--dt-add-edge); }
+.dt-line-quiet.is-del { box-shadow: inset 3px 0 0 var(--dt-del-edge); }
+.dt-word.is-add { background: var(--dt-add-strong); border-radius: 2px; }
+.dt-word.is-del { background: var(--dt-del-strong); border-radius: 2px; }
+.dt-gap-above { box-shadow: inset 0 1px 0 var(--dt-change-edge); }
+.dt-gap-above.is-add { box-shadow: inset 0 1px 0 var(--dt-add-edge); }
+.dt-gap-above.is-del { box-shadow: inset 0 1px 0 var(--dt-del-edge); }
+.dt-gap-below { box-shadow: inset 0 -1px 0 var(--dt-change-edge); }
+.dt-gap-below.is-add { box-shadow: inset 0 -1px 0 var(--dt-add-edge); }
+.dt-gap-below.is-del { box-shadow: inset 0 -1px 0 var(--dt-del-edge); }
+.dt-fold { padding: 2px 12px; color: var(--text-faint); font-family: var(--font-ui, inherit); font-size: var(--fs-sm); background: color-mix(in srgb, var(--text) 4%, transparent); border-top: 1px dashed var(--border); border-bottom: 1px dashed var(--border); cursor: pointer; }
+.dt-fold:hover { color: var(--text); }
+.dt-gone { background: var(--dt-del); }
+.dt-gone-line { padding: 0 2px 0 6px; color: var(--text-dim); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--text) 30%, transparent); white-space: pre; }
+.file-tab.is-diff .file-tab-icon { flex: none; color: var(--accent); margin-right: 5px; }

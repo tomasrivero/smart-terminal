@@ -51,12 +51,16 @@ async function readUsage(profile) {
   return { ok: true, readAt: Date.now(), ...parsed, raw: stdout.trim().slice(-2000) };
 }
 
-/** `Current week (all models): 45% used · resets Aug 31 at 5pm (America/Edmonton)` */
-const LIMIT_LINE =
-  /^Current\s+(?:session|week\s*\(([^)]+)\))\s*:\s*(\d+)\s*%\s*used(?:\s*[·:-]\s*resets\s+(.+?))?\s*$/i;
+/**
+ * `Current week (all models): 45% used · resets Aug 31 at 5pm (America/Edmonton)`, and since
+ * late 2026 with more between, `6% used · day 2 of 7 · resets …`: whatever follows "used" is
+ * read as `·`-separated parts, so a new one does not hide the figure.
+ */
+const LIMIT_LINE = /^Current\s+(?:session|week\s*\(([^)]+)\))\s*:\s*(\d+)\s*%\s*used\b(.*)$/i;
+const RESETS_PART = /(?:^|[·:-])\s*resets\s+(.+?)\s*(?:·|$)/i;
 
-/** `  93% of your usage was at >150k context` */
-const BEHAVIOUR_LINE = /^\s{2,}(\d+)%\s+of your usage\s+(.+?)\s*$/i;
+/** `  93% of your usage was at >150k context`, or now `  59%  Start fresh when you switch tasks · run /clear` */
+const BEHAVIOUR_LINE = /^\s{2,}(\d+)%\s+(?:of your usage\s+)?(.+?)\s*$/i;
 
 /** `  Top skills: /dataviz 2%, /artifact-design 1%` */
 const EXTRA_LINE = /^\s{2,}(Top\s+[^:]+):\s*(.+?)\s*$/i;
@@ -79,7 +83,7 @@ function parseUsage(text) {
       const scope = limit[1]?.trim() ?? null;
       const entry = {
         percentUsed: Number(limit[2]),
-        resets: limit[3]?.trim() ?? null,
+        resets: RESETS_PART.exec(limit[3] ?? '')?.[1]?.trim() ?? null,
       };
       if (!scope) session = entry;
       else if (/^all\s*models$/i.test(scope)) week = { ...entry, model: scope };

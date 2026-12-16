@@ -2567,6 +2567,26 @@ function registerIpc() {
   ipcMain.handle('project:recents', () => ({ ok: true, recents: projectStructure.recents() }));
   ipcMain.handle('project:remember', (_e, { file, name } = {}) => ({ ok: true, recents: projectStructure.remember(String(file ?? ''), name ? String(name) : null) }));
   ipcMain.handle('project:forget', (_e, { file } = {}) => ({ ok: true, recents: projectStructure.forget(String(file ?? '')) }));
+  // Open Project…: a folder, or its build file itself (pom.xml, build.gradle) — the way IntelliJ asks.
+  // macOS takes both in one dialog; elsewhere the dialog is for one or the other, and a folder is the safer ask.
+  ipcMain.handle('project:pick', async (event, { startIn } = {}) => {
+    const mac = process.platform === 'darwin';
+    const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender) ?? undefined, {
+      title: 'Open Project',
+      buttonLabel: 'Open',
+      message: mac ? 'Pick a project folder, or its pom.xml or build.gradle' : undefined,
+      properties: mac ? ['openFile', 'openDirectory'] : ['openDirectory'],
+      filters: mac ? [{ name: 'Build files', extensions: ['xml', 'gradle', 'kts'] }] : undefined,
+      defaultPath: typeof startIn === 'string' && startIn ? startIn : os.homedir(),
+    });
+    if (result.canceled || !result.filePaths[0]) return null;
+    const picked = result.filePaths[0];
+    let directory = true;
+    try {
+      directory = fs.statSync(picked).isDirectory();
+    } catch {}
+    return { path: picked, directory };
+  });
   ipcMain.handle('project:buildFileIn', (_e, { dir } = {}) => ({ ok: true, file: projectStructure.buildFileIn(String(dir ?? '')) }));
   ipcMain.handle('project:sdks', async () => ({ ok: true, detected: (await spring.jdks()).jdks ?? [], added: projectStructure.sdks() }));
   ipcMain.handle('project:addSdk', (_e, { home, name } = {}) => projectStructure.addSdk(String(home ?? ''), name ? String(name) : null));
@@ -2794,6 +2814,7 @@ function registerIpc() {
     blame: (root, { file }) => git.blame(root, file),
     head: (root) => git.head(root),
     diff: (root, options) => git.diff(root, options ?? {}),
+    'show-file': (root, options) => git.showFile(root, options ?? {}),
     stage: (root, { paths }) => git.stage(root, paths),
     unstage: (root, { paths }) => git.unstage(root, paths),
     commit: (root, { message, amend, expect }) => git.commit(root, message, { amend, expect: typeof expect === 'string' ? expect : null }),

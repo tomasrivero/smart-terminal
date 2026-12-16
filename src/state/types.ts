@@ -272,6 +272,8 @@ export interface FilePanel {
   terminalId: string | null;
   /** Whether it is showing. Kept across a restart even though the shell is not. */
   terminalOpen: boolean;
+  /** Its terminal, moved out of the folder into a tab of the workbench: the arrow on that tab puts it back. */
+  terminalOut?: string | null;
   /** How tall, in pixels. Per panel: two folders are not worked on the same way. */
   terminalHeight: number;
 }
@@ -384,8 +386,17 @@ export interface DebugPanel {
   root?: string;
 }
 
+/** A folder's Git, moved out of its tool strip into a pane of its own. */
+export interface GitWindowPanel {
+  id: string;
+  kind: 'git';
+  /** The folder whose Git this is. */
+  files: string;
+  root?: string;
+}
+
 /** What a section can hold besides a terminal. */
-export type Panel = FilePanel | MonitorPanel | ExtensionsPanel | ExtensionViewPanel | HousekeepingPanel | SettingsPanel | UsagesPanel | DebugPanel;
+export type Panel = FilePanel | MonitorPanel | ExtensionsPanel | ExtensionViewPanel | HousekeepingPanel | SettingsPanel | UsagesPanel | DebugPanel | GitWindowPanel;
 
 /**
  * Git's place in the content row. A file path is always absolute, so this can
@@ -400,6 +411,10 @@ export interface RemoteStatus {
 }
 
 export const GIT_TAB = '::git';
+
+/** A diff tab in the editor's row, IntelliJ's "Commit: file": this prefix, then the file's absolute path. */
+export const DIFF_TAB = '::diff:';
+export const isDiffTab = (entry: string | null | undefined): boolean => Boolean(entry && entry.startsWith(DIFF_TAB));
 
 export type GitView = 'changes' | 'history' | 'branches';
 export type GitGrouping = 'directory' | 'module' | 'both' | 'files';

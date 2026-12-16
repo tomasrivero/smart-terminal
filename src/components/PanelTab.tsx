@@ -7,7 +7,7 @@ import { folderGit } from '../lib/folderGit';
 import { CloseGlyph, MinusGlyph } from './icons';
 import { cutName, nameTip } from '../lib/labels';
 import { useNameMax } from '../lib/useNameMax';
-import { dockTool } from '../lib/toolDock';
+import { dockGit, dockTool } from '../lib/toolDock';
 import { CodeIcon } from './CodeIcon';
 import { useProjectMarker } from './LanguageViews';
 
@@ -65,6 +65,7 @@ export function PanelTab({
   // A tool window out in the workbench, with its folder open: the arrow puts it back in the folder's strip.
   const home = useStore((s) => {
     const own = s.panels[panelId];
+    if (own?.kind === 'git') return s.panels[own.files] ? own.files : null;
     const tool = own && (own.kind === 'usages' || own.kind === 'debug' || (own.kind === 'extension' && own.viewId === 'spring-boot'));
     const toolRoot = tool ? ((own as { root?: string }).root ?? '') : '';
     if (!toolRoot) return null;
@@ -78,6 +79,7 @@ export function PanelTab({
   const settings = panel.kind === 'settings';
   const usages = panel.kind === 'usages';
   const debug = panel.kind === 'debug';
+  const gitWindow = panel.kind === 'git';
   // A view an extension brought. It carries its own name — the cluster, for a
   // Kubernetes tab — and without this it wore the folder icon and the word
   // "Files", which is neither what it is nor what it shows.
@@ -96,6 +98,8 @@ export function PanelTab({
         ? 'Find'
       : debug
         ? 'Debug'
+      : gitWindow
+        ? 'Git'
       : view
         ? view.title
         : (root.split('/').filter(Boolean).pop() ?? 'Files');
@@ -117,6 +121,8 @@ export function PanelTab({
               ? 'Find Usages'
             : debug
               ? 'The debugger: stack, variables, stepping'
+            : gitWindow
+              ? 'Git: changes, history and branches'
             : view
               ? nameTip(view.title, view.root)
               : root
@@ -215,7 +221,8 @@ export function PanelTab({
           onMouseDown={(event) => event.stopPropagation()}
           onClick={(event) => {
             event.stopPropagation();
-            dockTool(home, panelId);
+            if (gitWindow) dockGit(home, panelId);
+            else dockTool(home, panelId);
           }}
           title="Back into the folder — docked at its foot, beside its stripe"
           aria-label="Back into the folder"

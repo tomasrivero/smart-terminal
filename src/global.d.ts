@@ -1312,6 +1312,8 @@ declare global {
         recents(): Promise<{ ok: boolean; recents: RecentProject[] }>;
         remember(file: string, name?: string | null): Promise<{ ok: boolean; recents: RecentProject[] }>;
         forget(file: string): Promise<{ ok: boolean; recents: RecentProject[] }>;
+        /** Open Project's dialog: a folder, or on macOS its build file too. */
+        pick(startIn?: string): Promise<{ path: string; directory: boolean } | null>;
         buildFileIn(dir: string): Promise<{ ok: boolean; file: string | null }>;
       };
       debug: {

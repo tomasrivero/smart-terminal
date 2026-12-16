@@ -1,4 +1,5 @@
 import { useStore } from '../state/store';
+import { dockTerminal, terminalHome } from '../lib/toolDock';
 import { formatBytes, sessionLabel, cutName } from '../lib/labels';
 import { SESSION_MIME } from '../lib/drag';
 import { SessionMark, CloseGlyph, MinusGlyph } from './icons';
@@ -56,6 +57,8 @@ export function SessionTab({ sessionId, selected, tight, grouped }: Props) {
   const renameSession = useStore((s) => s.renameSession);
   const openContextMenu = useStore((s) => s.openContextMenu);
   const minimizeSession = useStore((s) => s.minimizeSession);
+  // A folder's terminal moved out of it: the arrow puts it back in the folder's strip.
+  const home = useStore((s) => terminalHome(sessionId, s));
 
   if (!session) return null;
   const color = profile?.color ?? '#5c6370';
@@ -174,6 +177,23 @@ export function SessionTab({ sessionId, selected, tight, grouped }: Props) {
       {session.unread && !selected && <span className="tab-unread" />}
       {/* Set aside, then closed: the reversible one comes first, so the reach for
           it is never a reach past the one that ends the conversation. */}
+      {home && (
+        <button
+          className="tab-min tab-dock"
+          onMouseDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            dockTerminal(home, sessionId);
+          }}
+          title="Back into the folder — docked at its foot, beside its stripe"
+          aria-label="Back into the folder"
+        >
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M8.5 7.5V3.5M8.5 7.5h4M8.5 7.5 13 3" />
+            <path d="M11.5 9.5V12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1h2.5" />
+          </svg>
+        </button>
+      )}
       <button
         className="tab-min"
         onMouseDown={(event) => event.stopPropagation()}

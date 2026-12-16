@@ -1,5 +1,5 @@
-import { Compartment, RangeSet, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state';
-import { Decoration, EditorView, GutterMarker, ViewPlugin, gutter, lineNumbers, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { Compartment, EditorSelection, RangeSet, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state';
+import { Decoration, EditorView, GutterMarker, ViewPlugin, gutter, gutterLineClass, lineNumbers, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { useDebug } from '../debug';
 import { hasCapability, languageFor } from './host';
 import { useStore } from '../../state/store';
@@ -225,6 +225,21 @@ const blamed = new WeakSet<EditorView>();
 
 /* --- the gutter's menu, and the wheel -------------------------------------- */
 
+/** The breakpoint entries a line's gutter menu starts with, as IntelliJ's does. */
+function breakpointEntries(path: string, line: number): MenuEntry[] {
+  const debug = useDebug.getState();
+  const bp = (debug.breakpoints[path] ?? []).find((one) => one.line === line);
+  const any = (debug.breakpoints[path] ?? []).length > 0;
+  const entries: MenuEntry[] = bp
+    ? [
+        { label: 'Remove Breakpoint', hint: '', enabled: true, icon: 'trash', run: () => useDebug.getState().remove(path, line) },
+        { label: bp.enabled ? 'Disable Breakpoint' : 'Enable Breakpoint', hint: '', enabled: true, run: () => useDebug.getState().setEnabled(path, line, !bp.enabled) },
+      ]
+    : [{ label: 'Add Breakpoint', hint: '', enabled: true, run: () => useDebug.getState().toggle(path, line) }];
+  if (any) entries.push({ label: 'Remove All Breakpoints in This File', hint: '', enabled: true, run: () => useDebug.setState({ breakpoints: { ...useDebug.getState().breakpoints, [path]: [] } }) });
+  return [...entries, 'separator'];
+}
+
 function gutterMenu(path: string, flash: (view: EditorView, text: string) => void) {
   return EditorView.domEventHandlers({
     contextmenu(event, view) {
@@ -241,6 +256,7 @@ function gutterMenu(path: string, flash: (view: EditorView, text: string) => voi
       const current = wrapCompartment.get(view.state);
       const wrapped = Boolean(current) && !(Array.isArray(current) && current.length === 0);
       const entries: MenuEntry[] = [
+        ...(debuggable(path) ? breakpointEntries(path, line.number) : []),
         blamed.has(view)
           ? {
               label: 'Close Annotations',
@@ -382,24 +398,6 @@ function breakpoints(path: string): Extension {
     useDebug.getState().toggle(path, view.state.doc.lineAt(pos).number);
     return true;
   };
-  const menuAt = (view: EditorView, pos: number, event: MouseEvent) => {
-    const line = view.state.doc.lineAt(pos).number;
-    const bp = (useDebug.getState().breakpoints[path] ?? []).find((one) => one.line === line);
-    if (!bp) return false;
-    event.preventDefault();
-    showMenu(view, event.clientX, event.clientY, [
-      { label: 'Enabled', hint: '', enabled: true, checked: bp.enabled, run: () => useDebug.getState().setEnabled(path, line, !bp.enabled) },
-      { label: 'Remove', hint: '', enabled: true, icon: 'trash', run: () => useDebug.getState().remove(path, line) },
-      'separator',
-      {
-        label: 'Remove All in This File',
-        hint: '',
-        enabled: true,
-        run: () => useDebug.setState({ breakpoints: { ...useDebug.getState().breakpoints, [path]: [] } }),
-      },
-    ]);
-    return true;
-  };
   return [
     breakpointField,
     gutter({
@@ -418,7 +416,6 @@ function breakpoints(path: string): Extension {
       initialSpacer: () => bpOn,
       domEventHandlers: {
         mousedown: (view, line, event) => ((event as MouseEvent).button === 0 ? toggleAt(view, line.from) : false),
-        contextmenu: (view, line, event) => menuAt(view, line.from, event as MouseEvent),
       },
     }),
     ViewPlugin.fromClass(
@@ -465,6 +462,54 @@ function breakpoints(path: string): Extension {
   ];
 }
 
+/** A line's number clicked: the whole line selected, or with shift, everything from the selection to it. */
+function selectLineAt(view: EditorView, line: { from: number }, event: Event) {
+  const mouse = event as MouseEvent;
+  if (mouse.button !== 0) return false;
+  const doc = view.state.doc;
+  const clicked = doc.lineAt(line.from);
+  const end = clicked.number < doc.lines ? doc.line(clicked.number + 1).from : clicked.to;
+  const anchor = view.state.selection.main.anchor;
+  const range = mouse.shiftKey
+    ? anchor <= clicked.from
+      ? EditorSelection.range(doc.lineAt(anchor).from, end)
+      : EditorSelection.range(doc.lineAt(anchor).number < doc.lines ? doc.line(doc.lineAt(anchor).number + 1).from : doc.length, clicked.from)
+    : EditorSelection.range(clicked.from, end);
+  view.dispatch({ selection: range, userEvent: 'select.pointer' });
+  view.focus();
+  mouse.preventDefault();
+  return true;
+}
+
+/* The line under the mouse in the gutter: its number lights up, and its breakpoint spot shows where one would go. */
+const setHover = StateEffect.define<number | null>();
+const hoverMarker = new (class extends GutterMarker {
+  elementClass = 'cm-gutter-hover';
+})();
+const hoverField = StateField.define<number | null>({
+  create: () => null,
+  update(value, tr) {
+    for (const effect of tr.effects) if (effect.is(setHover)) return effect.value;
+    return value == null || !tr.docChanged ? value : tr.changes.mapPos(value);
+  },
+  provide: (field) => gutterLineClass.from(field, (at) => (at == null ? RangeSet.empty : RangeSet.of([hoverMarker.range(at)]))),
+});
+const hoverLine: Extension = [
+  hoverField,
+  EditorView.domEventHandlers({
+    mousemove(event, view) {
+      const inGutter = (event.target as HTMLElement).closest('.cm-gutters');
+      const at = inGutter ? view.lineBlockAtHeight(event.clientY - view.documentTop).from : null;
+      if (at !== view.state.field(hoverField)) view.dispatch({ effects: setHover.of(at) });
+      return false;
+    },
+    mouseleave(_event, view) {
+      if (view.state.field(hoverField) != null) view.dispatch({ effects: setHover.of(null) });
+      return false;
+    },
+  }),
+];
+
 /** Breakpoints go on lines of a language that can name their class for the debugger. */
 function debuggable(path: string) {
   return hasCapability(languageFor(path), 'classAt');
@@ -474,16 +519,9 @@ function debuggable(path: string) {
 export function editorChrome(path: string, flash: (view: EditorView, text: string) => void): Extension {
   const style = useStore.getState().settings.codeStyle;
   return [
-    // A click on a line's number puts a breakpoint there, as in IntelliJ.
-    numbersCompartment.of(
-      style.lineNumbers === false
-        ? []
-        : lineNumbers(
-            debuggable(path)
-              ? { domEventHandlers: { mousedown: (view, line, event) => ((event as MouseEvent).button === 0 && !(event as MouseEvent).shiftKey ? (useDebug.getState().toggle(path, view.state.doc.lineAt(line.from).number), true) : false) } }
-              : {},
-          ),
-    ),
+    // A click on a line's number selects the line, shift-click up to it; breakpoints go in the column beside the numbers.
+    numbersCompartment.of(style.lineNumbers === false ? [] : lineNumbers({ domEventHandlers: { mousedown: selectLineAt } })),
+    hoverLine,
     ...(debuggable(path) ? [breakpoints(path)] : []),
     wrapCompartment.of(style.softWrap ? EditorView.lineWrapping : []),
     blameCompartment.of([]),

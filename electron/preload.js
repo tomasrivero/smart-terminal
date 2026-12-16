@@ -200,6 +200,49 @@ contextBridge.exposeInMainWorld('api', {
     trash: (file) => ipcRenderer.invoke('files:trash', { file }),
   },
 
+  /** Builds run in the background, with their progress. */
+  tasks: {
+    start: (args) => ipcRenderer.invoke('tasks:start', args),
+    list: () => ipcRenderer.invoke('tasks:list'),
+    output: (id) => ipcRenderer.invoke('tasks:output', id),
+    cancel: (id) => ipcRenderer.invoke('tasks:cancel', id),
+    dismiss: (id) => ipcRenderer.invoke('tasks:dismiss', id),
+    onChanged: (fn) => {
+      const handler = (_e, payload) => fn(payload);
+      ipcRenderer.on('tasks:changed', handler);
+      return () => ipcRenderer.removeListener('tasks:changed', handler);
+    },
+  },
+  /** What language extensions need from the disk, asked for by the explorer on their behalf. */
+  project: {
+    get: (root) => ipcRenderer.invoke('project:get', { root }),
+    set: (root, patch) => ipcRenderer.invoke('project:set', { root, patch }),
+    modules: (root) => ipcRenderer.invoke('project:modules', { root }),
+    sdks: () => ipcRenderer.invoke('project:sdks'),
+    addSdk: (home, name) => ipcRenderer.invoke('project:addSdk', { home, name }),
+    removeSdk: (home) => ipcRenderer.invoke('project:removeSdk', { home }),
+    recents: () => ipcRenderer.invoke('project:recents'),
+    remember: (file, name) => ipcRenderer.invoke('project:remember', { file, name }),
+    forget: (file) => ipcRenderer.invoke('project:forget', { file }),
+    buildFileIn: (dir) => ipcRenderer.invoke('project:buildFileIn', { dir }),
+  },
+  debug: {
+    breakpoints: (list) => ipcRenderer.invoke('debug:breakpoints', { list }),
+    command: (args) => ipcRenderer.invoke('debug:command', args),
+    sessions: () => ipcRenderer.invoke('debug:sessions'),
+    onEvent: (fn) => {
+      const listener = (_e, payload) => fn(payload);
+      ipcRenderer.on('debug:event', listener);
+      return () => ipcRenderer.removeListener('debug:event', listener);
+    },
+  },
+  lang: {
+    heads: (items) => ipcRenderer.invoke('lang:heads', { items }),
+    probe: (dirs, names, checks) => ipcRenderer.invoke('lang:probe', { dirs, names, checks }),
+    walk: (root, options) => ipcRenderer.invoke('lang:walk', { root, ...(options ?? {}) }),
+    locate: (root, tails) => ipcRenderer.invoke('lang:locate', { root, tails }),
+    librarySource: (names, from) => ipcRenderer.invoke('lang:librarySource', { names, from }),
+  },
   extensions: {
     list: () => ipcRenderer.invoke('extensions:list'),
     install: (id) => ipcRenderer.invoke('extensions:install', id),
@@ -358,6 +401,20 @@ contextBridge.exposeInMainWorld('api', {
     openExternal: (url) => ipcRenderer.send('system:open-external', url),
     /** How many files this window holds edited and unsaved, said whenever it changes: a quit asks about them before it ends anything. */
     unsaved: (count) => ipcRenderer.send('system:unsaved', count),
+    /** A quit or a close asks this window to write what it can first; it answers how many files stay unsaved. */
+    onSaveAll: (handler) => {
+      const listener = async (_event, requestId) => {
+        let left = 0;
+        try {
+          left = await handler();
+        } catch {
+          left = -1;
+        }
+        ipcRenderer.send('system:saved-all', requestId, left);
+      };
+      ipcRenderer.on('system:save-all', listener);
+      return () => ipcRenderer.removeListener('system:save-all', listener);
+    },
     /** This window's groups and the sessions in each, for the Groups menu. */
     groups: (list) => ipcRenderer.send('system:groups', list),
     /** Save some text to a file the person picks. The dialog is the consent. */

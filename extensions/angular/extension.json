@@ -1,0 +1,2139 @@
+{
+  "id": "angular",
+  "name": "Angular",
+  "version": "1.0.0",
+  "author": "Smart Terminal",
+  "summary": "Angular and TypeScript the way an IDE reads them: templates that know their component, errors as you type, navigation, outline, formatting — and an explorer that recognises the project by itself.",
+  "description": "A real front end for TypeScript, Angular templates and their stylesheets, in a worker of its own. It recognises the project it is in — an Angular CLI workspace, an Nx one, an app with no angular.json, a library — and from that the Angular version, standalone or NgModule, the builder, the test runner, the style language, SSR, zoneless, the package manager and the selector prefix; outside an Angular project .ts and .html files are plain TypeScript and HTML. TypeScript: colour by what each name is (a signal, an input, an injected service, a parameter, a type), JSDoc, unused and duplicate imports, unclosed brackets and strings, folding, completion with Angular snippets, hover, go to definition across files through relative imports and tsconfig paths, every use of the symbol under the caret, an outline and a formatter that keeps the file's indentation. Angular: the metadata of @Component, @Directive, @Pipe, @Injectable and @NgModule; signal inputs, outputs and models; templates — in their own file or inline — read with their bindings, events, two-way bindings, structural directives, template references, pipes and the control flow @if, @for, @switch, @defer and @let, checked against the component class and against what its imports really bring: a missing track, an element or pipe that is not imported, a required input left out, an input that does not exist, a private member read from the template, a block or element never closed. Templates, styles and specs sit under their component in the explorer; each file is drawn for what it is; three more views sit beside the folder: Angular (what was recognised, the projects and their targets, the dependencies), Components and Routes, lazy children included. New Component, Service, Directive, Pipe, Guard, Interceptor, Resolver, Routes and Signal Store write what ng generate would, for this project's version and settings, without the CLI. Three colour themes come with it, every Angular element of them can be changed in Code Style. What it cannot know is types across libraries: that is what the Angular language service adds. The Angular panel lists the projects of the workspace with their targets and configurations, and the package.json scripts: a click runs ng serve, build, test or lint in a terminal under it, with the project's package manager — and it asks before a deploy.",
+  "contributes": {
+    "priority": 10,
+    "languages": [
+      {
+        "id": "typescript",
+        "name": "TypeScript",
+        "extensions": [
+          "ts",
+          "mts",
+          "cts"
+        ],
+        "priority": 10,
+        "provider": "provider.js",
+        "capabilities": [
+          "semanticTokens",
+          "symbols",
+          "diagnostics",
+          "folding",
+          "completion",
+          "definition",
+          "references",
+          "hover",
+          "format",
+          "describe",
+          "project",
+          "newFile",
+          "qualifiedName",
+          "findSymbol"
+        ],
+        "comments": {
+          "line": "//",
+          "block": [
+            "/*",
+            "*/"
+          ]
+        },
+        "brackets": [
+          [
+            "{",
+            "}"
+          ],
+          [
+            "(",
+            ")"
+          ],
+          [
+            "[",
+            "]"
+          ]
+        ],
+        "indent": {
+          "unit": 2,
+          "increase": "[{(\\[]\\s*(//.*)?$|=>\\s*$|\\b(case|default)\\b[^;]*:\\s*$",
+          "decrease": "^\\s*[}\\])]"
+        },
+        "lexical": {
+          "lineComment": "//",
+          "blockComment": [
+            "/*",
+            "*/"
+          ],
+          "docComment": "/**",
+          "docTag": "@\\w+|\\{@\\w+",
+          "strings": [
+            {
+              "open": "`",
+              "close": "`",
+              "escape": "\\",
+              "multiline": true
+            },
+            {
+              "open": "\"",
+              "close": "\"",
+              "escape": "\\"
+            },
+            {
+              "open": "'",
+              "close": "'",
+              "escape": "\\"
+            }
+          ],
+          "keywords": {
+            "keyword": [
+              "abstract",
+              "as",
+              "async",
+              "await",
+              "break",
+              "case",
+              "catch",
+              "class",
+              "const",
+              "constructor",
+              "continue",
+              "debugger",
+              "declare",
+              "default",
+              "delete",
+              "do",
+              "else",
+              "enum",
+              "export",
+              "extends",
+              "finally",
+              "for",
+              "from",
+              "function",
+              "get",
+              "if",
+              "implements",
+              "import",
+              "in",
+              "infer",
+              "instanceof",
+              "interface",
+              "is",
+              "keyof",
+              "let",
+              "module",
+              "namespace",
+              "new",
+              "of",
+              "override",
+              "private",
+              "protected",
+              "public",
+              "readonly",
+              "return",
+              "satisfies",
+              "set",
+              "static",
+              "super",
+              "switch",
+              "this",
+              "throw",
+              "try",
+              "type",
+              "typeof",
+              "var",
+              "void",
+              "while",
+              "with",
+              "yield",
+              "accessor",
+              "using"
+            ],
+            "type": [
+              "any",
+              "boolean",
+              "number",
+              "string",
+              "symbol",
+              "bigint",
+              "object",
+              "never",
+              "unknown",
+              "undefined"
+            ],
+            "boolean": [
+              "true",
+              "false",
+              "null"
+            ]
+          },
+          "number": "0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|(?:[0-9][0-9_]*)?\\.?[0-9][0-9_]*(?:[eE][+-]?[0-9_]+)?n?",
+          "annotation": "@[A-Za-z_$][\\w$]*",
+          "identifier": "#?[A-Za-z_$][\\w$]*",
+          "operator": ">>>=|\\.\\.\\.|===|!==|\\*\\*=|<<=|>>=|>>>|&&=|\\|\\|=|\\?\\?=|=>|==|!=|<=|>=|&&|\\|\\||\\?\\?|\\?\\.|\\+\\+|--|[+\\-*/%&|^]=|[=<>!~?:+\\-*/%&|^]",
+          "punctuation": "[;,.]",
+          "constant": "[A-Z][A-Z0-9_]+$",
+          "typeName": "[A-Z][\\w$]*$"
+        }
+      },
+      {
+        "id": "angular-html",
+        "name": "Angular template",
+        "extensions": [
+          "html",
+          "htm"
+        ],
+        "priority": 10,
+        "provider": "provider.js",
+        "capabilities": [
+          "semanticTokens",
+          "symbols",
+          "diagnostics",
+          "folding",
+          "completion",
+          "definition",
+          "references",
+          "hover",
+          "format",
+          "describe"
+        ],
+        "comments": {
+          "block": [
+            "<!--",
+            "-->"
+          ]
+        },
+        "brackets": [
+          [
+            "<",
+            ">"
+          ],
+          [
+            "{",
+            "}"
+          ],
+          [
+            "(",
+            ")"
+          ],
+          [
+            "[",
+            "]"
+          ]
+        ],
+        "indent": {
+          "unit": 2,
+          "increase": "<(?!/|!|(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)\\b)[^>]*[^/]>\\s*$|@[a-z]+[^{]*\\{\\s*$|\\{\\s*$",
+          "decrease": "^\\s*(</|\\})"
+        },
+        "lexical": {
+          "blockComment": [
+            "<!--",
+            "-->"
+          ],
+          "strings": [
+            {
+              "open": "\"",
+              "close": "\"",
+              "type": "string"
+            },
+            {
+              "open": "'",
+              "close": "'",
+              "type": "string"
+            }
+          ],
+          "keywords": {
+            "keyword": [
+              "@if",
+              "@else",
+              "@for",
+              "@empty",
+              "@switch",
+              "@case",
+              "@default",
+              "@defer",
+              "@placeholder",
+              "@loading",
+              "@error",
+              "@let"
+            ]
+          },
+          "identifier": "@?[A-Za-z_][\\w-]*",
+          "operator": "\\{\\{|\\}\\}|=|\\|",
+          "punctuation": "[;,.:]"
+        }
+      },
+      {
+        "id": "scss",
+        "name": "SCSS",
+        "extensions": [
+          "scss",
+          "less"
+        ],
+        "priority": 10,
+        "provider": "provider.js",
+        "capabilities": [
+          "semanticTokens",
+          "symbols",
+          "diagnostics",
+          "folding",
+          "completion",
+          "definition",
+          "references",
+          "format"
+        ],
+        "comments": {
+          "line": "//",
+          "block": [
+            "/*",
+            "*/"
+          ]
+        },
+        "brackets": [
+          [
+            "{",
+            "}"
+          ],
+          [
+            "(",
+            ")"
+          ],
+          [
+            "[",
+            "]"
+          ]
+        ],
+        "indent": {
+          "unit": 2,
+          "increase": "\\{\\s*(//.*)?$",
+          "decrease": "^\\s*\\}"
+        },
+        "lexical": {
+          "lineComment": "//",
+          "blockComment": [
+            "/*",
+            "*/"
+          ],
+          "strings": [
+            {
+              "open": "\"",
+              "close": "\"",
+              "escape": "\\"
+            },
+            {
+              "open": "'",
+              "close": "'",
+              "escape": "\\"
+            }
+          ],
+          "keywords": {
+            "keyword": [
+              "@use",
+              "@forward",
+              "@import",
+              "@mixin",
+              "@include",
+              "@function",
+              "@return",
+              "@if",
+              "@else",
+              "@each",
+              "@for",
+              "@while",
+              "@media",
+              "@supports",
+              "@container",
+              "@keyframes",
+              "@font-face",
+              "@extend",
+              "@content",
+              "@layer",
+              "!important"
+            ],
+            "boolean": [
+              "inherit",
+              "initial",
+              "unset",
+              "auto",
+              "none"
+            ]
+          },
+          "number": "-?(?:[0-9]+\\.?[0-9]*|\\.[0-9]+)(?:%|[a-zA-Z]+)?",
+          "annotation": "\\$[\\w-]+",
+          "identifier": "[A-Za-z_-][\\w-]*",
+          "operator": "[>+~*=]",
+          "punctuation": "[;,:.]"
+        }
+      },
+      {
+        "id": "css",
+        "name": "CSS",
+        "extensions": [
+          "css"
+        ],
+        "priority": 10,
+        "provider": "provider.js",
+        "capabilities": [
+          "semanticTokens",
+          "symbols",
+          "diagnostics",
+          "folding",
+          "completion",
+          "definition",
+          "references",
+          "format"
+        ],
+        "comments": {
+          "block": [
+            "/*",
+            "*/"
+          ]
+        },
+        "brackets": [
+          [
+            "{",
+            "}"
+          ],
+          [
+            "(",
+            ")"
+          ],
+          [
+            "[",
+            "]"
+          ]
+        ],
+        "indent": {
+          "unit": 2,
+          "increase": "\\{\\s*$",
+          "decrease": "^\\s*\\}"
+        },
+        "lexical": {
+          "blockComment": [
+            "/*",
+            "*/"
+          ],
+          "strings": [
+            {
+              "open": "\"",
+              "close": "\"",
+              "escape": "\\"
+            },
+            {
+              "open": "'",
+              "close": "'",
+              "escape": "\\"
+            }
+          ],
+          "keywords": {
+            "keyword": [
+              "@use",
+              "@forward",
+              "@import",
+              "@mixin",
+              "@include",
+              "@function",
+              "@return",
+              "@if",
+              "@else",
+              "@each",
+              "@for",
+              "@while",
+              "@media",
+              "@supports",
+              "@container",
+              "@keyframes",
+              "@font-face",
+              "@extend",
+              "@content",
+              "@layer",
+              "!important"
+            ],
+            "boolean": [
+              "inherit",
+              "initial",
+              "unset",
+              "auto",
+              "none"
+            ]
+          },
+          "number": "-?(?:[0-9]+\\.?[0-9]*|\\.[0-9]+)(?:%|[a-zA-Z]+)?",
+          "annotation": "\\$[\\w-]+",
+          "identifier": "[A-Za-z_-][\\w-]*",
+          "operator": "[>+~*=]",
+          "punctuation": "[;,:.]"
+        }
+      }
+    ],
+    "icons": {
+      "ng-component": {
+        "shape": "hexagon",
+        "color": "#dd2c5a",
+        "letter": "C"
+      },
+      "ng-directive": {
+        "shape": "hexagon",
+        "color": "#8e5cd9",
+        "letter": "D"
+      },
+      "ng-pipe": {
+        "shape": "hexagon",
+        "color": "#2f9e9e",
+        "letter": "|"
+      },
+      "ng-service": {
+        "shape": "hexagon",
+        "color": "#43a367",
+        "letter": "S"
+      },
+      "ng-module": {
+        "shape": "hexagon",
+        "color": "#c99316",
+        "letter": "M"
+      },
+      "ng-guard": {
+        "shape": "hexagon",
+        "color": "#e0702e",
+        "letter": "G"
+      },
+      "ng-resolver": {
+        "shape": "hexagon",
+        "color": "#5c8fd9",
+        "letter": "R"
+      },
+      "ng-interceptor": {
+        "shape": "hexagon",
+        "color": "#b5651d",
+        "letter": "I"
+      },
+      "ng-validator": {
+        "shape": "hexagon",
+        "color": "#6a9a3a",
+        "letter": "V"
+      },
+      "ng-routes": {
+        "shape": "hexagon",
+        "color": "#3d8fd1",
+        "letter": "↗"
+      },
+      "ng-store": {
+        "shape": "hexagon",
+        "color": "#7b5ea7",
+        "letter": "St"
+      },
+      "ng-spec": {
+        "shape": "file",
+        "color": "#43a367",
+        "letter": "T",
+        "overlay": "test"
+      },
+      "ng-e2e": {
+        "shape": "file",
+        "color": "#2f8f5a",
+        "letter": "E",
+        "overlay": "test"
+      },
+      "ng-story": {
+        "shape": "file",
+        "color": "#e05a8a",
+        "letter": "Sb"
+      },
+      "ng-main": {
+        "shape": "hexagon",
+        "color": "#dd2c5a",
+        "letter": "▸"
+      },
+      "ng-config": {
+        "shape": "gear",
+        "color": "#dd2c5a"
+      },
+      "ng-environment": {
+        "shape": "file",
+        "color": "#c99316",
+        "letter": "env"
+      },
+      "ng-model": {
+        "shape": "circle",
+        "color": "#2f9e9e",
+        "letter": "M"
+      },
+      "ng-ts-class": {
+        "shape": "circle",
+        "color": "#3178c6",
+        "letter": "C"
+      },
+      "ng-ts-interface": {
+        "shape": "circle",
+        "color": "#43a367",
+        "letter": "I"
+      },
+      "ng-ts-enum": {
+        "shape": "circle",
+        "color": "#c99316",
+        "letter": "E"
+      },
+      "ng-ts-type": {
+        "shape": "circle",
+        "color": "#2f9e9e",
+        "letter": "T"
+      },
+      "ng-ts-function": {
+        "shape": "circle",
+        "color": "#c2185b",
+        "letter": "ƒ"
+      },
+      "ng-ts-file": {
+        "shape": "file",
+        "color": "#3178c6",
+        "letter": "TS"
+      },
+      "ng-declarations": {
+        "shape": "file",
+        "color": "#8b94a5",
+        "letter": "d"
+      },
+      "ng-template": {
+        "shape": "file",
+        "color": "#e0702e",
+        "letter": "<>"
+      },
+      "ng-index": {
+        "shape": "file",
+        "color": "#dd2c5a",
+        "letter": "<>"
+      },
+      "html-file": {
+        "shape": "file",
+        "color": "#e0702e",
+        "letter": "<>"
+      },
+      "ng-style": {
+        "shape": "file",
+        "color": "#c6538c",
+        "letter": "#"
+      },
+      "scss-file": {
+        "shape": "file",
+        "color": "#c6538c",
+        "letter": "S"
+      },
+      "css-file": {
+        "shape": "file",
+        "color": "#2965f1",
+        "letter": "#"
+      },
+      "less-file": {
+        "shape": "file",
+        "color": "#1d365d",
+        "letter": "L"
+      },
+      "ng-logo": {
+        "shape": "hexagon",
+        "color": "#dd2c5a",
+        "letter": "A"
+      },
+      "ng-workspace": {
+        "shape": "folder",
+        "color": "#dd2c5a",
+        "letter": "A"
+      },
+      "ng-app-folder": {
+        "shape": "folder",
+        "color": "#dd2c5a",
+        "overlay": "source"
+      },
+      "ng-assets-folder": {
+        "shape": "folder",
+        "color": "#c99316",
+        "overlay": "resources"
+      },
+      "ng-env-folder": {
+        "shape": "folder",
+        "color": "#c99316"
+      },
+      "ng-projects-folder": {
+        "shape": "folder",
+        "color": "#8e5cd9"
+      },
+      "ng-e2e-folder": {
+        "shape": "folder",
+        "color": "#43a367",
+        "overlay": "test"
+      },
+      "ng-dist-folder": {
+        "shape": "folder",
+        "color": "#8b94a5",
+        "overlay": "lock"
+      },
+      "ng-folder": {
+        "shape": "folder",
+        "color": "#c9a26b"
+      },
+      "nx-project": {
+        "shape": "folder",
+        "color": "#143055",
+        "letter": "nx"
+      },
+      "ng-library": {
+        "shape": "package",
+        "color": "#8e5cd9"
+      },
+      "ng-app": {
+        "shape": "cube",
+        "color": "#dd2c5a"
+      },
+      "ng-target": {
+        "shape": "circle",
+        "color": "#3d8fd1",
+        "letter": "▶"
+      },
+      "ng-info": {
+        "shape": "info",
+        "color": "#8b94a5"
+      },
+      "ng-package": {
+        "shape": "stack",
+        "color": "#cb3837"
+      },
+      "ng-route": {
+        "shape": "rounded",
+        "color": "#3d8fd1",
+        "letter": "/"
+      },
+      "ng-redirect": {
+        "shape": "rounded",
+        "color": "#8b94a5",
+        "letter": "→"
+      },
+      "ng-lazy": {
+        "shape": "rounded",
+        "color": "#8e5cd9",
+        "letter": "⇣"
+      },
+      "ng-workspace-file": {
+        "shape": "file",
+        "color": "#dd2c5a",
+        "letter": "A"
+      },
+      "npm-file": {
+        "shape": "file",
+        "color": "#cb3837",
+        "letter": "n"
+      },
+      "tsconfig-file": {
+        "shape": "file",
+        "color": "#3178c6",
+        "letter": "{}"
+      },
+      "nx-file": {
+        "shape": "file",
+        "color": "#143055",
+        "letter": "nx"
+      },
+      "eslint-file": {
+        "shape": "file",
+        "color": "#4b32c3",
+        "letter": "es"
+      },
+      "prettier-file": {
+        "shape": "file",
+        "color": "#c596c7",
+        "letter": "p"
+      },
+      "karma-file": {
+        "shape": "file",
+        "color": "#3bb07b",
+        "letter": "k"
+      },
+      "jest-file": {
+        "shape": "file",
+        "color": "#99425b",
+        "letter": "j"
+      },
+      "editorconfig-file": {
+        "shape": "gear",
+        "color": "#8b94a5"
+      },
+      "lock-file": {
+        "shape": "file",
+        "color": "#8b94a5",
+        "overlay": "lock"
+      },
+      "dependencies": {
+        "shape": "library",
+        "color": "#8b94a5"
+      },
+      "dependency": {
+        "shape": "stack",
+        "color": "#c27c2c"
+      },
+      "dependency-test": {
+        "shape": "stack",
+        "color": "#43a367"
+      },
+      "info": {
+        "shape": "info",
+        "color": "#8b94a5"
+      }
+    },
+    "fileIcons": {
+      "extensions": {
+        "ts": "ng-ts-file",
+        "mts": "ng-ts-file",
+        "cts": "ng-ts-file",
+        "scss": "scss-file",
+        "sass": "scss-file",
+        "less": "less-file",
+        "css": "css-file"
+      },
+      "names": {
+        "angular.json": "ng-workspace-file",
+        ".angular-cli.json": "ng-workspace-file",
+        "package.json": "npm-file",
+        "package-lock.json": "lock-file",
+        "pnpm-lock.yaml": "lock-file",
+        "yarn.lock": "lock-file",
+        "bun.lockb": "lock-file",
+        "tsconfig.json": "tsconfig-file",
+        "tsconfig.app.json": "tsconfig-file",
+        "tsconfig.spec.json": "tsconfig-file",
+        "tsconfig.lib.json": "tsconfig-file",
+        "tsconfig.base.json": "tsconfig-file",
+        "nx.json": "nx-file",
+        "project.json": "nx-file",
+        "ng-package.json": "ng-library",
+        "karma.conf.js": "karma-file",
+        "jest.config.js": "jest-file",
+        "jest.config.ts": "jest-file",
+        "vitest.config.ts": "jest-file",
+        "proxy.conf.json": "ng-config",
+        "proxy.conf.js": "ng-config",
+        ".browserslistrc": "ng-config",
+        ".editorconfig": "editorconfig-file",
+        "eslint.config.js": "eslint-file",
+        "eslint.config.mjs": "eslint-file",
+        ".eslintrc.json": "eslint-file",
+        ".prettierrc": "prettier-file",
+        ".prettierrc.json": "prettier-file",
+        "main.ts": "ng-main",
+        "main.server.ts": "ng-main",
+        "server.ts": "ng-config",
+        "app.config.ts": "ng-config",
+        "app.config.server.ts": "ng-config",
+        "app.routes.ts": "ng-routes",
+        "polyfills.ts": "ng-config",
+        "styles.scss": "ng-style",
+        "styles.css": "ng-style",
+        "index.html": "ng-index"
+      },
+      "folders": {}
+    },
+    "explorer": {
+      "describe": [
+        "ts",
+        "mts",
+        "html"
+      ],
+      "describeWith": "typescript",
+      "folders": [
+        {
+          "match": "(^|/)src/app$",
+          "icon": "ng-app-folder",
+          "label": "app",
+          "priority": 6
+        },
+        {
+          "match": "(^|/)src/environments$",
+          "icon": "ng-env-folder",
+          "label": "environments",
+          "priority": 6
+        },
+        {
+          "match": "(^|/)src/assets$|(^|/)public$",
+          "icon": "ng-assets-folder",
+          "label": "assets",
+          "priority": 4
+        },
+        {
+          "match": "^projects$",
+          "icon": "ng-projects-folder",
+          "label": "projects",
+          "priority": 4
+        },
+        {
+          "match": "(^|/)(e2e|cypress|playwright)$",
+          "icon": "ng-e2e-folder",
+          "label": "end-to-end",
+          "priority": 4
+        },
+        {
+          "match": "(^|/)\\.angular$",
+          "icon": "ng-dist-folder",
+          "label": "cache",
+          "priority": 4
+        }
+      ],
+      "markers": [
+        {
+          "file": "angular.json",
+          "icon": "ng-workspace",
+          "label": "Angular",
+          "priority": 5
+        },
+        {
+          "file": "nx.json",
+          "icon": "nx-project",
+          "label": "Nx",
+          "priority": 5
+        },
+        {
+          "file": "project.json",
+          "contains": "@angular|@nx/angular|@nrwl/angular",
+          "icon": "ng-app",
+          "label": "Angular project",
+          "priority": 4
+        },
+        {
+          "file": "ng-package.json",
+          "icon": "ng-library",
+          "label": "Angular library",
+          "priority": 4
+        },
+        {
+          "file": "package.json",
+          "contains": "\"@angular/core\"",
+          "icon": "ng-workspace",
+          "label": "Angular",
+          "priority": -1
+        }
+      ],
+      "nesting": [
+        {
+          "parent": "^(?!.*\\.(spec|test|stories|d)\\.ts$)(.+)\\.ts$",
+          "children": [
+            "$2.html",
+            "$2.scss",
+            "$2.css",
+            "$2.less",
+            "$2.sass",
+            "$2.spec.ts",
+            "$2.test.ts",
+            "$2.stories.ts"
+          ],
+          "setting": "explorer.groupComponentFiles"
+        }
+      ],
+      "views": [
+        {
+          "id": "ng-project",
+          "title": "Angular",
+          "language": "typescript"
+        },
+        {
+          "id": "ng-components",
+          "title": "Components",
+          "language": "typescript"
+        },
+        {
+          "id": "ng-routes",
+          "title": "Routes",
+          "language": "typescript"
+        }
+      ],
+      "projectFiles": {
+        "language": "typescript",
+        "extensions": [
+          "ts",
+          "html"
+        ],
+        "names": [
+          "angular.json",
+          "package.json",
+          "tsconfig.json",
+          "nx.json",
+          "project.json",
+          "ng-package.json",
+          "package-lock.json",
+          "pnpm-lock.yaml",
+          "yarn.lock",
+          "bun.lockb",
+          "bun.lock"
+        ],
+        "read": [
+          "angular.json",
+          "package.json",
+          "tsconfig.json",
+          "nx.json",
+          "project.json",
+          "*.routes.ts",
+          "*-routing.module.ts",
+          "app.config.ts",
+          "app.module.ts",
+          "main.ts"
+        ],
+        "detect": [
+          {
+            "file": "angular.json"
+          },
+          {
+            "file": "package.json",
+            "contains": "\"@angular/core\""
+          },
+          {
+            "file": "project.json",
+            "contains": "@angular|@nx/angular|@nrwl/angular"
+          }
+        ]
+      }
+    },
+    "menus": {
+      "explorer": [
+        {
+          "id": "angular.new.component",
+          "title": "Angular Component",
+          "group": "New",
+          "icon": "ng-component",
+          "language": "typescript",
+          "command": "newFile",
+          "args": {
+            "template": "component",
+            "near": [
+              "angular.json",
+              "package.json",
+              "tsconfig.json",
+              "project.json",
+              "nx.json",
+              "ng-package.json"
+            ]
+          },
+          "ask": "Component name (user-list, or users/user-list)",
+          "when": {
+            "folder": "(^|/)(src|projects|apps|libs|app)(/|$)"
+          }
+        },
+        {
+          "id": "angular.new.service",
+          "title": "Angular Service",
+          "group": "New",
+          "icon": "ng-service",
+          "language": "typescript",
+          "command": "newFile",
+          "args": {
+            "template": "service",
+            "near": [
+              "angular.json",
+              "package.json",
+              "tsconfig.json",
+              "project.json",
+              "nx.json",
+              "ng-package.json"
+            ]
+          },
+          "ask": "Service name",
+          "when": {
+            "folder": "(^|/)(src|projects|apps|libs|app)(/|$)"
+          }
+        },
+        {
+          "id": "angular.new.directive",
+          "title": "Angular Directive",
+          "group": "New",
+          "icon": "ng-directive",
+          "language": "typescript",
+          "command": "newFile",
+          "args": {
+            "template": "directive",
+            "near": [
+              "angular.json",
+              "package.json",
+              "tsconfig.json",
+              "project.json",
+              "nx.json",
+              "ng-package.json"
+            ]
+          },
+          "ask": "Directive name",
+          "when": {
+            "folder": "(^|/)(src|projects|apps|libs|app)(/|$)"
+          }
+        },
+        {
+          "id": "angular.new.pipe",
+          "title": "Angular Pipe",
+          "group": "New",
+          "icon": "ng-pipe",
+          "language": "typescript",
+          "command": "newFile",
+          "args": {
+            "template": "pipe",
+            "near": [
+              "angular.json",
+              "package.json",
+              "tsconfig.json",
+              "project.json",
+              "nx.json",
+              "ng-package.json"
+            ]
+          },
+          "ask": "Pipe name",
+          "when": {
+            "folder": "(^|/)(src|projects|apps|libs|app)(/|$)"
+          }
+        },
+        {
+          "id": "angular.new.guard",
+          "title": "Route Guard",
+          "group": "New",
+          "icon": "ng-guard",
+          "language": "typescript",
+          "command": "newFile",
+          "args": {
+            "template": "guard",
+            "near": [
+              "angular.json",
+              "package.json",
+              "tsconfig.json",
+              "project.json",
+              "nx.json",
+              "ng-package.json"
+            ]
+          },
+          "ask": "Guard name",
+          "when": {
+            "folder": "(^|/)(src|projects|apps|libs|app)(/|$)"
+          }
+        },
+        {
+          "id": "angular.new.interceptor",
+          "title": "HTTP Interceptor",
+          "group": "New",
+          "icon": "ng-interceptor",
+          "language": "typescript",
+          "command": "newFile",
+          "args": {
+            "template": "interceptor",
+            "near": [
+              "angular.json",
+              "package.json",
+              "tsconfig.json",
+              "project.json",
+              "nx.json",
+              "ng-package.json"
+            ]
+          },
+          "ask": "Interceptor name",
+          "when": {
+            "folder": "(^|/)(src|projects|apps|libs|app)(/|$)"
+          }
+        },
+        {
+          "id": "angular.new.resolver",
+          "title": "Route Resolver",
+          "group": "New",
+          "icon": "ng-resolver",
+          "language": "typescript",
+          "command": "newFile",
+          "args": {
+            "template": "resolver",
+            "near": [
+              "angular.json",
+              "package.json",
+              "tsconfig.json",
+              "project.json",
+              "nx.json",
+              "ng-package.json"
+            ]
+          },
+          "ask": "Resolver name",
+          "when": {
+            "folder": "(^|/)(src|projects|apps|libs|app)(/|$)"
+          }
+        },
+        {
+          "id": "angular.new.routes",
+          "title": "Routes File",
+          "group": "New",
+          "icon": "ng-routes",
+          "language": "typescript",
+          "command": "newFile",
+          "args": {
+            "template": "routes",
+            "near": [
+              "angular.json",
+              "package.json",
+              "tsconfig.json",
+              "project.json",
+              "nx.json",
+              "ng-package.json"
+            ]
+          },
+          "ask": "Feature name",
+          "when": {
+            "folder": "(^|/)(src|projects|apps|libs|app)(/|$)"
+          }
+        },
+        {
+          "id": "angular.new.store",
+          "title": "Signal Store",
+          "group": "New",
+          "icon": "ng-store",
+          "language": "typescript",
+          "command": "newFile",
+          "args": {
+            "template": "store",
+            "near": [
+              "angular.json",
+              "package.json",
+              "tsconfig.json",
+              "project.json",
+              "nx.json",
+              "ng-package.json"
+            ]
+          },
+          "ask": "Store name",
+          "when": {
+            "folder": "(^|/)(src|projects|apps|libs|app)(/|$)"
+          }
+        },
+        {
+          "id": "angular.new.interface",
+          "title": "Interface",
+          "group": "New",
+          "icon": "ng-ts-interface",
+          "language": "typescript",
+          "command": "newFile",
+          "args": {
+            "template": "interface",
+            "near": [
+              "angular.json",
+              "package.json",
+              "tsconfig.json",
+              "project.json",
+              "nx.json",
+              "ng-package.json"
+            ]
+          },
+          "ask": "Interface name",
+          "when": {
+            "folder": "(^|/)(src|projects|apps|libs|app)(/|$)"
+          }
+        },
+        {
+          "id": "angular.new.enum",
+          "title": "Enum",
+          "group": "New",
+          "icon": "ng-ts-enum",
+          "language": "typescript",
+          "command": "newFile",
+          "args": {
+            "template": "enum",
+            "near": [
+              "angular.json",
+              "package.json",
+              "tsconfig.json",
+              "project.json",
+              "nx.json",
+              "ng-package.json"
+            ]
+          },
+          "ask": "Enum name",
+          "when": {
+            "folder": "(^|/)(src|projects|apps|libs|app)(/|$)"
+          }
+        },
+        {
+          "id": "angular.new.class",
+          "title": "TypeScript Class",
+          "group": "New",
+          "icon": "ng-ts-class",
+          "language": "typescript",
+          "command": "newFile",
+          "args": {
+            "template": "class",
+            "near": [
+              "angular.json",
+              "package.json",
+              "tsconfig.json",
+              "project.json",
+              "nx.json",
+              "ng-package.json"
+            ]
+          },
+          "ask": "Class name",
+          "when": {
+            "folder": "(^|/)(src|projects|apps|libs|app)(/|$)"
+          }
+        },
+        {
+          "id": "angular.new.module",
+          "title": "NgModule",
+          "group": "New",
+          "icon": "ng-module",
+          "language": "typescript",
+          "command": "newFile",
+          "args": {
+            "template": "module",
+            "near": [
+              "angular.json",
+              "package.json",
+              "tsconfig.json",
+              "project.json",
+              "nx.json",
+              "ng-package.json"
+            ]
+          },
+          "ask": "Module name",
+          "when": {
+            "folder": "(^|/)(src|projects|apps|libs|app)(/|$)"
+          }
+        },
+        {
+          "id": "angular.new.environment",
+          "title": "Environment",
+          "group": "New",
+          "icon": "ng-environment",
+          "language": "typescript",
+          "command": "newFile",
+          "args": {
+            "template": "environment",
+            "near": [
+              "angular.json",
+              "package.json",
+              "tsconfig.json",
+              "project.json",
+              "nx.json",
+              "ng-package.json"
+            ]
+          },
+          "ask": "Environment (development, staging, production)",
+          "when": {
+            "folder": "(^|/)src(/environments)?$"
+          }
+        },
+        {
+          "id": "angular.copyImport",
+          "title": "Copy Import",
+          "group": "Angular",
+          "language": "typescript",
+          "command": "qualifiedName",
+          "when": {
+            "file": "\\.ts$"
+          }
+        }
+      ]
+    },
+    "codeThemes": [
+      {
+        "id": "ng-nightfall",
+        "name": "Nightfall",
+        "dark": true,
+        "editor": {
+          "background": "#16151d",
+          "foreground": "#d6d3e0",
+          "selection": "#3a2f55",
+          "activeLine": "#1d1b27",
+          "caret": "#ff5c8a",
+          "lineNumber": "#4a4660",
+          "activeLineNumber": "#a9a3c2",
+          "gutter": "#16151d",
+          "indentGuide": "#26233a",
+          "activeIndentGuide": "#4a4660",
+          "matchingBracket": "#3b3352",
+          "searchMatch": "#5a3d1e",
+          "symbolHighlight": "#2c2a44",
+          "symbolWriteHighlight": "#4a2438",
+          "error": "#ff5f7e",
+          "warning": "#f2b45a",
+          "info": "#7cb7ff"
+        },
+        "tokens": {
+          "keyword": {
+            "color": "#ff6b9a"
+          },
+          "modifier": {
+            "color": "#ff6b9a"
+          },
+          "boolean": {
+            "color": "#ff9e64"
+          },
+          "string": {
+            "color": "#a5d98a"
+          },
+          "stringEscape": {
+            "color": "#ff9e64"
+          },
+          "number": {
+            "color": "#ff9e64"
+          },
+          "comment": {
+            "color": "#6b6684",
+            "italic": true
+          },
+          "docComment": {
+            "color": "#7d8f6e",
+            "italic": true
+          },
+          "docTag": {
+            "color": "#9fb88a",
+            "bold": true
+          },
+          "annotation": {
+            "color": "#ff5c8a",
+            "bold": true
+          },
+          "class": {
+            "color": "#7dcfff"
+          },
+          "interface": {
+            "color": "#7dcfff",
+            "italic": true
+          },
+          "enum": {
+            "color": "#7dcfff"
+          },
+          "type": {
+            "color": "#73daca"
+          },
+          "typeParameter": {
+            "color": "#2ac3de",
+            "bold": true
+          },
+          "namespace": {
+            "color": "#a9a3c2"
+          },
+          "method": {
+            "color": "#c3a6ff"
+          },
+          "function": {
+            "color": "#c3a6ff"
+          },
+          "method.static": {
+            "italic": true
+          },
+          "method.declaration": {
+            "bold": true
+          },
+          "property": {
+            "color": "#e0c58f"
+          },
+          "property.static": {
+            "italic": true
+          },
+          "constant": {
+            "color": "#ffb86c",
+            "bold": true
+          },
+          "enumMember": {
+            "color": "#ffb86c",
+            "italic": true
+          },
+          "parameter": {
+            "color": "#e6e1f5",
+            "italic": true
+          },
+          "variable": {
+            "color": "#d6d3e0"
+          },
+          "label": {
+            "color": "#ff5c8a"
+          },
+          "operator": {
+            "color": "#9d97b8"
+          },
+          "punctuation": {
+            "color": "#7f7999"
+          },
+          "bracket": {
+            "color": "#8f89aa"
+          },
+          "tag": {
+            "color": "#ff6b9a"
+          },
+          "attribute": {
+            "color": "#e0c58f"
+          },
+          "invalid": {
+            "color": "#ff5f7e",
+            "underline": true
+          },
+          "*.deprecated": {
+            "strikethrough": true
+          },
+          "*.defaultLibrary": {},
+          "tag.component": {
+            "color": "#ff4f7b",
+            "bold": true
+          },
+          "tag.defaultLibrary": {
+            "color": "#c3a6ff",
+            "italic": true
+          },
+          "attribute.binding": {
+            "color": "#7dcfff"
+          },
+          "attribute.event": {
+            "color": "#a5d98a"
+          },
+          "attribute.twoWay": {
+            "color": "#2ac3de",
+            "bold": true
+          },
+          "attribute.structural": {
+            "color": "#ff9e64",
+            "italic": true
+          },
+          "attribute.input": {
+            "color": "#7dcfff",
+            "underline": true
+          },
+          "attribute.output": {
+            "color": "#a5d98a",
+            "underline": true
+          },
+          "bracket.interpolation": {
+            "color": "#ff5c8a",
+            "bold": true
+          },
+          "bracket.binding": {
+            "color": "#5aa8d9"
+          },
+          "bracket.event": {
+            "color": "#7fb36a"
+          },
+          "bracket.twoWay": {
+            "color": "#2ac3de"
+          },
+          "bracket.block": {
+            "color": "#ff6b9a"
+          },
+          "keyword.block": {
+            "color": "#ff4f7b",
+            "bold": true
+          },
+          "function.pipe": {
+            "color": "#2ac3de",
+            "italic": true
+          },
+          "operator.pipe": {
+            "color": "#2ac3de",
+            "bold": true
+          },
+          "variable.reference": {
+            "color": "#f7768e",
+            "italic": true
+          },
+          "property.signal": {
+            "color": "#ffd479"
+          },
+          "method.signal": {
+            "color": "#ffd479",
+            "bold": true
+          },
+          "property.input": {
+            "color": "#7dcfff"
+          },
+          "property.output": {
+            "color": "#a5d98a"
+          }
+        }
+      },
+      {
+        "id": "ng-daybreak",
+        "name": "Daybreak",
+        "dark": false,
+        "editor": {
+          "background": "#fcfbfd",
+          "foreground": "#2b2738",
+          "selection": "#e3d7ff",
+          "activeLine": "#f4f1f9",
+          "caret": "#c2185b",
+          "lineNumber": "#a6a1b5",
+          "activeLineNumber": "#5d5770",
+          "gutter": "#fcfbfd",
+          "indentGuide": "#ebe7f1",
+          "activeIndentGuide": "#c7c1d4",
+          "matchingBracket": "#e6dcf7",
+          "searchMatch": "#ffe3a3",
+          "symbolHighlight": "#ece6f7",
+          "symbolWriteHighlight": "#fbe0e8",
+          "error": "#c4183c",
+          "warning": "#a86b00",
+          "info": "#2557b8"
+        },
+        "tokens": {
+          "keyword": {
+            "color": "#b0144f",
+            "bold": true
+          },
+          "modifier": {
+            "color": "#b0144f"
+          },
+          "boolean": {
+            "color": "#b0144f"
+          },
+          "string": {
+            "color": "#2e7d32"
+          },
+          "stringEscape": {
+            "color": "#b0144f"
+          },
+          "number": {
+            "color": "#b35900"
+          },
+          "comment": {
+            "color": "#938ea3",
+            "italic": true
+          },
+          "docComment": {
+            "color": "#6b8a5e",
+            "italic": true
+          },
+          "docTag": {
+            "color": "#4f7a43",
+            "bold": true
+          },
+          "annotation": {
+            "color": "#c2185b",
+            "bold": true
+          },
+          "class": {
+            "color": "#00639c"
+          },
+          "interface": {
+            "color": "#00639c",
+            "italic": true
+          },
+          "enum": {
+            "color": "#00639c"
+          },
+          "type": {
+            "color": "#00796b"
+          },
+          "typeParameter": {
+            "color": "#00796b",
+            "bold": true
+          },
+          "namespace": {
+            "color": "#5d5770"
+          },
+          "method": {
+            "color": "#6a3ab2"
+          },
+          "function": {
+            "color": "#6a3ab2"
+          },
+          "method.static": {
+            "italic": true
+          },
+          "method.declaration": {
+            "bold": true
+          },
+          "property": {
+            "color": "#8a4b08"
+          },
+          "property.static": {
+            "italic": true
+          },
+          "constant": {
+            "color": "#8a4b08",
+            "bold": true
+          },
+          "enumMember": {
+            "color": "#8a4b08",
+            "italic": true
+          },
+          "parameter": {
+            "color": "#2b2738",
+            "italic": true
+          },
+          "variable": {
+            "color": "#2b2738"
+          },
+          "label": {
+            "color": "#c2185b"
+          },
+          "operator": {
+            "color": "#5d5770"
+          },
+          "punctuation": {
+            "color": "#7a748c"
+          },
+          "bracket": {
+            "color": "#6d6780"
+          },
+          "tag": {
+            "color": "#b0144f"
+          },
+          "attribute": {
+            "color": "#8a4b08"
+          },
+          "invalid": {
+            "color": "#c4183c",
+            "underline": true
+          },
+          "tag.component": {
+            "color": "#d0104c",
+            "bold": true
+          },
+          "tag.defaultLibrary": {
+            "color": "#6a3ab2",
+            "italic": true
+          },
+          "attribute.binding": {
+            "color": "#00639c"
+          },
+          "attribute.event": {
+            "color": "#2e7d32"
+          },
+          "attribute.twoWay": {
+            "color": "#00796b",
+            "bold": true
+          },
+          "attribute.structural": {
+            "color": "#b35900",
+            "italic": true
+          },
+          "attribute.input": {
+            "color": "#00639c",
+            "underline": true
+          },
+          "attribute.output": {
+            "color": "#2e7d32",
+            "underline": true
+          },
+          "bracket.interpolation": {
+            "color": "#c2185b",
+            "bold": true
+          },
+          "bracket.binding": {
+            "color": "#3a7fb0"
+          },
+          "bracket.event": {
+            "color": "#4b8f4e"
+          },
+          "bracket.twoWay": {
+            "color": "#00796b"
+          },
+          "bracket.block": {
+            "color": "#b0144f"
+          },
+          "keyword.block": {
+            "color": "#d0104c",
+            "bold": true
+          },
+          "function.pipe": {
+            "color": "#00796b",
+            "italic": true
+          },
+          "operator.pipe": {
+            "color": "#00796b",
+            "bold": true
+          },
+          "variable.reference": {
+            "color": "#c2185b",
+            "italic": true
+          },
+          "property.signal": {
+            "color": "#9c6500",
+            "bold": true
+          },
+          "method.signal": {
+            "color": "#9c6500",
+            "bold": true
+          },
+          "property.input": {
+            "color": "#00639c"
+          },
+          "property.output": {
+            "color": "#2e7d32"
+          }
+        }
+      },
+      {
+        "id": "ng-neon",
+        "name": "Neon",
+        "dark": true,
+        "editor": {
+          "background": "#0b0b10",
+          "foreground": "#f2f2f7",
+          "selection": "#3d2a66",
+          "activeLine": "#15151d",
+          "caret": "#ff3d7f",
+          "lineNumber": "#5a5a70",
+          "activeLineNumber": "#ffffff",
+          "gutter": "#0b0b10",
+          "indentGuide": "#222230",
+          "activeIndentGuide": "#5a5a70",
+          "matchingBracket": "#3a3a52",
+          "searchMatch": "#6b5500",
+          "symbolHighlight": "#252545",
+          "symbolWriteHighlight": "#5a1f3a",
+          "error": "#ff4d6d",
+          "warning": "#ffd23f",
+          "info": "#4cc9f0"
+        },
+        "tokens": {
+          "keyword": {
+            "color": "#ff3d7f",
+            "bold": true
+          },
+          "modifier": {
+            "color": "#ff3d7f"
+          },
+          "boolean": {
+            "color": "#ff9f1c",
+            "bold": true
+          },
+          "string": {
+            "color": "#b8f2a0"
+          },
+          "stringEscape": {
+            "color": "#ff9f1c"
+          },
+          "number": {
+            "color": "#ffbf69"
+          },
+          "comment": {
+            "color": "#9a9ab0",
+            "italic": true
+          },
+          "docComment": {
+            "color": "#9ccc65",
+            "italic": true
+          },
+          "docTag": {
+            "color": "#c5e1a5",
+            "bold": true
+          },
+          "annotation": {
+            "color": "#ff3d7f",
+            "bold": true,
+            "underline": true
+          },
+          "class": {
+            "color": "#4cc9f0",
+            "bold": true
+          },
+          "interface": {
+            "color": "#4cc9f0",
+            "italic": true
+          },
+          "enum": {
+            "color": "#4cc9f0"
+          },
+          "type": {
+            "color": "#72efdd"
+          },
+          "typeParameter": {
+            "color": "#72efdd",
+            "bold": true,
+            "underline": true
+          },
+          "namespace": {
+            "color": "#c0c0d0"
+          },
+          "method": {
+            "color": "#cdb4ff"
+          },
+          "function": {
+            "color": "#cdb4ff"
+          },
+          "method.static": {
+            "italic": true
+          },
+          "property": {
+            "color": "#ffe066"
+          },
+          "property.static": {
+            "italic": true
+          },
+          "constant": {
+            "color": "#ffbf69",
+            "bold": true
+          },
+          "enumMember": {
+            "color": "#ffbf69",
+            "italic": true
+          },
+          "parameter": {
+            "color": "#ffffff",
+            "underline": true
+          },
+          "variable": {
+            "color": "#f2f2f7"
+          },
+          "label": {
+            "color": "#ff3d7f"
+          },
+          "operator": {
+            "color": "#ffffff"
+          },
+          "punctuation": {
+            "color": "#d0d0e0"
+          },
+          "bracket": {
+            "color": "#d0d0e0"
+          },
+          "tag": {
+            "color": "#ff3d7f",
+            "bold": true
+          },
+          "attribute": {
+            "color": "#ffe066"
+          },
+          "invalid": {
+            "color": "#ff4d6d",
+            "underline": true
+          },
+          "tag.component": {
+            "color": "#ff006e",
+            "bold": true,
+            "underline": true
+          },
+          "tag.defaultLibrary": {
+            "color": "#cdb4ff",
+            "bold": true
+          },
+          "attribute.binding": {
+            "color": "#4cc9f0",
+            "bold": true
+          },
+          "attribute.event": {
+            "color": "#b8f2a0",
+            "bold": true
+          },
+          "attribute.twoWay": {
+            "color": "#72efdd",
+            "bold": true,
+            "underline": true
+          },
+          "attribute.structural": {
+            "color": "#ff9f1c",
+            "bold": true,
+            "italic": true
+          },
+          "attribute.input": {
+            "color": "#4cc9f0",
+            "underline": true
+          },
+          "attribute.output": {
+            "color": "#b8f2a0",
+            "underline": true
+          },
+          "bracket.interpolation": {
+            "color": "#ff006e",
+            "bold": true
+          },
+          "bracket.block": {
+            "color": "#ff3d7f",
+            "bold": true
+          },
+          "keyword.block": {
+            "color": "#ff006e",
+            "bold": true
+          },
+          "function.pipe": {
+            "color": "#72efdd",
+            "bold": true
+          },
+          "operator.pipe": {
+            "color": "#72efdd",
+            "bold": true
+          },
+          "variable.reference": {
+            "color": "#ff70a6",
+            "italic": true,
+            "bold": true
+          },
+          "property.signal": {
+            "color": "#ffd60a",
+            "bold": true
+          },
+          "method.signal": {
+            "color": "#ffd60a",
+            "bold": true
+          },
+          "property.input": {
+            "color": "#4cc9f0"
+          },
+          "property.output": {
+            "color": "#b8f2a0"
+          }
+        }
+      }
+    ],
+    "configuration": {
+      "title": "Angular & TypeScript",
+      "properties": {
+        "format.indentSize": {
+          "type": "enum",
+          "default": "auto",
+          "enum": [
+            "auto",
+            2,
+            4
+          ],
+          "enumLabels": [
+            "As the file does",
+            "2 spaces",
+            "4 spaces"
+          ],
+          "description": "Indentation the formatter uses."
+        },
+        "format.useTabs": {
+          "type": "enum",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "spaces",
+            "tabs"
+          ],
+          "enumLabels": [
+            "As the file does",
+            "Spaces",
+            "Tabs"
+          ],
+          "description": "Spaces or tabs."
+        },
+        "format.maxBlankLines": {
+          "type": "number",
+          "default": 2,
+          "minimum": 0,
+          "maximum": 5,
+          "description": "Blank lines kept in a row."
+        },
+        "diagnostics.unusedImports": {
+          "type": "boolean",
+          "default": true,
+          "description": "Grey out and report imports nothing uses."
+        },
+        "diagnostics.unusedLocals": {
+          "type": "boolean",
+          "default": true,
+          "description": "Grey out local variables nothing reads."
+        },
+        "diagnostics.templateMembers": {
+          "type": "boolean",
+          "default": true,
+          "description": "In templates, report names the component does not have, and private members."
+        },
+        "diagnostics.lifecycleInterfaces": {
+          "type": "boolean",
+          "default": true,
+          "description": "Suggest implements OnInit (and friends) for lifecycle hooks."
+        },
+        "diagnostics.ngDeep": {
+          "type": "boolean",
+          "default": true,
+          "description": "Point out ::ng-deep, which Angular deprecated."
+        },
+        "completion.snippets": {
+          "type": "boolean",
+          "default": true,
+          "description": "Offer templates: a-component, a-service, a-input, a-signal, ngOnInit, @for…"
+        },
+        "newFile.style": {
+          "type": "enum",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "scss",
+            "css",
+            "less",
+            "none"
+          ],
+          "enumLabels": [
+            "As the project does",
+            "SCSS",
+            "CSS",
+            "Less",
+            "No stylesheet"
+          ],
+          "description": "The stylesheet a new component gets."
+        },
+        "newFile.standalone": {
+          "type": "enum",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "yes",
+            "no"
+          ],
+          "enumLabels": [
+            "As the project does",
+            "Standalone",
+            "In an NgModule"
+          ],
+          "description": "Whether new components, directives and pipes are standalone."
+        },
+        "newFile.naming": {
+          "type": "enum",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "suffix",
+            "short"
+          ],
+          "enumLabels": [
+            "As the Angular version does",
+            "user-list.component.ts",
+            "user-list.ts (Angular 20)"
+          ],
+          "description": "How new files are named."
+        },
+        "newFile.changeDetection": {
+          "type": "enum",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "OnPush",
+            "Default"
+          ],
+          "enumLabels": [
+            "As the project does",
+            "OnPush",
+            "Default"
+          ],
+          "description": "Change detection of new components."
+        },
+        "newFile.spec": {
+          "type": "boolean",
+          "default": true,
+          "description": "Write a .spec.ts beside each new file."
+        },
+        "newFile.signals": {
+          "type": "boolean",
+          "default": true,
+          "description": "Use inject() and signals in what is generated."
+        },
+        "newFile.componentFolder": {
+          "type": "boolean",
+          "default": true,
+          "description": "Put each new component in a folder of its own."
+        },
+        "newFile.prefix": {
+          "type": "string",
+          "default": "",
+          "description": "Selector prefix; empty takes the project's from angular.json."
+        },
+        "explorer.groupComponentFiles": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a component's template, styles and spec under its class."
+        }
+      }
+    },
+    "panels": [
+      {
+        "id": "angular",
+        "title": "Angular",
+        "summary": "The workspace's projects and targets — serve, build, test, lint — and its scripts, run in a terminal.",
+        "needs": "folder",
+        "render": "panel.html"
+      }
+    ]
+  }
+}

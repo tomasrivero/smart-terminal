@@ -4,6 +4,18 @@ import { CiToasts } from './components/CiNotices';
 import { startDrag } from './lib/resize';
 import { reapplyTerminalSizes, terminalLook, useStore } from './state/store';
 import { applyLook } from './lib/looks';
+import { allThemes, applyCodeStyle, codeStyleSheet, themeInForce } from './lib/languages/codeStyle';
+import { setLanguageRules } from './lib/languages/host';
+import { BackgroundTasks } from './components/BackgroundTasks';
+import { SearchEverywhere } from './components/SearchEverywhere';
+import { ClassDiagram } from './components/ClassDiagram';
+import { DiffDialog } from './components/DiffDialog';
+import { listenToDebugger } from './lib/debug';
+import { ProjectStructureDialog } from './components/ProjectStructureDialog';
+import { openProjectStructure } from './lib/projectStructure';
+import { frontFilesPanel } from './lib/fileActions';
+import { asFilePanel as asFiles } from './state/store';
+import { goToDeclarationInFocusedEditor } from './lib/languages/editorSupport';
 import { findLeaf } from './state/layout';
 import { GIT_TAB } from './state/types';
 import { applyAppearance, copySelection, focusedTerminalId, getTerminal, selectAllIn } from './terminals/registry';
@@ -22,6 +34,7 @@ import { GroupsPalette } from './components/GroupsPalette';
 import { CloseConfirm } from './components/CloseConfirm';
 import { NameSession } from './components/NameSession';
 import { MinimizedDock } from './components/MinimizedDock';
+import { startAutoSave } from './lib/autoSave';
 
 export function App() {
   const ready = useStore((s) => s.ready);
@@ -35,6 +48,23 @@ export function App() {
   const appearanceOpen = useStore((s) => s.appearanceOpen);
   const updatePanelOpen = useStore((s) => s.updatePanelOpen);
 
+  // Breakpoints reach the debugger, and a stop opens the Debug window.
+  useEffect(() => listenToDebugger(), []);
+  // Edited files written on their own, as Settings → Code → Saving says.
+  useEffect(() => startAutoSave(), []);
+  // ⌘; — Project Structure of the folder in front, as in IntelliJ.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.key !== ';') return;
+      const id = frontFilesPanel();
+      const root = id ? asFiles(useStore.getState().panels[id])?.root : null;
+      if (!root) return;
+      event.preventDefault();
+      openProjectStructure(root);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   useEffect(() => {
     useStore.getState().init();
   }, []);
@@ -123,12 +153,40 @@ export function App() {
     document.documentElement.style.setProperty('--editor-size', `${settings.editorFontSize}px`);
   }, [settings.editorFontSize]);
 
+  /*
+   * How code looks: one stylesheet for every editor, rebuilt when the theme,
+   * its colours or the typography change, and when the window goes light or dark.
+   */
+  const codeStyle = settings.codeStyle;
+  const contributedThemes = useStore((s) => s.extensions.workbench?.codeThemes);
+  const languagesOff = settings.languagesOff;
+  useEffect(() => {
+    const apply = () => {
+      const themes = allThemes(contributedThemes ?? [], codeStyle.custom);
+      const dark = document.documentElement.dataset.theme !== 'light';
+      applyCodeStyle(codeStyleSheet(themeInForce(codeStyle, themes, dark), codeStyle));
+    };
+    apply();
+    // The window's theme is stamped on the root a moment after this runs.
+    const observer = new MutationObserver(apply);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => observer.disconnect();
+  }, [codeStyle, contributedThemes]);
+  useEffect(() => {
+    setLanguageRules(useStore.getState().extensions.languages ?? [], languagesOff);
+  }, [languagesOff]);
+
   const zoomedLeaf = zoomedLeafId ? findLeaf(layout, zoomedLeafId) : null;
 
   return (
     <div className="app">
       <TitleBar />
       <CiToasts />
+      <BackgroundTasks />
+      <SearchEverywhere />
+      <ClassDiagram />
+      <DiffDialog />
+      <ProjectStructureDialog />
       <div className="workbench">
         {settings.sidebarVisible && (
           <>
@@ -345,6 +403,8 @@ export function handleMenuAction(id: string) {
       break;
     }
     case 'toggle-sidebar':
+      // ⌘B in a code editor is Go to Declaration, as in IntelliJ; anywhere else it is the sidebar.
+      if (goToDeclarationInFocusedEditor()) break;
       store.updateSettings({ sidebarVisible: !store.settings.sidebarVisible });
       break;
     case 'find':

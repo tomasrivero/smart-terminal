@@ -1744,9 +1744,28 @@
   // A press that ends somewhere this frame cannot see — another window, the app's own chrome — still ends.
   window.addEventListener('blur', letGo);
 
+  /*
+   * A drop-down that is open stays open after the press that opened it, and a
+   * draw replaces it with a new one — which closes it, so nothing could be
+   * picked (the merge strategy). While one has the focus the draw is owed,
+   * and paid when it lets go of the focus, which a pick makes it do.
+   */
+  function choosing() {
+    var active = document.activeElement;
+    return Boolean(active && active.tagName === 'SELECT');
+  }
+  document.addEventListener('focusout', function (event) {
+    if (!event.target || event.target.tagName !== 'SELECT') return;
+    setTimeout(function () {
+      if (choosing() || pressing || !drawOwed) return;
+      drawOwed = false;
+      drawQuietly();
+    }, 0);
+  }, true);
+
   function draw() {
     if (!state.started) return;
-    if (pressing) { drawOwed = true; return; }
+    if (pressing || choosing()) { drawOwed = true; return; }
     /*
      * The one number every size in this panel is measured against. Set on the
      * root because that is what `rem` means, and set on every draw because a
@@ -7959,6 +7978,8 @@
     }
     if (el.getAttribute('data-act-change') === 'repo-page-size') { state.repoPageSize = Number(el.value) || 25; state.repoPage = { shown: 0, hidden: 0 }; draw(); }
     if (el.getAttribute('data-edit-select')) { state.edits[el.getAttribute('data-edit-select')] = el.value; }
+    // Picked: the drop-down lets go of the focus, so a draw it held back can happen.
+    if (el.tagName === 'SELECT') setTimeout(function () { if (document.activeElement === el) el.blur(); }, 0);
     if (el.getAttribute('data-edit-check')) { state.edits[el.getAttribute('data-edit-check')] = el.checked; }
     /*
      * A tick on a pull request. Kept in the panel rather than the store: what

@@ -1,6 +1,7 @@
 import { asFilePanel, panelLabel, useStore } from '../state/store';
 import { sessionLabel } from '../lib/labels';
 import type { MinimizedTab } from '../state/types';
+import { isToolPanel } from './ToolWindows';
 import { CloseGlyph } from './icons';
 
 /**
@@ -15,8 +16,11 @@ import { CloseGlyph } from './icons';
  * makes minimizing a whole section reversible rather than a way to scatter it.
  */
 export function MinimizedDock() {
-  const minimized = useStore((s) => s.minimized);
+  const all = useStore((s) => s.minimized);
+  const panels = useStore((s) => s.panels);
   const sections = useStore((s) => s.minimizedSections);
+  // Tool windows set aside wait in the activity bar's stripe, as IntelliJ keeps them.
+  const minimized = all.filter((entry) => !isToolPanel(panels[entry.sessionId]));
   if (!minimized.length && !sections.length) return null;
 
   return (

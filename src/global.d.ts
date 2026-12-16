@@ -470,6 +470,54 @@ export interface RosterEntry {
   groupId: string | null;
 }
 
+export interface RecentProject {
+  file: string;
+  name: string;
+  openedAt: number;
+}
+
+export type FolderMark = 'sources' | 'tests' | 'resources' | 'test-resources' | 'excluded';
+export interface ProjectConfig {
+  sdk: string | null;
+  languageLevel: string | null;
+  name: string | null;
+  /** By path from the root. */
+  marks: Record<string, FolderMark>;
+  /** A module's own JDK, by its path from the root. */
+  moduleSdk: Record<string, string>;
+}
+export interface ProjectModule {
+  dir: string;
+  relative: string;
+  name: string;
+  groupId: string | null;
+  artifactId: string | null;
+  version: string | null;
+  packaging: string;
+  parent: string | null;
+  javaVersion: string | null;
+  dependencies: Array<{ groupId: string; artifactId: string; version: string | null; scope: string }>;
+  modules: string[];
+  roots: Record<string, FolderMark>;
+}
+
+/** What the debugger says happened. */
+export interface DebugEvent {
+  type: 'attached' | 'paused' | 'resumed' | 'detached' | 'output' | 'error';
+  runId: string;
+  name?: string;
+  port?: number;
+  /** The folder the debugged run was started in. */
+  dir?: string | null;
+  thread?: string;
+  className?: string;
+  method?: string;
+  line?: number;
+  reason?: string;
+  text?: string;
+  message?: string;
+}
+
 export interface SearchOptions {
   query: string;
   regex?: boolean;
@@ -718,6 +766,172 @@ export interface ExtensionState {
     problems: Array<{ from: string; error: string }>;
     from: string[];
   };
+  /** Languages installed extensions speak, each with its provider's code. */
+  languages?: LanguageRule[];
+  /** The data language extensions bring: icons, explorer rules, menus, themes, settings. */
+  workbench?: WorkbenchContributions;
+}
+
+/** One language an extension speaks. See docs/language-extensions.md. */
+export interface LanguageRule {
+  id: string;
+  name: string;
+  extensions: string[];
+  files: string[];
+  priority: number;
+  capabilities: string[];
+  lexical: LexicalGrammar | null;
+  comments: { line?: string; block?: [string, string] } | null;
+  indent: { unit?: number; increase?: string; decrease?: string } | null;
+  brackets: string[][] | null;
+  provider: string | null;
+  source: string | null;
+  from: string;
+  trusted?: boolean;
+  error?: string;
+}
+
+/** Enough of a language's surface to colour it before its provider has said a word. */
+export interface LexicalGrammar {
+  lineComment?: string;
+  blockComment?: [string, string];
+  docComment?: string;
+  docTag?: string;
+  strings?: Array<{ open: string; close: string; escape?: string; multiline?: boolean; type?: string }>;
+  keywords?: Record<string, string[]>;
+  number?: string;
+  annotation?: string;
+  identifier?: string;
+  operator?: string;
+  punctuation?: string;
+  constant?: string;
+  typeName?: string;
+}
+
+/** An icon drawn by the app from a fixed vocabulary of shapes. */
+export interface IconSpec {
+  shape: string;
+  color?: string;
+  letter?: string;
+  overlay?: string;
+  path?: string;
+  outline?: boolean;
+  from?: string;
+}
+
+export interface WorkbenchContributions {
+  icons: Record<string, IconSpec>;
+  fileIcons: { extensions: Record<string, string>; names: Record<string, string>; folders: Record<string, string> };
+  describe: Array<{ extensions: string[]; language: string; from: string }>;
+  folders: Array<{ match: string; icon: string | null; label: string; tint: string | null; priority: number; from: string }>;
+  markers: Array<{ file: string; contains?: string | null; icon: string | null; label: string; priority?: number; from: string }>;
+  /** Files drawn under another: `parent` matches a file name, `children` are names with $1… from its groups. */
+  nesting?: Array<{ parent: string; children: string[]; setting: string | null; from: string }>;
+  views: Array<{ id: string; title: string; language: string; from: string }>;
+  projectFiles: Array<{ language: string; extensions: string[]; names: string[]; read: string[]; detect?: Array<{ file: string; contains: string | null }> | null; from: string }>;
+  /** Build files whose changes are loaded on request: the "Load Maven changes" button. */
+  sync?: Array<{ files: string[]; command: string; action?: BuildAction | null; args: Record<string, unknown>; language: string; title: string; from: string }>;
+  menus: Array<{
+    id: string;
+    title: string;
+    group: string;
+    icon: string | null;
+    command: string;
+    /** A build declared as data, for an extension with no provider to ask. */
+    action?: BuildAction | null;
+    language: string;
+    args: Record<string, unknown>;
+    ask: string | null;
+    when: { folder: string | null; file: string | null; marker?: string | null; badge?: string | null };
+    from: string;
+  }>;
+  codeThemes: CodeTheme[];
+  configuration: Array<{ extension: string; title: string; properties: Record<string, ConfigProperty> }>;
+}
+
+/** A build the app runs in the background, as Background Tasks shows it. */
+export interface BuildTask {
+  id: string;
+  title: string;
+  command: string;
+  cwd: string;
+  status: 'running' | 'done' | 'failed' | 'cancelled';
+  module: string | null;
+  stage: string | null;
+  done: number;
+  total: number;
+  result: 'success' | 'failure' | null;
+  error: string | null;
+  exitCode: number | null;
+  startedAt: number;
+  endedAt: number | null;
+  reload: boolean;
+  gone?: boolean;
+}
+
+/** A build an extension declares: the app resolves the module and checks every word. */
+export interface BuildAction {
+  /** Run, debug or show the folder's applications in Services, instead of a build. */
+  service?: 'run' | 'debug' | 'open';
+  build?: {
+    tool: 'maven' | 'gradle';
+    goals: string[];
+    extra: string[];
+    /** A module the opened folder's pom aggregates is run from that reactor with -pl. */
+    fromReactor: boolean;
+    /** With -am: the modules it depends on are built too. */
+    alsoMake: boolean;
+    /** The build's shape may change: read the project views again. */
+    reload: boolean;
+  };
+}
+
+export interface ConfigProperty {
+  type: 'boolean' | 'number' | 'string' | 'enum';
+  default: unknown;
+  description?: string;
+  enum?: Array<string | number>;
+  enumLabels?: string[];
+  minimum?: number;
+  maximum?: number;
+}
+
+/** How code looks: the editor's own colours, and a style per kind of token. */
+export interface CodeTheme {
+  id: string;
+  name: string;
+  dark: boolean;
+  editor: Partial<Record<CodeEditorColour, string>>;
+  tokens: Record<string, TokenStyle>;
+  from?: string;
+}
+
+export type CodeEditorColour =
+  | 'background'
+  | 'foreground'
+  | 'selection'
+  | 'activeLine'
+  | 'caret'
+  | 'lineNumber'
+  | 'activeLineNumber'
+  | 'indentGuide'
+  | 'activeIndentGuide'
+  | 'matchingBracket'
+  | 'searchMatch'
+  | 'symbolHighlight'
+  | 'symbolWriteHighlight'
+  | 'error'
+  | 'warning'
+  | 'info'
+  | 'gutter';
+
+export interface TokenStyle {
+  color?: string;
+  background?: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strikethrough?: boolean;
 }
 
 /**
@@ -1080,6 +1294,58 @@ declare global {
         load(): Promise<PersistedWorkspace>;
         save(state: PersistedWorkspace): void;
       };
+      tasks: {
+        start(args: { tool: 'mvn' | 'gradle'; args: string[]; cwd: string; title?: string; reload?: boolean; wrapper?: boolean }): Promise<{ ok: boolean; task?: BuildTask; error?: string }>;
+        list(): Promise<{ ok: boolean; tasks: BuildTask[] }>;
+        output(id: string): Promise<{ ok: boolean; lines: string[] }>;
+        cancel(id: string): Promise<{ ok: boolean }>;
+        dismiss(id: string): Promise<{ ok: boolean }>;
+        onChanged(fn: (task: BuildTask | { id: string; gone: true }) => void): () => void;
+      };
+      project: {
+        get(root: string): Promise<{ ok: boolean; config: ProjectConfig; sdks: Array<{ home: string; name: string }> }>;
+        set(root: string, patch: Partial<ProjectConfig>): Promise<{ ok: boolean; config: ProjectConfig }>;
+        modules(root: string): Promise<{ ok: boolean; error?: string; modules: ProjectModule[] }>;
+        sdks(): Promise<{ ok: boolean; detected: Array<{ home: string; name: string; version: string; vendor?: string }>; added: Array<{ home: string; name: string }> }>;
+        addSdk(home: string, name?: string | null): Promise<{ ok: boolean; error?: string; sdks?: Array<{ home: string; name: string }> }>;
+        removeSdk(home: string): Promise<{ ok: boolean; sdks: Array<{ home: string; name: string }> }>;
+        recents(): Promise<{ ok: boolean; recents: RecentProject[] }>;
+        remember(file: string, name?: string | null): Promise<{ ok: boolean; recents: RecentProject[] }>;
+        forget(file: string): Promise<{ ok: boolean; recents: RecentProject[] }>;
+        buildFileIn(dir: string): Promise<{ ok: boolean; file: string | null }>;
+      };
+      debug: {
+        breakpoints(list: Array<{ className: string; line: number }>): Promise<{ ok: boolean; sessions?: number }>;
+        command(args: { runId?: string; action: string; expr?: string; count?: number }): Promise<{
+          ok: boolean;
+          error?: string;
+          text?: string;
+          value?: string;
+          note?: string | null;
+          frames?: Array<{ index: number; className: string; method: string; file: string; line: number | null }>;
+          variables?: Array<{ name: string; value: string; kind: string }>;
+          fields?: Array<{ name: string; value: string }>;
+        }>;
+        sessions(): Promise<{ ok: boolean; sessions: Array<{ runId: string; name: string; port: number; paused: unknown; dir?: string | null }> }>;
+        onEvent(fn: (payload: DebugEvent) => void): () => void;
+      };
+      lang: {
+        heads(items: Array<{ path: string; mtimeMs?: number }>): Promise<{
+          ok: boolean;
+          files: Array<{ path: string; mtimeMs?: number; text?: string; same?: boolean; error?: string; cut?: boolean }>;
+        }>;
+        probe(dirs: string[], names: string[], checks?: Array<{ file: string; contains: string }>): Promise<{ ok: boolean; found: Record<string, string[]> }>;
+        walk(
+          root: string,
+          options: { extensions?: string[]; names?: string[]; read?: string[] },
+        ): Promise<{ ok: boolean; files: string[]; buildFiles: Record<string, string>; cut?: boolean; error?: string }>;
+        locate(root: string, tails: string[]): Promise<{ ok: boolean; paths: string[]; error?: string }>;
+        /** A class outside the project: its source from the JDK or a sources jar, or the class read back. */
+        librarySource(
+          names: string[],
+          from: string | null,
+        ): Promise<{ ok: true; path: string; kind: 'source' | 'decompiled'; origin: string; name: string } | { ok: false; error: string }>;
+      };
       extensions: {
         list(): Promise<ExtensionState>;
         install(id: string): Promise<ExtensionState>;
@@ -1245,7 +1511,8 @@ declare global {
         paths(): Promise<{ home: string; accountsRoot: string }>;
         openExternal(url: string): void;
         /** How many files this window holds edited and unsaved. */
-        unsaved(count: number): void;
+        unsaved(count: number, autoSave?: boolean): void;
+        onSaveAll(handler: () => Promise<number>): () => void;
         /** This window's groups and the sessions in each, for the Groups menu. */
         groups(list: { id: string; name: string; sessions: { id: string; name: string; front: boolean }[] }[]): void;
         /** Save some text to a file the person picks. The dialog is the consent. */

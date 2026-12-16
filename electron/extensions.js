@@ -529,6 +529,257 @@ function withSources(rules) {
   });
 }
 
+/* ------------------------------------------------------------------------ */
+/* Language extensions                                                       */
+/* ------------------------------------------------------------------------ */
+
+/**
+ * The language contract: what an installed extension teaches the editor and
+ * the explorer about a kind of file. See docs/language-extensions.md.
+ *
+ * The app knows nothing about any language. An extension declares the files
+ * it speaks for and brings a provider — code the renderer runs in a worker,
+ * like a preview's renderer — that answers questions about a document in the
+ * shape the Language Server Protocol asks them. Everything else it may bring
+ * is data: a lexical grammar for instant colour, icons, rules for the
+ * explorer, menu entries, colour themes and settings. Data cannot do anything,
+ * which is why so much of the contract is data.
+ */
+
+/** What a provider may say it can do. Anything else in the list is ignored. */
+const LANGUAGE_CAPABILITIES = [
+  'semanticTokens', 'symbols', 'diagnostics', 'folding', 'completion', 'definition', 'references',
+  'hover', 'format', 'describe', 'project', 'projectRoots', 'newFile', 'mavenAction', 'rename', 'context', 'optimizeImports', 'generate', 'qualifiedName', 'locate', 'findSymbol', 'types', 'classify', 'classAt',
+];
+
+/**
+ * A build an entry asks for, as data: which tool, which goals, which flags,
+ * and whether a module its folder imports is run from that reactor. The app
+ * resolves the module and checks every word before anything runs.
+ */
+function cleanBuildAction(action) {
+  // Or a service: run, debug, or show the applications of the folder (the Spring Boot extension's Services).
+  if (action && typeof action === 'object' && ['run', 'debug', 'open'].includes(action.service)) return { service: action.service };
+  const build = action && typeof action === 'object' ? action.build : null;
+  if (!build || typeof build !== 'object') return null;
+  const tool = build.tool === 'gradle' ? 'gradle' : 'maven';
+  const goals = strings(build.goals, 12).filter((goal) => /^[\w.:-]+$/.test(goal));
+  if (!goals.length) return null;
+  return {
+    build: {
+      tool,
+      goals,
+      extra: strings(build.extra, 12),
+      fromReactor: build.fromReactor !== false,
+      alsoMake: build.alsoMake === true,
+      reload: build.reload === true,
+    },
+  };
+}
+
+/** Shapes the app draws an icon in. A fixed vocabulary, for the same reason panel icons are. */
+const ICON_SHAPES = ['circle', 'square', 'rounded', 'diamond', 'hexagon', 'file', 'folder', 'package', 'cube', 'stack', 'gear', 'info', 'library'];
+const ICON_OVERLAYS = ['test', 'main', 'lock', 'dot', 'error', 'sealed', 'final', 'deprecated', 'source', 'resources'];
+/** SVG path data and nothing else: no way to smuggle markup in through an icon. */
+const PATH_DATA = /^[MmLlHhVvCcSsQqTtAaZz0-9 .,\-eE]{1,2000}$/;
+const COLOUR = /^(#[0-9a-fA-F]{3,8}|var\(--[a-z0-9-]+\)|[a-z]+)$/;
+
+function cleanIcon(spec) {
+  if (!spec || typeof spec !== 'object') return null;
+  const shape = ICON_SHAPES.includes(spec.shape) ? spec.shape : 'file';
+  const icon = { shape };
+  if (spec.color && COLOUR.test(String(spec.color))) icon.color = String(spec.color);
+  if (spec.letter) icon.letter = String(spec.letter).slice(0, 2);
+  if (spec.overlay && ICON_OVERLAYS.includes(spec.overlay)) icon.overlay = spec.overlay;
+  if (spec.path && PATH_DATA.test(String(spec.path))) icon.path = String(spec.path);
+  if (spec.outline === true) icon.outline = true;
+  return icon;
+}
+
+/** A regular expression from a manifest, or null if it is not one. */
+function cleanPattern(source) {
+  if (typeof source !== 'string' || source.length > 400) return null;
+  try {
+    new RegExp(source);
+    return source;
+  } catch {
+    return null;
+  }
+}
+
+function strings(list, max = 400) {
+  return (Array.isArray(list) ? list : []).slice(0, max).map(String);
+}
+
+function active(row) {
+  return !(row.status === 'available' || row.status === 'gone' || !row.enabled);
+}
+
+/** Every language an installed extension speaks, with its provider's code. */
+function languageRules(rows) {
+  const rules = [];
+  for (const row of rows) {
+    if (!active(row)) continue;
+    for (const language of row.contributes?.languages ?? []) {
+      if (!language?.id || !/^[a-z0-9][a-z0-9-]*$/.test(String(language.id))) continue;
+      const rule = {
+        id: String(language.id),
+        name: String(language.name ?? language.id),
+        extensions: strings(language.extensions).map((value) => value.toLowerCase().replace(/^\./, '')),
+        files: strings(language.files).map((value) => value.toLowerCase()),
+        priority: Number.isFinite(Number(language.priority)) ? Number(language.priority) : 0,
+        capabilities: strings(language.capabilities).filter((name) => LANGUAGE_CAPABILITIES.includes(name)),
+        lexical: language.lexical && typeof language.lexical === 'object' ? language.lexical : null,
+        comments: language.comments && typeof language.comments === 'object' ? language.comments : null,
+        indent: language.indent && typeof language.indent === 'object' ? language.indent : null,
+        brackets: Array.isArray(language.brackets) ? language.brackets.slice(0, 8).map((pair) => strings(pair, 2)) : null,
+        provider: language.provider ? String(language.provider) : null,
+        from: row.id,
+        trusted: row.builtIn === true,
+        dir: row.dir ?? null,
+      };
+      rules.push(rule);
+    }
+  }
+  return rules;
+}
+
+/** The provider's code, read from inside the extension; a downloaded one gets no network. */
+function withLanguageSources(rules) {
+  return rules.map((rule) => {
+    if (!rule.provider || !rule.dir) return { ...rule, source: null };
+    const { source, error } = readInside(rule.dir, rule.provider);
+    if (error) return { ...rule, source: null, error: `its provider: ${error}` };
+    return { ...rule, source: rule.trusted ? source : NO_NETWORK + source };
+  });
+}
+
+/**
+ * Everything else a language extension brings that is data: icons, explorer
+ * rules, menus, themes and settings. Merged across extensions; where two say
+ * something about the same key, the higher priority wins, then the one that
+ * shipped with the app.
+ */
+function workbenchContributions(rows) {
+  const out = {
+    icons: {},
+    fileIcons: { extensions: {}, names: {}, folders: {} },
+    describe: [],
+    folders: [],
+    markers: [],
+    nesting: [],
+    views: [],
+    projectFiles: [],
+    sync: [],
+    menus: [],
+    codeThemes: [],
+    configuration: [],
+  };
+  const ordered = rows.filter(active).sort((a, b) => Number(Boolean(a.builtIn)) - Number(Boolean(b.builtIn)));
+  for (const row of ordered) {
+    const c = row.contributes ?? {};
+    const priority = Number(c.priority ?? 0) || 0;
+    for (const [id, spec] of Object.entries(c.icons ?? {})) {
+      const icon = cleanIcon(spec);
+      if (icon && /^[a-z0-9][a-z0-9-]*$/.test(id)) out.icons[id] = { ...icon, from: row.id };
+    }
+    const fi = c.fileIcons ?? {};
+    for (const [key, icon] of Object.entries(fi.extensions ?? {})) out.fileIcons.extensions[key.toLowerCase()] = String(icon);
+    for (const [key, icon] of Object.entries(fi.names ?? {})) out.fileIcons.names[key.toLowerCase()] = String(icon);
+    for (const [key, icon] of Object.entries(fi.folders ?? {})) out.fileIcons.folders[key.toLowerCase()] = String(icon);
+    const explorer = c.explorer ?? {};
+    if (Array.isArray(explorer.describe)) {
+      out.describe.push({ extensions: strings(explorer.describe).map((e) => e.toLowerCase()), language: String(explorer.describeWith ?? ''), from: row.id });
+    }
+    for (const rule of explorer.folders ?? []) {
+      const match = cleanPattern(rule?.match);
+      if (!match) continue;
+      out.folders.push({ match, icon: rule.icon ? String(rule.icon) : null, label: rule.label ? String(rule.label) : '', tint: rule.tint && COLOUR.test(String(rule.tint)) ? String(rule.tint) : null, priority: Number(rule.priority ?? priority) || 0, from: row.id });
+    }
+    for (const marker of explorer.markers ?? []) {
+      if (!marker?.file) continue;
+      // `contains`: what the file must say, for a marker as common as package.json to mean one kind of project.
+      const contains = marker.contains === undefined ? null : cleanPattern(marker.contains);
+      if (marker.contains !== undefined && !contains) continue;
+      out.markers.push({
+        file: String(marker.file),
+        contains,
+        icon: marker.icon ? String(marker.icon) : null,
+        label: marker.label ? String(marker.label) : '',
+        priority: Number(marker.priority ?? 0) || 0,
+        from: row.id,
+      });
+    }
+    // Files drawn under another one, the way an IDE nests a component's template under its class.
+    for (const rule of explorer.nesting ?? []) {
+      const parent = cleanPattern(rule?.parent);
+      const children = strings(rule?.children, 16).filter((child) => child && !child.includes('/'));
+      if (!parent || !children.length) continue;
+      out.nesting.push({ parent, children, setting: rule.setting ? String(rule.setting) : null, from: row.id });
+    }
+    for (const view of explorer.views ?? []) {
+      if (!view?.id || !view?.title) continue;
+      out.views.push({ id: String(view.id), title: String(view.title), language: String(view.language ?? ''), from: row.id });
+    }
+    if (explorer.sync && (explorer.sync.command || cleanBuildAction(explorer.sync.action)) && Array.isArray(explorer.sync.files)) {
+      out.sync.push({
+        files: strings(explorer.sync.files).map((name) => name.toLowerCase()),
+        command: explorer.sync.command ? String(explorer.sync.command) : '',
+        action: cleanBuildAction(explorer.sync.action),
+        args: explorer.sync.args && typeof explorer.sync.args === 'object' ? explorer.sync.args : {},
+        language: String(explorer.sync.language ?? ''),
+        title: String(explorer.sync.title ?? 'Load changes'),
+        from: row.id,
+      });
+    }
+    if (explorer.projectFiles) {
+      const pf = explorer.projectFiles;
+      // `detect`: what makes a folder this language's project, when a project file alone does not (package.json).
+      const detect = Array.isArray(pf.detect)
+        ? pf.detect
+            .slice(0, 16)
+            .map((d) => (typeof d === 'string' ? { file: d, contains: null } : { file: String(d?.file ?? ''), contains: d?.contains === undefined ? null : cleanPattern(d.contains) }))
+            .filter((d) => d.file && !d.file.includes('/'))
+        : null;
+      out.projectFiles.push({ language: String(pf.language ?? ''), extensions: strings(pf.extensions), names: strings(pf.names), read: strings(pf.read), detect, from: row.id });
+    }
+    for (const item of c.menus?.explorer ?? []) {
+      const action = cleanBuildAction(item?.action);
+      if (!item?.id || !item?.title || (!item?.command && !action)) continue;
+      out.menus.push({
+        id: String(item.id),
+        title: String(item.title),
+        group: String(item.group ?? ''),
+        icon: item.icon ? String(item.icon) : null,
+        command: item.command ? String(item.command) : '',
+        action,
+        language: String(item.language ?? ''),
+        args: item.args && typeof item.args === 'object' ? item.args : {},
+        ask: item.ask ? String(item.ask) : null,
+        when: {
+          folder: cleanPattern(item.when?.folder),
+          file: cleanPattern(item.when?.file),
+          // A file the folder must hold for the entry to apply: `pom.xml` makes it a module's.
+          marker: item.when?.marker ? String(item.when.marker).replace(/[^\w.-]/g, '') : null,
+          // A badge the file's language gave it when describing it: `main` is a file that can be run.
+          badge: item.when?.badge ? String(item.when.badge).replace(/[^\w-]/g, '') : null,
+        },
+        from: row.id,
+      });
+    }
+    for (const theme of c.codeThemes ?? []) {
+      if (!theme?.id || !theme?.name) continue;
+      out.codeThemes.push({ ...theme, id: String(theme.id), name: String(theme.name), dark: theme.dark !== false, from: row.id });
+    }
+    if (c.configuration && typeof c.configuration === 'object') {
+      out.configuration.push({ extension: row.id, title: String(c.configuration.title ?? row.name), properties: c.configuration.properties ?? {} });
+    }
+  }
+  out.folders.sort((a, b) => b.priority - a.priority);
+  out.markers.sort((a, b) => b.priority - a.priority);
+  return out;
+}
+
 /**
  * The registry's listing, folded into the gallery.
  *
@@ -573,6 +824,11 @@ function withCatalog(rows, entries) {
 }
 
 module.exports = {
+  languageRules,
+  withLanguageSources,
+  workbenchContributions,
+  LANGUAGE_CAPABILITIES,
+  cleanIcon,
   withCatalog,
   NO_NETWORK,
   readSource,

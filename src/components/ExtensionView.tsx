@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { dockOwner, undockTool } from '../lib/toolDock';
 import { claudeForPanel, streamsFor, whereEachPanelWas } from '../lib/panelHolds';
 import { attachFrame, parkFrame } from '../lib/frameKeeper';
-import { JENKINS_VIEW, REVIEWER_VIEW, useStore } from '../state/store';
+import { JENKINS_VIEW, REVIEWER_VIEW, asFilePanel, useStore } from '../state/store';
 import { leafOfTab, parentOf } from '../state/layout';
 import type { ExtensionPanelView } from '../global';
 import { JenkinsNav, ReviewerNav } from './Sidebar';
@@ -359,6 +360,7 @@ function Frame({
           showing: showingRef.current,
           navInSidebar: navInSidebarRef.current,
         });
+        tell('docked', { docked: dockedRef.current });
         return;
       }
 
@@ -370,6 +372,24 @@ function Frame({
           // repository or a project, not about the disk.
           const wanted = normalisePath(message.payload.path);
           if (wanted === root || wanted.startsWith(`${root}/`)) revealFile(root, wanted);
+        } else if (message.name === 'dock' && view.from === 'spring-boot') {
+          const owner = dockOwner(panelId);
+          if (owner && message.payload?.action === 'out') undockTool(owner, panelId);
+          else if (owner && message.payload?.action === 'hide') useStore.getState().patchPanel(owner, { dockShown: null });
+        } else if (message.name === 'openDebugger' && view.from === 'spring-boot') {
+          // The Debug window, as a tab beside this panel: part of Services, and movable out of it.
+          // This folder's Debug window, the one its stripe opens too.
+          const owner = Object.values(useStore.getState().panels).find((one) => one.kind === 'files' && (one as { root?: string }).root === root);
+          void import('../lib/debug').then((m) => m.showDebugPanel(owner?.id ?? null));
+        } else if (message.name === 'openLocal' && view.from === 'spring-boot') {
+          // A running service in the browser: only ever http(s)://localhost:<port><path> —
+          // the panel names a port and a path, never an address.
+          const port = Number(message.payload?.port);
+          const path = String(message.payload?.path ?? '/');
+          const scheme = message.payload?.scheme === 'https' ? 'https' : 'http';
+          if (Number.isInteger(port) && port > 0 && port < 65536 && /^\/[\w\-./~%{}*]*$/.test(path)) {
+            window.api.system.openExternal(`${scheme}://localhost:${port}${path.replace(/\{[^}]*\}|\*+/g, '')}`);
+          }
         } else if (message.name === 'notify' && typeof message.payload?.text === 'string') {
           setNotice({ text: message.payload.text, bad: message.payload.kind === 'bad' });
         } else if (message.name === 'save' && typeof message.payload?.text === 'string') {
@@ -655,7 +675,8 @@ function Frame({
         return { ok: true, sessionId, command: line };
       }
       // The briefing is the app's words about the run; the panel names the run and nothing else.
-      const brief = await window.api.spring.call('brief', { id: String(args.id ?? ''), root });
+      // `focus` is a line of the console the person pointed at: it locates the problem in the app's own copy.
+      const brief = await window.api.spring.call('brief', { id: String(args.id ?? ''), root, focus: typeof args.focus === 'string' ? args.focus.slice(0, 600) : undefined });
       if (!brief.ok) return brief;
       const sessionId = await claudeFor(panelId);
       if (!sessionId) return { ok: false, error: 'the app could not open a session' };
@@ -803,7 +824,22 @@ function Frame({
        */
       if (name === 'build.run') {
         if (!root) return { ok: false, error: 'this panel has no project' };
-        const run = buildCommand({
+        const node = args.tool === 'ng' || args.tool === 'script';
+        const run = node
+          ? buildCommand({
+              tool: args.tool as 'ng' | 'script',
+              root,
+              dir: args.dir ? String(args.dir) : undefined,
+              packageManager: (['npm', 'pnpm', 'yarn', 'bun'].includes(String(args.packageManager)) ? String(args.packageManager) : 'npm') as 'npm',
+              nx: Boolean(args.nx),
+              project: args.project ? String(args.project) : undefined,
+              target: args.target ? String(args.target) : undefined,
+              configuration: args.configuration ? String(args.configuration) : undefined,
+              script: args.script ? String(args.script) : undefined,
+              goals: [],
+              extra: Array.isArray(args.extra) ? args.extra.map(String) : [],
+            })
+          : buildCommand({
           tool: args.tool === 'gradle' ? 'gradle' : 'maven',
           root,
           wrapper: Boolean(args.wrapper),
@@ -1199,6 +1235,21 @@ function Frame({
     showingRef.current = showing;
     tell('showing', { showing });
   }, [showing]);
+
+  /*
+   * Docked alone in its folder's strip, the window carries the strip's two
+   * controls — out into the workbench, hide — in its own toolbar, and the
+   * strip draws no line of tabs over it.
+   */
+  const dockedAlone = useStore((s) => {
+    const owner = dockOwner(panelId, s);
+    return Boolean(owner && (asFilePanel(s.panels[owner])?.dockTools ?? []).filter((id) => s.panels[id]).length === 1);
+  });
+  const dockedRef = useRef(dockedAlone);
+  useEffect(() => {
+    dockedRef.current = dockedAlone;
+    tell('docked', { docked: dockedAlone });
+  }, [dockedAlone]);
 
   /*
    * The Code Reviewer's and Jenkins' menus are drawn by the app, down the

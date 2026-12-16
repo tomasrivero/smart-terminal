@@ -39,6 +39,9 @@ const {
   previewRules,
   withSources,
   panelViews,
+  languageRules,
+  withLanguageSources,
+  workbenchContributions,
   withPanelSources,
   terminalContributions,
   readPicture,
@@ -69,6 +72,7 @@ const {
   filenamesPlist,
   readFilenamesPlist,
 } = require('./files');
+const langFiles = require('./lang-files');
 const git = require('./git');
 const { searchInTree, replaceInFiles } = require('./file-search');
 const { removeWorktrees, cwdsInTranscript } = require('./session-worktrees');
@@ -77,7 +81,11 @@ const { layout: layoutGraph } = require('./git-graph');
 const kube = require('./kube');
 const helm = require('./helm');
 const spring = require('./spring');
+const { BuildTasks } = require('./build-tasks');
+/** Builds the app runs in the background — Build Module, a Maven sync — with their progress. */
+const buildTasks = new BuildTasks({ environment: () => spring.environment(), onChange: (task) => send('tasks:changed', task) });
 const buildTools = require('./build-tools');
+const angularWorkspace = require('./angular-workspace');
 const { Updates, repoSlug } = require('./updates');
 const { ReviewService } = require('./review-service');
 const { TeamsService } = require('./teams-service');
@@ -215,10 +223,64 @@ async function confirmDiscarding(parent, count, scope) {
     buttons: [scope === 'window' ? 'Close without saving' : 'Quit without saving', 'Keep working'],
     defaultId: 1,
     cancelId: 1,
-    message: `${count} file${count === 1 ? ' has' : 's have'} changes that were not saved.`,
-    detail: 'They are open in Files. What was typed and not saved is lost.',
+    message: `${count} file${count === 1 ? ' has' : 's have'} changes that could not be saved.`,
+    detail: 'They changed on disk under the edit, are read-only, or the write failed. What was typed and not saved is lost.',
   });
   return response === 0;
+}
+
+/** Save, don't save, or keep working: the question about edited files, with saving on offer. */
+async function askAboutUnsaved(parent, count, scope) {
+  const { response } = await dialog.showMessageBox(parent ?? undefined, {
+    type: 'warning',
+    buttons: ['Save', scope === 'window' ? "Don't Save" : "Quit Without Saving", 'Cancel'],
+    defaultId: 0,
+    cancelId: 2,
+    message: `${count} file${count === 1 ? ' has' : 's have'} changes that were not saved.`,
+    detail: 'They are open in Files. Settings → Code → Editor → Auto save writes them on its own.',
+  });
+  return response === 0 ? 'save' : response === 1 ? 'discard' : 'cancel';
+}
+
+/** Windows whose edits are saved on their own (Auto save on): a quit or a close saves them without asking. */
+const autoSaveByWindow = new Map();
+let saveRequestSeq = 0;
+const saveRequests = new Map();
+/** Ask one window to write what it can; answers how many files stay unsaved there (-1: no answer). */
+function saveAllIn(win) {
+  return new Promise((resolve) => {
+    if (!win || win.isDestroyed()) return resolve(0);
+    const id = ++saveRequestSeq;
+    const timer = setTimeout(() => {
+      saveRequests.delete(id);
+      resolve(-1);
+    }, 10_000);
+    saveRequests.set(id, (left) => {
+      clearTimeout(timer);
+      saveRequests.delete(id);
+      resolve(left);
+    });
+    win.webContents.send('system:save-all', id);
+  });
+}
+/**
+ * Before a window closes or the app quits: edits saved on their own where Auto
+ * save is on, the question asked where it is not (or where some would not
+ * save). True when it may go on.
+ */
+async function settleUnsaved(entries, scope) {
+  // entries: [windowId, BrowserWindow] pairs, the app's own ids.
+  const unsavedIn = ([id]) => unsavedByWindow.get(id) ?? 0;
+  const live = () => entries.filter((entry) => entry[1] && !entry[1].isDestroyed() && unsavedIn(entry) > 0);
+  const total = () => live().reduce((sum, entry) => sum + unsavedIn(entry), 0);
+  await Promise.all(live().filter(([id]) => autoSaveByWindow.get(id)).map(([, win]) => saveAllIn(win)));
+  if (!total()) return true;
+  const parent = BrowserWindow.getFocusedWindow() ?? live()[0]?.[1];
+  const choice = await askAboutUnsaved(parent, total(), scope);
+  if (choice === 'cancel') return false;
+  if (choice === 'discard') return true;
+  await Promise.all(live().map(([, win]) => saveAllIn(win)));
+  return !total() || confirmDiscarding(parent, total(), scope);
 }
 /** Windows allowed to close without asking again. */
 const closingWindows = new Set();
@@ -341,9 +403,16 @@ const kubeStreamOwners = new Map();
  * nobody can see is a port taken for no reason. Every window is told every
  * change; a panel keeps the runs that are under its own folder.
  */
+/** Project Structure (⌘;): SDKs and marked folders, per folder, on this machine. */
+const projectStructure = new (require('./project-structure').ProjectStructure)({ dataDir: app.getPath('userData') });
+/** The debugger behind the editor's breakpoints: attaches itself to every run started with Debug. */
+const debuggers = new (require('./java-debugger').Debuggers)({ send: (channel, payload) => send(channel, payload) });
 const springRuns = new spring.Runs({
   onOutput: (payload) => send('spring:output', payload),
-  onState: (payload) => send('spring:state', payload),
+  onState: (payload) => {
+    send('spring:state', payload);
+    debuggers.onRunState(payload);
+  },
   scratch: path.join(app.getPath('userData'), 'spring-boot'),
 });
 let springConfigs = null;
@@ -1315,7 +1384,7 @@ function createWindow(windowId = randomUUID(), bounds = null) {
     // preventDefault has to happen before the first await, or the window is gone.
     event.preventDefault();
     (async () => {
-      if (unsaved && !(await confirmDiscarding(win, unsaved, 'window'))) return;
+      if (unsaved && !(await settleUnsaved([[windowId, win]], 'window'))) return;
       if (unsaved) discardingWindows.add(windowId);
       if (running.total && !(await confirmClosing(win, running, 'window'))) return;
       closingWindows.add(windowId);
@@ -1377,6 +1446,7 @@ function createWindow(windowId = randomUUID(), bounds = null) {
     closingWindows.delete(windowId);
     discardingWindows.delete(windowId);
     unsavedByWindow.delete(windowId);
+    autoSaveByWindow.delete(windowId);
     for (const [streamId, owner] of [...kubeStreamOwners]) {
       if (owner !== windowId) continue;
       kubeStreams.stop(streamId);
@@ -2437,6 +2507,91 @@ function registerIpc() {
     }
   });
 
+  /*
+   * For language extensions: their providers run with no filesystem, so the
+   * explorer asks here for what they describe — the opening of a file, which
+   * build files a folder holds, the sources under a project, where a type lives.
+   */
+  /* Background Tasks: builds with a progress bar, cancelled, looked into. */
+  ipcMain.handle('tasks:start', async (_e, args = {}) => {
+    try {
+      return { ok: true, task: await buildTasks.start(args) };
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error) };
+    }
+  });
+  ipcMain.handle('tasks:list', () => ({ ok: true, tasks: buildTasks.list() }));
+  ipcMain.handle('tasks:output', (_e, id) => ({ ok: true, lines: buildTasks.output(id) }));
+  ipcMain.handle('tasks:cancel', (_e, id) => ({ ok: buildTasks.cancel(id) }));
+  ipcMain.handle('tasks:dismiss', (_e, id) => ({ ok: buildTasks.dismiss(id) }));
+
+  ipcMain.handle('lang:heads', async (_e, { items } = {}) => {
+    try {
+      return { ok: true, files: await langFiles.heads(items) };
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error), files: [] };
+    }
+  });
+  ipcMain.handle('lang:probe', async (_e, { dirs, names, checks } = {}) => {
+    try {
+      return { ok: true, found: await langFiles.probe(dirs, names, checks) };
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error), found: {} };
+    }
+  });
+  ipcMain.handle('lang:walk', async (_e, { root, ...options } = {}) => {
+    try {
+      return await langFiles.walk(root, {
+        extensions: Array.isArray(options.extensions) ? options.extensions : [],
+        names: Array.isArray(options.names) ? options.names : [],
+        read: Array.isArray(options.read) ? options.read : [],
+      });
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error), files: [], buildFiles: {} };
+    }
+  });
+  // A class outside the project, ⌘-clicked: its JDK or dependency source, or the class read back.
+  const librarySources = new (require('./library-sources').LibrarySources)({
+    dataDir: app.getPath('userData'),
+    env: async () => ({ ...process.env, PATH: await require('./cli-env').resolvedPath().catch(() => process.env.PATH) }),
+  });
+  ipcMain.handle('project:get', (_e, { root } = {}) => ({ ok: true, config: projectStructure.get(String(root ?? '')), sdks: projectStructure.sdks() }));
+  ipcMain.handle('project:set', (_e, { root, patch } = {}) => ({ ok: true, config: projectStructure.set(String(root ?? ''), patch ?? {}) }));
+  ipcMain.handle('project:modules', (_e, { root } = {}) => {
+    try {
+      return { ok: true, modules: projectStructure.modules(String(root ?? '')) };
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error), modules: [] };
+    }
+  });
+  ipcMain.handle('project:recents', () => ({ ok: true, recents: projectStructure.recents() }));
+  ipcMain.handle('project:remember', (_e, { file, name } = {}) => ({ ok: true, recents: projectStructure.remember(String(file ?? ''), name ? String(name) : null) }));
+  ipcMain.handle('project:forget', (_e, { file } = {}) => ({ ok: true, recents: projectStructure.forget(String(file ?? '')) }));
+  ipcMain.handle('project:buildFileIn', (_e, { dir } = {}) => ({ ok: true, file: projectStructure.buildFileIn(String(dir ?? '')) }));
+  ipcMain.handle('project:sdks', async () => ({ ok: true, detected: (await spring.jdks()).jdks ?? [], added: projectStructure.sdks() }));
+  ipcMain.handle('project:addSdk', (_e, { home, name } = {}) => projectStructure.addSdk(String(home ?? ''), name ? String(name) : null));
+  ipcMain.handle('project:removeSdk', (_e, { home } = {}) => projectStructure.removeSdk(String(home ?? '')));
+
+  ipcMain.handle('debug:breakpoints', (_e, { list } = {}) => debuggers.setBreakpoints(list));
+  ipcMain.handle('debug:command', (_e, args = {}) => debuggers.command(args));
+  ipcMain.handle('debug:sessions', () => ({ ok: true, sessions: debuggers.list() }));
+
+  ipcMain.handle('lang:librarySource', async (_e, { names, from } = {}) => {
+    try {
+      return await librarySources.open({ names: Array.isArray(names) ? names.slice(0, 20) : [], from: typeof from === 'string' ? from : null });
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error) };
+    }
+  });
+
+  ipcMain.handle('lang:locate', async (_e, { root, tails } = {}) => {
+    try {
+      return await langFiles.locate(root, tails);
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error), paths: [] };
+    }
+  });
+
   // Searching inside the files, and replacing what was found: the Search view.
   ipcMain.handle('files:search', async (_e, { root, ...options } = {}) => {
     try {
@@ -2636,6 +2791,7 @@ function registerIpc() {
     refs: (root) => git.refs(root),
     compare: (root, { a, b }) => git.compare(root, a, b),
     commitFiles: (root, { sha }) => git.commitFiles(root, sha),
+    blame: (root, { file }) => git.blame(root, file),
     head: (root) => git.head(root),
     diff: (root, options) => git.diff(root, options ?? {}),
     stage: (root, { paths }) => git.stage(root, paths),
@@ -2856,6 +3012,16 @@ function registerIpc() {
     return root;
   };
   const under = (dir, root) => dir === root || dir.startsWith(`${root}${path.sep}`);
+  /*
+   * An application this folder may touch: one under it, or one its build
+   * imports from beside it (`<module>../x</module>`) — found by this side's own
+   * discovery, never because a panel named it.
+   */
+  const reachable = async (dir, root) => {
+    if (under(dir, root)) return true;
+    const found = (await projectsIn(root)).apps.some((candidate) => candidate.dir === dir);
+    return found || (await projectsIn(root, { fresh: true })).apps.some((candidate) => candidate.dir === dir);
+  };
   const runOr = (id, root) => {
     const run = springRuns.get(String(id ?? ''));
     if (!run || !spring.underRoot(run, root)) throw new Error('That run is not known — it may have been forgotten');
@@ -2872,11 +3038,17 @@ function registerIpc() {
   const SPRING = {
     projects: async (args = {}) => projectsIn(rootOf(args), { fresh: true }),
     jdks: () => spring.jdks(),
-    configs: (args = {}) => ({ ok: true, configs: configsFile().forRoot(rootOf(args)) }),
-    saveConfig: (args = {}) => {
+    configs: async (args = {}) => {
+      const root = rootOf(args);
+      // Its own, and those of the applications its build imports from beside it.
+      const imported = new Set((await projectsIn(root)).apps.map((candidate) => candidate.dir));
+      const all = configsFile().forRoot('');
+      return { ok: true, configs: Object.fromEntries(Object.entries(all).filter(([dir]) => under(dir, root) || imported.has(dir))) };
+    },
+    saveConfig: async (args = {}) => {
       const root = rootOf(args);
       const dir = String(args.app ?? '');
-      if (!dir || !under(dir, root)) throw new Error('That application is not under this folder');
+      if (!dir || !(await reachable(dir, root))) throw new Error('That application is not under this folder');
       return { ok: true, config: configsFile().save(dir, args.config ?? {}) };
     },
     runs: (args = {}) => ({ ok: true, runs: springRuns.list(rootOf(args)) }),
@@ -2892,7 +3064,7 @@ function registerIpc() {
        * design, and an object it could shape is an executable it could choose.
        */
       const dir = String(args.app?.dir ?? '');
-      if (!dir || !under(dir, root)) throw new Error('That application is not under this folder');
+      if (!dir || !(await reachable(dir, root))) throw new Error('That application is not under this folder');
       let application = (await projectsIn(root)).apps.find((candidate) => candidate.dir === dir);
       if (!application) application = (await projectsIn(root, { fresh: true })).apps.find((candidate) => candidate.dir === dir);
       if (!application) throw new Error('That application is no longer under this folder');
@@ -2901,7 +3073,11 @@ function registerIpc() {
       const list = (await spring.jdks()).jdks;
       const config = args.config && typeof args.config === 'object' ? args.config : {};
       const named = config.jdk ? list.find((candidate) => candidate.home === String(config.jdk)) : null;
-      const chosen = named ?? spring.chooseJdk(list, application.javaVersion);
+      // Then Project Structure's: the module's SDK, or the project's.
+      const structureRoot = projectStructure.rootOf(dir) ?? root;
+      const sdkHome = projectStructure.sdkFor(structureRoot, dir);
+      const fromStructure = sdkHome ? list.find((candidate) => candidate.home === sdkHome) ?? (fs.existsSync(path.join(sdkHome, 'bin', 'java')) ? { home: sdkHome, name: path.basename(sdkHome), version: '' } : null) : null;
+      const chosen = named ?? fromStructure ?? spring.chooseJdk(list, application.javaVersion);
       const id = randomUUID();
       const started = await springRuns.start({ id, root, app: application, config, jdk: chosen, debug: args.debug === true });
       return { ok: true, run: started };
@@ -2946,7 +3122,7 @@ function registerIpc() {
       const run = runOr(args.id, rootOf(args));
       const held = springRuns.output(run.id);
       const text = held.lines.map((line) => line.text).join('\n') + (held.rest ? `\n${held.rest}` : '');
-      return spring.brief(run, text);
+      return spring.brief(run, text, { focus: typeof args.focus === 'string' ? args.focus.slice(0, 600) : '' });
     },
   };
 
@@ -3070,6 +3246,8 @@ function registerIpc() {
     project: (args) => buildTools.project(args),
     tasks: (args) => buildTools.gradleTasks(String(args?.root ?? ''), { force: Boolean(args?.force) }),
     dependencies: (args) => buildTools.gradleDependencies(String(args?.root ?? ''), args),
+    // An Angular workspace: its projects, their targets and configurations, the scripts, the package manager.
+    angular: (args) => angularWorkspace.read({ root: String(args?.root ?? '') }),
   };
 
   ipcMain.handle('build:call', async (_e, { name, args } = {}) => {
@@ -3376,8 +3554,13 @@ function registerIpc() {
     drawMenuSoon();
   });
 
-  ipcMain.on('system:unsaved', (event, count) => {
+  ipcMain.on('system:saved-all', (_event, requestId, left) => {
+    saveRequests.get(Number(requestId))?.(Number(left));
+  });
+
+  ipcMain.on('system:unsaved', (event, count, autoSave) => {
     const windowId = windowIdOf(event);
+    autoSaveByWindow.set(windowId, autoSave === true);
     const n = Math.max(0, Math.floor(Number(count)) || 0);
     if (n) unsavedByWindow.set(windowId, n);
     else unsavedByWindow.delete(windowId);
@@ -4073,6 +4256,8 @@ function extensionState() {
     previews: withSources(previewRules(rows)),
     panels: withPanelSources(panelViews(rows)),
     terminal: terminalContributions(rows),
+    languages: withLanguageSources(languageRules(rows)),
+    workbench: workbenchContributions(rows),
   };
 }
 
@@ -4455,6 +4640,7 @@ function retireLegacyWorkspace() {
  */
 let springStopped = false;
 app.on('will-quit', () => {
+  debuggers.closeAll();
   // The phones are told the computer is going, rather than left to time out.
   remoteServer?.stop('Smart Terminal quit on the computer.');
   kubeStreams.stopAll();
@@ -4476,6 +4662,7 @@ app.on('will-quit', () => {
   buildTools.stopAll();
   // Whatever is still going — a run that began after the stop — gets its signal on the way out.
   if (!springStopped) springRuns.stopAll({ grace: 0 });
+  buildTasks.stopAll();
 });
 
 /*
@@ -4494,7 +4681,7 @@ app.on('before-quit', (event) => {
   const unsaved = discardAll ? 0 : [...unsavedByWindow.values()].reduce((sum, count) => sum + count, 0);
   if (unsaved) {
     event.preventDefault();
-    confirmDiscarding(BrowserWindow.getFocusedWindow(), unsaved, 'app').then((confirmed) => {
+    settleUnsaved([...windows.entries()], 'app').then((confirmed) => {
       if (!confirmed) { updates?.quitCancelled(); return; }
       discardAll = true;
       setImmediate(() => app.quit());

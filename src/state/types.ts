@@ -41,6 +41,12 @@ export interface MinimizedTab {
   leafId: string | null;
   /** Minimized together, and restored together: one click brings the set back. */
   groupId: string | null;
+  /**
+   * Where its pane sat, for when that pane is gone by the time it comes back (it
+   * was alone in it): a neighbouring pane and the side of it, so a tool window
+   * put to the right comes back to the right.
+   */
+  anchor?: { leafId: string; side: 'left' | 'right' | 'top' | 'bottom' } | null;
 }
 
 /** `login` runs `claude auth login` so a profile can be signed in from inside the app. */
@@ -214,7 +220,27 @@ export interface FilePanel {
    */
   find?: string;
   /** Which view the side column shows: the folder's files, or a search inside them. */
-  sideView?: 'explorer' | 'search';
+  sideView?: 'explorer' | 'search' | 'outline' | 'commit';
+  /** Opened as a project from this build file (Open as Project): its modules, ../ ones too, are the project. */
+  projectFile?: string | null;
+  /** The side column folded away (IntelliJ's Project button hides its window). */
+  treeHidden?: boolean;
+  /**
+   * Tool windows docked in this folder, as IntelliJ docks them: tabs in a
+   * strip at the foot of the folder, right of its stripe. `dockShown` is the
+   * one in front (null: the strip is folded away), `dockHeight` its height.
+   */
+  dockTools?: string[];
+  dockShown?: string | null;
+  dockHeight?: number;
+  /** Structure shown under the side view, as IntelliJ stacks it under Commit. */
+  structureBelow?: boolean;
+  /**
+   * How the explorer shows the folder: its files as they are on disk
+   * (`files`), or a view a language extension contributes — Java's packages,
+   * or the project's modules, source roots and dependencies.
+   */
+  explorerView?: string;
   /** The folder itself folded away in the explorer, the way an editor's root section folds. */
   rootCollapsed?: boolean;
   /** Folders opened in the tree, so it keeps its shape across a restart. */
@@ -336,8 +362,30 @@ export interface HousekeepingPanel {
   kind: 'housekeeping';
 }
 
+/** Settings, as a tab: the same window, full size, beside the work it changes. */
+export interface SettingsPanel {
+  id: string;
+  kind: 'settings';
+}
+
+/** The Find window: Find Usages' results, under the folder they were searched in. */
+export interface UsagesPanel {
+  id: string;
+  kind: 'usages';
+  /** The project it searches: each folder with code has a Find window of its own. */
+  root?: string;
+}
+
+/** The Debug window: the stack, the variables and the controls of a stopped program. */
+export interface DebugPanel {
+  id: string;
+  kind: 'debug';
+  /** The project it debugs: each folder with code has a Debug window of its own. */
+  root?: string;
+}
+
 /** What a section can hold besides a terminal. */
-export type Panel = FilePanel | MonitorPanel | ExtensionsPanel | ExtensionViewPanel | HousekeepingPanel;
+export type Panel = FilePanel | MonitorPanel | ExtensionsPanel | ExtensionViewPanel | HousekeepingPanel | SettingsPanel | UsagesPanel | DebugPanel;
 
 /**
  * Git's place in the content row. A file path is always absolute, so this can
@@ -528,6 +576,18 @@ export interface Settings {
   folderColour: string;
   /** Whether an open folder is drawn differently from a shut one. */
   folderStyle: 'plain' | 'open-shut';
+  /**
+   * How code looks in the editor: which colour theme, the person's own themes,
+   * and the typography and guides around it. Saved with the rest of the
+   * settings, so it follows the person rather than the file.
+   */
+  /** Code Assistance (the IDE's tool windows) per folder: forced on or off; a folder not listed is decided by what it is. */
+  codeAssistance: Record<string, 'on' | 'off'>;
+  codeStyle: CodeStyleSettings;
+  /** Settings language extensions declare, by extension id then key: `{ java: { 'format.indentSize': 4 } }`. */
+  languageConfig: Record<string, Record<string, unknown>>;
+  /** Language extensions the person has switched off for the editor, by language id, without uninstalling them. */
+  languagesOff: string[];
   /**
    * Which lists the sidebar shows. Both by default: they are different things —
    * a session is work in progress, a folder is a place — and someone running
@@ -732,4 +792,46 @@ export interface JenkinsPlace {
     kind?: 'smart' | 'jenkins';
     name?: string;
   };
+}
+
+/** The editor's look. Theme ids are `app` (follows the window), an extension's, or `custom:<id>`. */
+export interface CodeStyleSettings {
+  theme: string;
+  /** A light and a dark theme to follow the window's appearance with, when `followAppearance` is on. */
+  followAppearance: boolean;
+  lightTheme: string;
+  darkTheme: string;
+  custom: import('../global').CodeTheme[];
+  fontFamily: string;
+  lineHeight: number;
+  letterSpacing: number;
+  ligatures: boolean;
+  indentGuides: boolean;
+  /** Squiggles under errors and warnings, and the markers in the gutter. */
+  diagnostics: boolean;
+  /** Highlight every use of the symbol under the caret. */
+  symbolHighlight: boolean;
+  /** Fold markers in the gutter. */
+  folding: boolean;
+  /** Show the symbols of a file under it in the explorer. */
+  explorerMembers: boolean;
+  /** Ask the language extension what a file is, and draw it that way in the explorer. */
+  explorerContent: boolean;
+  /** Changes from git beside each name in the explorer. */
+  explorerGit: boolean;
+  /** The tree follows the editor: the open file is revealed and selected whenever it changes or is clicked in. */
+  explorerFollow: boolean;
+  lineNumbers: boolean;
+  /** A line down the editor at this column, as IntelliJ draws at 120. */
+  showRightMargin: boolean;
+  rightMargin: number;
+  /** Long lines wrap instead of scrolling sideways. */
+  softWrap: boolean;
+  /**
+   * When an edited file is written without ⌘S: off; a moment after typing
+   * stops (`autoSaveDelay` ms); or when the editor loses the focus. Leaving
+   * the window and quitting save too, in both on modes.
+   */
+  autoSave: 'off' | 'afterDelay' | 'onFocusChange';
+  autoSaveDelay: number;
 }

@@ -11,7 +11,7 @@ import { launchPlan } from '../lib/launcher';
 import { forgetPanel, releasePanelHolds, whereEachPanelWas } from '../lib/panelHolds';
 import { baseOf, movedPath, moveProblem, nameProblem, parentOf } from '../lib/fileOps';
 import { arrangeGroup, moveGroupTo } from './groups';
-import { closePane, movePane, panePlace, restorePaneAt, splitEmpty, splitOffTabs, swapPanes } from './layout';
+import { placementOf, closePane, movePane, panePlace, restorePaneAt, splitEmpty, splitOffTabs, swapPanes } from './layout';
 import { GIT_TAB , RemoteStatus } from './types';
 import type {
   Advice,
@@ -70,11 +70,12 @@ import {
 } from '../terminals/registry';
 import { NAME_MAX_DEFAULT, sessionLabel } from '../lib/labels';
 import { mediaKind } from '../lib/media';
+import { setLanguageRules } from '../lib/languages/host';
 
 /** Panels whose terminal is being started, so a second press cannot start another. */
 const openingTerminal = new Set<string>();
 
-const DEFAULT_SETTINGS: Settings = {
+export const DEFAULT_SETTINGS: Settings = {
   fontSize: 13,
   // What the editor's stylesheet had been falling back to all along, so nobody's
   // editors change size the first time they run a build that has this in it.
@@ -123,6 +124,34 @@ const DEFAULT_SETTINGS: Settings = {
   sessionMessaging: 'group',
   fileIcons: 'colour',
   folderColour: '#7aa2f7',
+  codeAssistance: {},
+  codeStyle: {
+    theme: 'app',
+    followAppearance: false,
+    lightTheme: 'java-paper',
+    darkTheme: 'java-midnight',
+    custom: [],
+    fontFamily: '',
+    lineHeight: 1.6,
+    letterSpacing: 0,
+    ligatures: false,
+    indentGuides: true,
+    diagnostics: true,
+    symbolHighlight: true,
+    folding: true,
+    explorerMembers: false,
+    explorerContent: true,
+    explorerGit: true,
+    explorerFollow: true,
+    lineNumbers: true,
+    showRightMargin: true,
+    rightMargin: 120,
+    softWrap: false,
+    autoSave: 'afterDelay',
+    autoSaveDelay: 1000,
+  },
+  languageConfig: {},
+  languagesOff: [],
   folderStyle: 'open-shut',
   sidebarShowSessions: true,
   sidebarShowFolders: true,
@@ -147,6 +176,47 @@ const DEFAULT_SETTINGS: Settings = {
   advisorProfileId: null,
   tellSessions: false,
 };
+
+/** A value of the kind its default is: what a saved or imported file may set. */
+export function sameKind(want: unknown, value: unknown): boolean {
+  if (value === undefined) return false;
+  if (want === null) return value === null || typeof value === 'string' || typeof value === 'number';
+  if (value === null) return false;
+  if (Array.isArray(want)) return Array.isArray(value);
+  if (typeof want === 'object') return typeof value === 'object' && !Array.isArray(value);
+  if (typeof want === 'number') return typeof value === 'number' && Number.isFinite(value);
+  return typeof want === typeof value;
+}
+
+/**
+ * The code style from a file — saved, or imported from a teammate — field by
+ * field against the defaults, and custom themes only when they have what a
+ * theme needs. A theme without an id, taken as it was, broke the window on
+ * every launch after.
+ */
+export function cleanCodeStyle(raw: unknown): Settings['codeStyle'] {
+  const base = DEFAULT_SETTINGS.codeStyle as unknown as Record<string, unknown>;
+  const out: Record<string, unknown> = { ...base };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out as unknown as Settings['codeStyle'];
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!(key in base)) {
+      out[key] = value;
+      continue;
+    }
+    if (!sameKind(base[key], value)) continue;
+    if (key === 'custom') {
+      out.custom = (value as unknown[]).filter(
+        (theme): theme is Record<string, unknown> =>
+          Boolean(theme) && typeof theme === 'object' && typeof (theme as { id?: unknown }).id === 'string' && typeof (theme as { name?: unknown }).name === 'string' &&
+          (theme as { tokens?: unknown }).tokens !== null && typeof ((theme as { tokens?: unknown }).tokens ?? {}) === 'object' &&
+          (theme as { editor?: unknown }).editor !== null && typeof ((theme as { editor?: unknown }).editor ?? {}) === 'object',
+      );
+      continue;
+    }
+    out[key] = value;
+  }
+  return out as unknown as Settings['codeStyle'];
+}
 
 /**
  * The file panel with this id, or null.
@@ -181,6 +251,9 @@ export function panelLabel(panel: Panel | undefined | null): string {
   if (panel?.kind === 'monitor') return 'Monitor';
   if (panel?.kind === 'extensions') return 'Extensions';
   if (panel?.kind === 'housekeeping') return 'Housekeeping';
+  if (panel?.kind === 'settings') return 'Settings';
+  if (panel?.kind === 'usages') return 'Find';
+  if (panel?.kind === 'debug') return 'Debug';
   if (panel?.kind === 'extension') return panel.title;
   const root = panel?.kind === 'files' ? panel.root : '';
   return root.split('/').filter(Boolean).pop() ?? 'section';
@@ -738,6 +811,8 @@ interface State {
   setActiveFile(panelId: string, path: string): void;
   editBuffer(path: string, text: string): void;
   saveBuffer(path: string, options?: { force?: boolean }): Promise<boolean>;
+  /** Every edited file that can be written without a question (no conflict, not read-only); answers how many stay unsaved. */
+  saveAllBuffers(): Promise<number>;
   revertBuffer(path: string): void;
   sendSelectionTo(sessionId: string, path: string, text: string, from: number, to: number): void;
   minimizeSection(leafId: string): void;
@@ -775,6 +850,12 @@ interface State {
   openExtensions(): void;
   /** Open housekeeping, on a tab when one is named. */
   openHousekeeping(tab?: 'sessions' | 'worktrees' | 'app' | 'health' | 'log' | null): void;
+  /** Settings as a tab, or the one already open brought forward; the window closes. */
+  openSettingsTab(): void;
+  /** The Find window, as a tab; placed by whoever opens it. */
+  openUsagesPanel(): void;
+  /** A tool window (Find, Debug) as a tab, once; placed by whoever opens it. */
+  openToolPanel(kind: 'usages' | 'debug', root?: string): void;
   /** The tab the last open asked for; the panel reads it on mount and when it changes, then clears it. */
   housekeepingTab: 'sessions' | 'worktrees' | 'app' | 'health' | 'log' | null;
   clearHousekeepingTab(): void;
@@ -914,7 +995,8 @@ function schedulePersist(get: () => State) {
       minimized,
       sections: minimizedSections,
       // Only the panels the layout still names; one closed a moment ago is gone.
-      panels: [...allTabs(layout), ...minimizedSections.flatMap((entry) => entry.tabs)]
+      // And the tool windows docked in a folder, which are in no pane of the layout.
+      panels: [...new Set([...allTabs(layout), ...minimizedSections.flatMap((entry) => entry.tabs), ...Object.values(panels).flatMap((panel) => (panel.kind === 'files' ? panel.dockTools ?? [] : []))])]
         .map((id) => panels[id])
         .filter(Boolean),
       sessions: saving
@@ -986,6 +1068,59 @@ const CI_NOTICES_MAX = 50;
 /** Sessions closed in this window, oldest first: what Reopen Closed Session works back through. */
 const closedLately: string[] = [];
 
+/** The write each file is waiting on, so saves of one file go one after another. */
+const savesInFlight = new Map<string, Promise<boolean>>();
+type StoreSet = (partial: Partial<State> | ((prev: State) => Partial<State> | State)) => void;
+
+async function writeBuffer(set: StoreSet, get: () => State, path: string, options: { force?: boolean }): Promise<boolean> {
+  const buffer = get().buffers[path];
+  if (!buffer || buffer.loading || buffer.readOnly) return false;
+  if (!options.force && buffer.text === buffer.savedText && !buffer.conflict) return true;
+
+  const text = buffer.text;
+  const result = await window.api.files.write(path, text, {
+    expectedMtimeMs: buffer.mtimeMs,
+    force: options.force === true,
+  });
+
+  // Writing takes a moment, and a tab can be closed in it. Every branch below
+  // spreads the buffer, and spreading one that is gone rebuilds it wrong.
+  if (!get().buffers[path]) return result.ok === true;
+  if (result.conflict) {
+    set((prev) => ({
+      buffers: {
+        ...prev.buffers,
+        [path]: {
+          ...prev.buffers[path],
+          conflict: { text: result.text ?? '', mtimeMs: result.mtimeMs ?? 0 },
+        },
+      },
+    }));
+    return false;
+  }
+  if (!result.ok) {
+    set((prev) => ({
+      buffers: { ...prev.buffers, [path]: { ...prev.buffers[path], error: result.error ?? 'Could not save.' } },
+    }));
+    return false;
+  }
+
+  set((prev) => ({
+    buffers: {
+      ...prev.buffers,
+      [path]: {
+        ...prev.buffers[path],
+        savedText: text,
+        mtimeMs: result.mtimeMs ?? 0,
+        conflict: null,
+        error: null,
+      },
+    },
+  }));
+  window.api.files.watch(path, result.mtimeMs ?? 0);
+  return true;
+}
+
 export const useStore = create<State>((set, get) => ({
   ready: false,
   profiles: [],
@@ -1053,6 +1188,8 @@ export const useStore = create<State>((set, get) => ({
     window.api.pty.releaseOrphans();
 
     const settings = { ...DEFAULT_SETTINGS, ...(saved.settings || {}) };
+    // Nested, so a field added after the settings were saved still gets its default.
+    settings.codeStyle = cleanCodeStyle(saved.settings?.codeStyle);
     const baseLayout = saved.layout ?? makeLeaf();
     const baseMinimized = (saved.minimized ?? []).filter((entry) => entry?.sessionId);
     // A panel is a tab with no session behind it, so it has to be put back before
@@ -1496,14 +1633,18 @@ export const useStore = create<State>((set, get) => ({
      * standing over an app that was already gone. Knowing the count, the quit
      * asks first.
      */
-    let saidUnsaved = 0;
+    let saidUnsaved = '';
     useStore.subscribe((state) => {
       let count = 0;
       for (const buffer of Object.values(state.buffers)) if (buffer.text !== buffer.savedText) count += 1;
-      if (count === saidUnsaved) return;
-      saidUnsaved = count;
-      window.api.system.unsaved(count);
+      // With Auto save on, a quit saves them without asking.
+      const autoSave = (state.settings.codeStyle?.autoSave ?? 'afterDelay') !== 'off';
+      const said = `${count}:${autoSave}`;
+      if (said === saidUnsaved) return;
+      saidUnsaved = said;
+      window.api.system.unsaved(count, autoSave);
     });
+    window.api.system.onSaveAll(() => get().saveAllBuffers());
 
     /*
      * The limits on what the sessions take of the machine. The main process
@@ -2118,6 +2259,8 @@ export const useStore = create<State>((set, get) => ({
             sessionId,
             leafId: from?.id ?? null,
             groupId: prev.sessions[sessionId]?.groupId ?? null,
+            // Alone in its pane, the pane goes with it: remember beside what, to come back there.
+            anchor: from && from.tabs.length === 1 ? placementOf(prev.layout, from.id) : null,
           },
         ],
         activeLeafId: leaves.some((leaf) => leaf.id === prev.activeLeafId)
@@ -3108,52 +3251,28 @@ export const useStore = create<State>((set, get) => ({
    * conflict the panel shows.
    */
   async saveBuffer(path, options = {}) {
-    const buffer = get().buffers[path];
-    if (!buffer || buffer.loading || buffer.readOnly) return false;
-    if (!options.force && buffer.text === buffer.savedText && !buffer.conflict) return true;
-
-    const text = buffer.text;
-    const result = await window.api.files.write(path, text, {
-      expectedMtimeMs: buffer.mtimeMs,
-      force: options.force === true,
-    });
-
-    // Writing takes a moment, and a tab can be closed in it. Every branch below
-    // spreads the buffer, and spreading one that is gone rebuilds it wrong.
-    if (!get().buffers[path]) return result.ok === true;
-    if (result.conflict) {
-      set((prev) => ({
-        buffers: {
-          ...prev.buffers,
-          [path]: {
-            ...prev.buffers[path],
-            conflict: { text: result.text ?? '', mtimeMs: result.mtimeMs ?? 0 },
-          },
-        },
-      }));
-      return false;
+    /*
+     * One write at a time per file. Two at once — a ⌘S landing while an
+     * automatic save is still on its way — both checked against the same
+     * modification time, and the second, finding the file moved on by the
+     * first, reported a conflict with the app's own write.
+     */
+    const before = savesInFlight.get(path) ?? Promise.resolve(true);
+    const run = before.catch(() => false).then(() => writeBuffer(set, get, path, options));
+    savesInFlight.set(path, run);
+    try {
+      return await run;
+    } finally {
+      if (savesInFlight.get(path) === run) savesInFlight.delete(path);
     }
-    if (!result.ok) {
-      set((prev) => ({
-        buffers: { ...prev.buffers, [path]: { ...prev.buffers[path], error: result.error ?? 'Could not save.' } },
-      }));
-      return false;
-    }
+  },
 
-    set((prev) => ({
-      buffers: {
-        ...prev.buffers,
-        [path]: {
-          ...prev.buffers[path],
-          savedText: text,
-          mtimeMs: result.mtimeMs ?? 0,
-          conflict: null,
-          error: null,
-        },
-      },
-    }));
-    window.api.files.watch(path, result.mtimeMs ?? 0);
-    return true;
+  async saveAllBuffers() {
+    const paths = Object.values(get().buffers)
+      .filter((buffer) => buffer.text !== buffer.savedText && !buffer.conflict && !buffer.readOnly && !buffer.loading)
+      .map((buffer) => buffer.path);
+    await Promise.all(paths.map((path) => get().saveBuffer(path)));
+    return Object.values(get().buffers).filter((buffer) => buffer.text !== buffer.savedText).length;
   },
 
   /** Throw the edit away and take what is on disk. */
@@ -3676,6 +3795,57 @@ export const useStore = create<State>((set, get) => ({
 
   clearHousekeepingTab() {
     if (get().housekeepingTab !== null) set({ housekeepingTab: null });
+  },
+
+  openUsagesPanel() {
+    get().openToolPanel('usages');
+  },
+
+  openToolPanel(kind, root) {
+    const state = get();
+    // One per project: a window opened from another folder is a window of its own.
+    const existing = Object.values(state.panels).find((panel) => panel.kind === kind && ((panel as { root?: string }).root ?? '') === (root ?? ''));
+    if (existing) {
+      // Minimized: brought back rather than made twice.
+      if (!allLeaves(state.layout).some((leaf) => leaf.tabs.includes(existing.id))) get().restoreMinimized(existing.id);
+      return;
+    }
+    const panelId = crypto.randomUUID();
+    const targetLeafId = state.activeLeafId || allLeaves(state.layout)[0]?.id;
+    set((prev) => {
+      const panels = { ...prev.panels, [panelId]: root ? { id: panelId, kind, root } : { id: panelId, kind } };
+      const target = landingLeaf(prev.layout, targetLeafId);
+      if (!target) {
+        const leaf = makeLeaf([panelId]);
+        return { panels, layout: leaf, activeLeafId: leaf.id };
+      }
+      return { panels, layout: insertTab(prev.layout, target, panelId), activeLeafId: target };
+    });
+    schedulePersist(get);
+  },
+
+  openSettingsTab() {
+    set({ appearanceOpen: false });
+    const state = get();
+    const existing = Object.values(state.panels).find((panel) => panel.kind === 'settings');
+    if (existing) {
+      const leaf = allLeaves(state.layout).find((candidate) => candidate.tabs.includes(existing.id));
+      if (leaf) get().focusPanel(leaf.id, existing.id);
+      else get().restoreMinimized(existing.id);
+      return;
+    }
+    const panelId = crypto.randomUUID();
+    const targetLeafId = state.activeLeafId || allLeaves(state.layout)[0]?.id;
+    set((prev) => {
+      const panels = { ...prev.panels, [panelId]: { id: panelId, kind: 'settings' as const } };
+      const target = landingLeaf(prev.layout, targetLeafId);
+      if (!target) {
+        const leaf = makeLeaf([panelId]);
+        return { panels, layout: leaf, activeLeafId: leaf.id };
+      }
+      return { panels, layout: insertTab(prev.layout, target, panelId), activeLeafId: target };
+    });
+    schedulePersist(get);
   },
 
   openHousekeeping(tab = null) {
@@ -4226,6 +4396,8 @@ export const useStore = create<State>((set, get) => ({
     syncTerminalExtension(get().settings, state);
     applyAppearance(terminalLook(get().settings));
     applyGroupAppearance(get);
+    // The languages they speak: a provider whose extension went away is stopped now.
+    setLanguageRules(state.languages ?? [], get().settings.languagesOff);
     /*
      * Installing the Kubernetes extension is what puts clusters on the sidebar,
      * so the list is read the moment it appears rather than at startup — an app

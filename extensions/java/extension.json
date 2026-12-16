@@ -1,0 +1,1266 @@
+{
+  "id": "java",
+  "name": "Java",
+  "version": "1.5.0",
+  "author": "Smart Terminal",
+  "summary": "Java the way an IDE reads it: colour by meaning, errors as you type, navigation, outline, formatting — and an explorer that knows a record from an interface.",
+  "description": "A real Java front end that runs beside the editor in a worker of its own: a lexer for the whole lexical grammar of Java 25 (text blocks, every literal form, non-sealed, unnamed _) and a tolerant recursive-descent parser for compilation units, modules, compact source files with a top-level void main(), classes, interfaces, enums, records, annotation types, sealed hierarchies, pattern matching in switch and instanceof, record patterns and lambdas. From that one parse: colour by what each name is (a field, a parameter, a static method, a type parameter, a constant), JavaDoc with its tags, errors and warnings as you type (unclosed brackets and strings, missing semicolons, a public class in the wrong file, a package that does not match its folder, unused and duplicate imports), folding, completion with IntelliJ-style templates (psvm, sout, fori, iter, tryc…), hover with the declaration and its JavaDoc, go to definition — across files, by package — every use of the symbol under the caret, an outline and breadcrumbs, and a formatter that keeps the file's own indentation. In the explorer, each .java file is drawn for what it declares — class, abstract class, interface, enum, record, annotation, exception, test, a file with a main — source and test roots, resources, packages, Maven and Gradle projects and modules are recognised, and two more views sit beside the folder: Packages and Project (modules, source roots and dependencies). Four colour themes come with it. What it cannot know is what lives in your libraries: that needs a classpath, which is what a Java language server adds.",
+  "contributes": {
+    "priority": 10,
+    "languages": [
+      {
+        "id": "java",
+        "name": "Java",
+        "extensions": [
+          "java",
+          "jav"
+        ],
+        "priority": 10,
+        "provider": "provider.js",
+        "capabilities": [
+          "semanticTokens",
+          "symbols",
+          "diagnostics",
+          "folding",
+          "completion",
+          "definition",
+          "references",
+          "hover",
+          "format",
+          "describe",
+          "project",
+          "projectRoots",
+          "newFile",
+          "qualifiedName",
+          "locate",
+          "findSymbol",
+          "rename",
+          "context",
+          "optimizeImports",
+          "generate",
+          "types",
+          "classify",
+          "classAt"
+        ],
+        "comments": {
+          "line": "//",
+          "block": [
+            "/*",
+            "*/"
+          ]
+        },
+        "brackets": [
+          [
+            "{",
+            "}"
+          ],
+          [
+            "(",
+            ")"
+          ],
+          [
+            "[",
+            "]"
+          ]
+        ],
+        "indent": {
+          "unit": 4,
+          "increase": "[{(\\[]\\s*(//.*)?$|->\\s*$|\\b(case|default)\\b[^;]*:\\s*$",
+          "decrease": "^\\s*[}\\])]"
+        },
+        "lexical": {
+          "lineComment": "//",
+          "blockComment": [
+            "/*",
+            "*/"
+          ],
+          "docComment": "/**",
+          "docTag": "@\\w+|\\{@\\w+",
+          "strings": [
+            {
+              "open": "\"\"\"",
+              "close": "\"\"\"",
+              "escape": "\\",
+              "multiline": true
+            },
+            {
+              "open": "\"",
+              "close": "\"",
+              "escape": "\\"
+            },
+            {
+              "open": "'",
+              "close": "'",
+              "escape": "\\"
+            }
+          ],
+          "keywords": {
+            "keyword": [
+              "abstract",
+              "assert",
+              "break",
+              "case",
+              "catch",
+              "class",
+              "const",
+              "continue",
+              "default",
+              "do",
+              "else",
+              "enum",
+              "extends",
+              "final",
+              "finally",
+              "for",
+              "goto",
+              "if",
+              "implements",
+              "import",
+              "instanceof",
+              "interface",
+              "native",
+              "new",
+              "package",
+              "private",
+              "protected",
+              "public",
+              "return",
+              "static",
+              "strictfp",
+              "super",
+              "switch",
+              "synchronized",
+              "this",
+              "throw",
+              "throws",
+              "transient",
+              "try",
+              "volatile",
+              "while",
+              "record",
+              "sealed",
+              "non-sealed",
+              "permits",
+              "var",
+              "yield",
+              "when",
+              "module",
+              "requires",
+              "exports",
+              "opens",
+              "uses",
+              "provides",
+              "transitive",
+              "to",
+              "with"
+            ],
+            "type": [
+              "boolean",
+              "byte",
+              "char",
+              "short",
+              "int",
+              "long",
+              "float",
+              "double",
+              "void"
+            ],
+            "boolean": [
+              "true",
+              "false",
+              "null"
+            ]
+          },
+          "number": "0[xX][0-9a-fA-F_]*(?:\\.[0-9a-fA-F_]*)?(?:[pP][+-]?[0-9_]+)?[lLfFdD]?|0[bB][01_]+[lL]?|(?:[0-9][0-9_]*)?\\.?[0-9][0-9_]*(?:[eE][+-]?[0-9_]+)?[lLfFdD]?",
+          "annotation": "@(?!interface\\b)[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*",
+          "identifier": "non-sealed|[A-Za-z_$][\\w$]*",
+          "operator": ">>>=|<<=|>>=|->|::|\\+\\+|--|&&|\\|\\||[=!<>]=|[+\\-*/&|^%]=|[=><!~?:+\\-*/&|^%]",
+          "punctuation": "[;,.]|\\.\\.\\.",
+          "constant": "[A-Z][A-Z0-9_]+$",
+          "typeName": "[A-Z][\\w$]*$"
+        }
+      }
+    ],
+    "icons": {
+      "java-class": {
+        "shape": "circle",
+        "letter": "C",
+        "color": "#3d8fd1"
+      },
+      "java-abstract": {
+        "shape": "circle",
+        "letter": "C",
+        "color": "#3d8fd1",
+        "outline": true
+      },
+      "java-interface": {
+        "shape": "circle",
+        "letter": "I",
+        "color": "#4fa356"
+      },
+      "java-enum": {
+        "shape": "circle",
+        "letter": "E",
+        "color": "#c39a1d"
+      },
+      "java-record": {
+        "shape": "circle",
+        "letter": "R",
+        "color": "#8a63c7"
+      },
+      "java-annotation": {
+        "shape": "circle",
+        "letter": "@",
+        "color": "#2f9e9e"
+      },
+      "java-exception": {
+        "shape": "circle",
+        "letter": "!",
+        "color": "#d1495b"
+      },
+      "java-compact": {
+        "shape": "circle",
+        "letter": "▸",
+        "color": "#3d8fd1"
+      },
+      "java-file": {
+        "shape": "file",
+        "letter": "J",
+        "color": "#e3743c"
+      },
+      "java-module": {
+        "shape": "cube",
+        "color": "#c27c2c"
+      },
+      "java-package-info": {
+        "shape": "file",
+        "letter": "p",
+        "color": "#8b94a5"
+      },
+      "java-package": {
+        "shape": "package",
+        "color": "#c9a26b"
+      },
+      "java-project": {
+        "shape": "folder",
+        "letter": "J",
+        "color": "#e3743c"
+      },
+      "source-root": {
+        "shape": "folder",
+        "color": "#3d8fd1",
+        "overlay": "source"
+      },
+      "test-root": {
+        "shape": "folder",
+        "color": "#4fa356",
+        "overlay": "test"
+      },
+      "resources-root": {
+        "shape": "folder",
+        "color": "#c39a1d",
+        "overlay": "resources"
+      },
+      "test-resources-root": {
+        "shape": "folder",
+        "color": "#7cae4f",
+        "overlay": "resources"
+      },
+      "generated-root": {
+        "shape": "folder",
+        "color": "#8b94a5",
+        "overlay": "lock"
+      },
+      "maven-project": {
+        "shape": "folder",
+        "letter": "m",
+        "color": "#d9534f"
+      },
+      "gradle-project": {
+        "shape": "folder",
+        "letter": "g",
+        "color": "#26a69a"
+      },
+      "maven-file": {
+        "shape": "file",
+        "letter": "m",
+        "color": "#d9534f"
+      },
+      "gradle-file": {
+        "shape": "file",
+        "letter": "g",
+        "color": "#26a69a"
+      },
+      "maven-wrapper": {
+        "shape": "file",
+        "letter": "m",
+        "color": "#8b94a5"
+      },
+      "jar": {
+        "shape": "stack",
+        "color": "#c27c2c"
+      },
+      "properties": {
+        "shape": "gear",
+        "color": "#8b94a5"
+      },
+      "dependencies": {
+        "shape": "library",
+        "color": "#8b94a5"
+      },
+      "dependency": {
+        "shape": "stack",
+        "color": "#c27c2c"
+      },
+      "dependency-test": {
+        "shape": "stack",
+        "color": "#4fa356"
+      },
+      "info": {
+        "shape": "info",
+        "color": "#8b94a5"
+      }
+    },
+    "fileIcons": {
+      "extensions": {
+        "java": "java-file",
+        "jav": "java-file",
+        "jar": "jar",
+        "war": "jar",
+        "properties": "properties",
+        "class": "jar"
+      },
+      "names": {
+        "pom.xml": "maven-file",
+        "build.gradle": "gradle-file",
+        "build.gradle.kts": "gradle-file",
+        "settings.gradle": "gradle-file",
+        "settings.gradle.kts": "gradle-file",
+        "gradle.properties": "gradle-file",
+        "mvnw": "maven-wrapper",
+        "mvnw.cmd": "maven-wrapper",
+        "gradlew": "gradle-file",
+        "gradlew.bat": "gradle-file",
+        "module-info.java": "java-module",
+        "package-info.java": "java-package-info"
+      }
+    },
+    "explorer": {
+      "describe": [
+        "java"
+      ],
+      "describeWith": "java",
+      "folders": [
+        {
+          "match": "(^|/)src/main/(java|kotlin|groovy|scala)$",
+          "icon": "source-root",
+          "label": "sources",
+          "priority": 10
+        },
+        {
+          "match": "(^|/)src/(test|it|integrationTest|testFixtures)/(java|kotlin|groovy|scala)$",
+          "icon": "test-root",
+          "label": "test sources",
+          "priority": 10
+        },
+        {
+          "match": "(^|/)src/main/resources$",
+          "icon": "resources-root",
+          "label": "resources",
+          "priority": 10
+        },
+        {
+          "match": "(^|/)src/(test|it|integrationTest)/resources$",
+          "icon": "test-resources-root",
+          "label": "test resources",
+          "priority": 10
+        },
+        {
+          "match": "(^|/)target/generated-sources(/[^/]+)?$|(^|/)build/generated(/[^/]+)*$",
+          "icon": "generated-root",
+          "label": "generated",
+          "priority": 8
+        },
+        {
+          "match": "(^|/)src/[^/]+/(java|kotlin|groovy|scala)/.+$",
+          "icon": "java-package",
+          "priority": 5
+        }
+      ],
+      "markers": [
+        {
+          "file": "pom.xml",
+          "icon": "maven-project",
+          "label": "Maven"
+        },
+        {
+          "file": "build.gradle",
+          "icon": "gradle-project",
+          "label": "Gradle"
+        },
+        {
+          "file": "build.gradle.kts",
+          "icon": "gradle-project",
+          "label": "Gradle"
+        },
+        {
+          "file": "settings.gradle.kts",
+          "icon": "gradle-project",
+          "label": "Gradle"
+        },
+        {
+          "file": "settings.gradle",
+          "icon": "gradle-project",
+          "label": "Gradle"
+        }
+      ],
+      "views": [
+        {
+          "id": "packages",
+          "title": "Packages",
+          "language": "java"
+        },
+        {
+          "id": "project",
+          "title": "Project",
+          "language": "java"
+        }
+      ],
+      "projectFiles": {
+        "language": "java",
+        "extensions": [
+          "java",
+          "properties",
+          "yml",
+          "yaml",
+          "xml",
+          "sql",
+          "json"
+        ],
+        "names": [
+          "pom.xml",
+          "build.gradle",
+          "build.gradle.kts",
+          "settings.gradle",
+          "settings.gradle.kts"
+        ],
+        "read": [
+          "pom.xml",
+          "build.gradle",
+          "build.gradle.kts"
+        ]
+      }
+    },
+    "menus": {
+      "explorer": [
+        {
+          "id": "java.new.class",
+          "title": "Java Class",
+          "group": "New",
+          "icon": "java-class",
+          "language": "java",
+          "command": "newFile",
+          "args": {
+            "template": "class"
+          },
+          "ask": "Class name",
+          "when": {
+            "folder": "(^|/)src/[^/]+/(java|kotlin)(/|$)"
+          }
+        },
+        {
+          "id": "java.new.interface",
+          "title": "Interface",
+          "group": "New",
+          "icon": "java-interface",
+          "language": "java",
+          "command": "newFile",
+          "args": {
+            "template": "interface"
+          },
+          "ask": "Interface name",
+          "when": {
+            "folder": "(^|/)src/[^/]+/(java|kotlin)(/|$)"
+          }
+        },
+        {
+          "id": "java.new.enum",
+          "title": "Enum",
+          "group": "New",
+          "icon": "java-enum",
+          "language": "java",
+          "command": "newFile",
+          "args": {
+            "template": "enum"
+          },
+          "ask": "Enum name",
+          "when": {
+            "folder": "(^|/)src/[^/]+/(java|kotlin)(/|$)"
+          }
+        },
+        {
+          "id": "java.new.record",
+          "title": "Record",
+          "group": "New",
+          "icon": "java-record",
+          "language": "java",
+          "command": "newFile",
+          "args": {
+            "template": "record"
+          },
+          "ask": "Record name",
+          "when": {
+            "folder": "(^|/)src/[^/]+/(java|kotlin)(/|$)"
+          }
+        },
+        {
+          "id": "java.new.annotation",
+          "title": "Annotation",
+          "group": "New",
+          "icon": "java-annotation",
+          "language": "java",
+          "command": "newFile",
+          "args": {
+            "template": "annotation"
+          },
+          "ask": "Annotation name",
+          "when": {
+            "folder": "(^|/)src/[^/]+/(java|kotlin)(/|$)"
+          }
+        },
+        {
+          "id": "java.new.abstract",
+          "title": "Abstract Class",
+          "group": "New",
+          "icon": "java-abstract",
+          "language": "java",
+          "command": "newFile",
+          "args": {
+            "template": "abstract"
+          },
+          "ask": "Class name",
+          "when": {
+            "folder": "(^|/)src/[^/]+/(java|kotlin)(/|$)"
+          }
+        },
+        {
+          "id": "java.new.exception",
+          "title": "Exception",
+          "group": "New",
+          "icon": "java-exception",
+          "language": "java",
+          "command": "newFile",
+          "args": {
+            "template": "exception"
+          },
+          "ask": "Exception name",
+          "when": {
+            "folder": "(^|/)src/[^/]+/(java|kotlin)(/|$)"
+          }
+        },
+        {
+          "id": "java.new.test",
+          "title": "JUnit Test",
+          "group": "New",
+          "icon": "java-class",
+          "language": "java",
+          "command": "newFile",
+          "args": {
+            "template": "test"
+          },
+          "ask": "Test class name",
+          "when": {
+            "folder": "(^|/)src/test/java(/|$)"
+          }
+        },
+        {
+          "id": "java.new.package",
+          "title": "Package",
+          "group": "New",
+          "icon": "java-package",
+          "language": "java",
+          "command": "newFile",
+          "args": {
+            "template": "package"
+          },
+          "ask": "Package name (a.b.c)",
+          "when": {
+            "folder": "(^|/)src/[^/]+/(java|kotlin)(/|$)"
+          }
+        },
+        {
+          "id": "java.new.packageInfo",
+          "title": "package-info.java",
+          "group": "New",
+          "icon": "java-package-info",
+          "language": "java",
+          "command": "newFile",
+          "args": {
+            "template": "package-info"
+          },
+          "when": {
+            "folder": "(^|/)src/[^/]+/java/.+"
+          }
+        },
+        {
+          "id": "java.new.moduleInfo",
+          "title": "module-info.java",
+          "group": "New",
+          "icon": "java-module",
+          "language": "java",
+          "command": "newFile",
+          "args": {
+            "template": "module-info"
+          },
+          "ask": "Module name",
+          "when": {
+            "folder": "(^|/)src/main/java$"
+          }
+        },
+        {
+          "id": "java.new.main",
+          "title": "Java File with main()",
+          "group": "New",
+          "icon": "java-compact",
+          "language": "java",
+          "command": "newFile",
+          "args": {
+            "template": "main"
+          },
+          "ask": "File name",
+          "when": {
+            "folder": ".*"
+          }
+        },
+        {
+          "id": "java.copyReference",
+          "title": "Copy Reference",
+          "group": "Java",
+          "language": "java",
+          "command": "qualifiedName",
+          "when": {
+            "file": "\\.java$"
+          }
+        }
+      ]
+    },
+    "codeThemes": [
+      {
+        "id": "java-midnight",
+        "name": "Midnight Ink",
+        "dark": true,
+        "editor": {
+          "background": "#1b1d23",
+          "foreground": "#c9d1d9",
+          "selection": "#2f4a6d",
+          "activeLine": "#22252d",
+          "caret": "#ffcc66",
+          "lineNumber": "#4b5263",
+          "activeLineNumber": "#a0a8b7",
+          "gutter": "#1b1d23",
+          "indentGuide": "#2a2e37",
+          "activeIndentGuide": "#4b5263",
+          "matchingBracket": "#3b4252",
+          "searchMatch": "#5a4a1e",
+          "symbolHighlight": "#2e3a4e",
+          "symbolWriteHighlight": "#4a2e3a",
+          "error": "#ff6b6b",
+          "warning": "#e5b567",
+          "info": "#6cb6ff"
+        },
+        "tokens": {
+          "keyword": {
+            "color": "#d4885b"
+          },
+          "modifier": {
+            "color": "#d4885b"
+          },
+          "boolean": {
+            "color": "#d4885b"
+          },
+          "string": {
+            "color": "#8fbf73"
+          },
+          "stringEscape": {
+            "color": "#d4885b"
+          },
+          "number": {
+            "color": "#6fa8dc"
+          },
+          "comment": {
+            "color": "#6b7383",
+            "italic": true
+          },
+          "docComment": {
+            "color": "#6f9a6a",
+            "italic": true
+          },
+          "docTag": {
+            "color": "#8fb88a",
+            "bold": true
+          },
+          "annotation": {
+            "color": "#c9b458"
+          },
+          "class": {
+            "color": "#7fc1c9"
+          },
+          "interface": {
+            "color": "#7fc1c9",
+            "italic": true
+          },
+          "enum": {
+            "color": "#7fc1c9"
+          },
+          "record": {
+            "color": "#7fc1c9"
+          },
+          "type": {
+            "color": "#7fc1c9"
+          },
+          "typeParameter": {
+            "color": "#3fbfa8",
+            "bold": true
+          },
+          "namespace": {
+            "color": "#8b94a5"
+          },
+          "method": {
+            "color": "#ebc77a"
+          },
+          "function": {
+            "color": "#ebc77a"
+          },
+          "method.static": {
+            "italic": true
+          },
+          "property": {
+            "color": "#b48ead"
+          },
+          "property.static": {
+            "italic": true
+          },
+          "constant": {
+            "color": "#b48ead",
+            "italic": true,
+            "bold": true
+          },
+          "enumMember": {
+            "color": "#b48ead",
+            "italic": true
+          },
+          "parameter": {
+            "color": "#d7dae0"
+          },
+          "variable": {
+            "color": "#c9d1d9"
+          },
+          "label": {
+            "color": "#c9b458"
+          },
+          "operator": {
+            "color": "#c9d1d9"
+          },
+          "punctuation": {
+            "color": "#9aa3b2"
+          },
+          "bracket": {
+            "color": "#9aa3b2"
+          },
+          "invalid": {
+            "color": "#ff6b6b"
+          },
+          "*.deprecated": {
+            "strikethrough": true
+          }
+        }
+      },
+      {
+        "id": "java-ember",
+        "name": "Ember",
+        "dark": true,
+        "editor": {
+          "background": "#201c1a",
+          "foreground": "#e6d9cc",
+          "selection": "#4a3a30",
+          "activeLine": "#29241f",
+          "caret": "#ef8a62",
+          "lineNumber": "#5c5049",
+          "activeLineNumber": "#b3a497",
+          "gutter": "#201c1a",
+          "indentGuide": "#332c27",
+          "activeIndentGuide": "#5c5049",
+          "matchingBracket": "#4a3d33",
+          "searchMatch": "#5e4a22",
+          "symbolHighlight": "#3a322b",
+          "symbolWriteHighlight": "#4d2f2a",
+          "error": "#f2777a",
+          "warning": "#e5a85c",
+          "info": "#8fb8c9"
+        },
+        "tokens": {
+          "keyword": {
+            "color": "#ef8a62",
+            "bold": true
+          },
+          "modifier": {
+            "color": "#ef8a62"
+          },
+          "boolean": {
+            "color": "#ef8a62"
+          },
+          "string": {
+            "color": "#b8c27a"
+          },
+          "stringEscape": {
+            "color": "#ef8a62"
+          },
+          "number": {
+            "color": "#e5a85c"
+          },
+          "comment": {
+            "color": "#7d6f64",
+            "italic": true
+          },
+          "docComment": {
+            "color": "#8f8a6a",
+            "italic": true
+          },
+          "docTag": {
+            "color": "#a8a37a",
+            "bold": true
+          },
+          "annotation": {
+            "color": "#c4a35a"
+          },
+          "class": {
+            "color": "#e6b450"
+          },
+          "interface": {
+            "color": "#e6b450",
+            "italic": true
+          },
+          "enum": {
+            "color": "#e6b450"
+          },
+          "record": {
+            "color": "#e6b450"
+          },
+          "type": {
+            "color": "#e6b450"
+          },
+          "typeParameter": {
+            "color": "#e6b450",
+            "bold": true
+          },
+          "namespace": {
+            "color": "#9c8e82"
+          },
+          "method": {
+            "color": "#8fb8c9"
+          },
+          "function": {
+            "color": "#8fb8c9"
+          },
+          "method.static": {
+            "italic": true
+          },
+          "property": {
+            "color": "#d69bb5"
+          },
+          "property.static": {
+            "italic": true
+          },
+          "constant": {
+            "color": "#d69bb5",
+            "italic": true
+          },
+          "enumMember": {
+            "color": "#d69bb5",
+            "italic": true
+          },
+          "parameter": {
+            "color": "#efe3d6"
+          },
+          "variable": {
+            "color": "#e6d9cc"
+          },
+          "label": {
+            "color": "#c4a35a"
+          },
+          "operator": {
+            "color": "#e6d9cc"
+          },
+          "punctuation": {
+            "color": "#a8998c"
+          },
+          "bracket": {
+            "color": "#a8998c"
+          },
+          "invalid": {
+            "color": "#f2777a"
+          }
+        }
+      },
+      {
+        "id": "java-paper",
+        "name": "Paper",
+        "dark": false,
+        "editor": {
+          "background": "#fbfaf7",
+          "foreground": "#24292f",
+          "selection": "#cfe3ff",
+          "activeLine": "#f2f0ea",
+          "caret": "#1f6feb",
+          "lineNumber": "#a0a4ab",
+          "activeLineNumber": "#57606a",
+          "gutter": "#fbfaf7",
+          "indentGuide": "#e6e3dc",
+          "activeIndentGuide": "#c2bfb6",
+          "matchingBracket": "#d9e7d2",
+          "searchMatch": "#ffe8a3",
+          "symbolHighlight": "#e4ecf7",
+          "symbolWriteHighlight": "#f7e1e4",
+          "error": "#cf222e",
+          "warning": "#b08800",
+          "info": "#0969da"
+        },
+        "tokens": {
+          "keyword": {
+            "color": "#1d3ea8",
+            "bold": true
+          },
+          "modifier": {
+            "color": "#1d3ea8",
+            "bold": true
+          },
+          "boolean": {
+            "color": "#1d3ea8",
+            "bold": true
+          },
+          "string": {
+            "color": "#1a7f37"
+          },
+          "stringEscape": {
+            "color": "#1d3ea8"
+          },
+          "number": {
+            "color": "#0550ae"
+          },
+          "comment": {
+            "color": "#8c8f94",
+            "italic": true
+          },
+          "docComment": {
+            "color": "#6b8a5e",
+            "italic": true
+          },
+          "docTag": {
+            "color": "#4f7a43",
+            "bold": true
+          },
+          "annotation": {
+            "color": "#8a6d00"
+          },
+          "class": {
+            "color": "#0b6e75"
+          },
+          "interface": {
+            "color": "#0b6e75",
+            "italic": true
+          },
+          "enum": {
+            "color": "#0b6e75"
+          },
+          "record": {
+            "color": "#0b6e75"
+          },
+          "type": {
+            "color": "#0b6e75"
+          },
+          "typeParameter": {
+            "color": "#1f8a70",
+            "bold": true
+          },
+          "namespace": {
+            "color": "#57606a"
+          },
+          "method": {
+            "color": "#7a3e9d"
+          },
+          "function": {
+            "color": "#7a3e9d"
+          },
+          "method.declaration": {
+            "bold": true
+          },
+          "method.static": {
+            "italic": true
+          },
+          "property": {
+            "color": "#953800"
+          },
+          "property.static": {
+            "italic": true
+          },
+          "constant": {
+            "color": "#953800",
+            "italic": true,
+            "bold": true
+          },
+          "enumMember": {
+            "color": "#953800",
+            "italic": true
+          },
+          "parameter": {
+            "color": "#24292f"
+          },
+          "variable": {
+            "color": "#24292f"
+          },
+          "label": {
+            "color": "#8a6d00"
+          },
+          "operator": {
+            "color": "#24292f"
+          },
+          "punctuation": {
+            "color": "#57606a"
+          },
+          "bracket": {
+            "color": "#57606a"
+          },
+          "invalid": {
+            "color": "#cf222e"
+          }
+        }
+      },
+      {
+        "id": "java-contrast",
+        "name": "High Contrast",
+        "dark": true,
+        "editor": {
+          "background": "#000000",
+          "foreground": "#ffffff",
+          "selection": "#264f78",
+          "activeLine": "#141414",
+          "caret": "#ffffff",
+          "lineNumber": "#8a8a8a",
+          "activeLineNumber": "#ffffff",
+          "gutter": "#000000",
+          "indentGuide": "#333333",
+          "activeIndentGuide": "#8a8a8a",
+          "matchingBracket": "#3a3a3a",
+          "searchMatch": "#6b5500",
+          "symbolHighlight": "#263c52",
+          "symbolWriteHighlight": "#5a2633",
+          "error": "#ff5252",
+          "warning": "#ffd740",
+          "info": "#79c0ff"
+        },
+        "tokens": {
+          "keyword": {
+            "color": "#ff9e3d",
+            "bold": true
+          },
+          "modifier": {
+            "color": "#ff9e3d",
+            "bold": true
+          },
+          "boolean": {
+            "color": "#ff9e3d",
+            "bold": true
+          },
+          "string": {
+            "color": "#b5f598"
+          },
+          "stringEscape": {
+            "color": "#ff9e3d"
+          },
+          "number": {
+            "color": "#79c0ff"
+          },
+          "comment": {
+            "color": "#a0a0a0",
+            "italic": true
+          },
+          "docComment": {
+            "color": "#9ccc65",
+            "italic": true
+          },
+          "docTag": {
+            "color": "#c5e1a5",
+            "bold": true
+          },
+          "annotation": {
+            "color": "#fff176"
+          },
+          "class": {
+            "color": "#4dd0e1"
+          },
+          "interface": {
+            "color": "#4dd0e1",
+            "italic": true
+          },
+          "enum": {
+            "color": "#4dd0e1"
+          },
+          "record": {
+            "color": "#4dd0e1"
+          },
+          "type": {
+            "color": "#4dd0e1"
+          },
+          "typeParameter": {
+            "color": "#4dd0e1",
+            "bold": true,
+            "underline": true
+          },
+          "namespace": {
+            "color": "#c0c0c0"
+          },
+          "method": {
+            "color": "#ffd54f"
+          },
+          "function": {
+            "color": "#ffd54f"
+          },
+          "method.static": {
+            "italic": true
+          },
+          "property": {
+            "color": "#ea80fc"
+          },
+          "property.static": {
+            "italic": true
+          },
+          "constant": {
+            "color": "#ea80fc",
+            "bold": true
+          },
+          "enumMember": {
+            "color": "#ea80fc",
+            "italic": true
+          },
+          "parameter": {
+            "color": "#ffffff",
+            "underline": true
+          },
+          "variable": {
+            "color": "#ffffff"
+          },
+          "label": {
+            "color": "#fff176"
+          },
+          "operator": {
+            "color": "#ffffff"
+          },
+          "punctuation": {
+            "color": "#e0e0e0"
+          },
+          "bracket": {
+            "color": "#e0e0e0"
+          },
+          "invalid": {
+            "color": "#ff5252",
+            "underline": true
+          }
+        }
+      }
+    ],
+    "configuration": {
+      "title": "Java",
+      "properties": {
+        "format.indentSize": {
+          "type": "enum",
+          "default": "auto",
+          "enum": [
+            "auto",
+            2,
+            4,
+            8
+          ],
+          "enumLabels": [
+            "As the file does",
+            "2 spaces",
+            "4 spaces",
+            "8 spaces"
+          ],
+          "description": "Indentation the formatter uses."
+        },
+        "format.useTabs": {
+          "type": "enum",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "spaces",
+            "tabs"
+          ],
+          "enumLabels": [
+            "As the file does",
+            "Spaces",
+            "Tabs"
+          ],
+          "description": "Spaces or tabs."
+        },
+        "format.continuationIndent": {
+          "type": "enum",
+          "default": 0,
+          "enum": [
+            0,
+            4,
+            8
+          ],
+          "enumLabels": [
+            "Twice the indent",
+            "4",
+            "8"
+          ],
+          "description": "How far a statement that wraps is indented."
+        },
+        "format.maxBlankLines": {
+          "type": "number",
+          "default": 2,
+          "minimum": 0,
+          "maximum": 5,
+          "description": "Blank lines kept in a row."
+        },
+        "format.spaceBeforeControlParen": {
+          "type": "boolean",
+          "default": true,
+          "description": "if (x), not if(x)."
+        },
+        "format.alignWithParen": {
+          "type": "boolean",
+          "default": true,
+          "description": "Keep wrapped arguments lined up under their bracket when they already are."
+        },
+        "diagnostics.missingSemicolon": {
+          "type": "boolean",
+          "default": true,
+          "description": "Report a statement that ends without a semicolon."
+        },
+        "diagnostics.unusedImports": {
+          "type": "boolean",
+          "default": true,
+          "description": "Grey out and report imports nothing uses."
+        },
+        "completion.snippets": {
+          "type": "boolean",
+          "default": true,
+          "description": "Offer templates: psvm, sout, fori, iter, tryc, sw…"
+        },
+        "explorer.hideExtension": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a class as its name, without .java."
+        },
+        "explorer.compactPackages": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show com.acme.app as one package when nothing else is in between."
+        }
+      }
+    }
+  }
+}

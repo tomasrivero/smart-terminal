@@ -7,6 +7,9 @@ import { folderGit } from '../lib/folderGit';
 import { CloseGlyph, MinusGlyph } from './icons';
 import { cutName, nameTip } from '../lib/labels';
 import { useNameMax } from '../lib/useNameMax';
+import { dockTool } from '../lib/toolDock';
+import { CodeIcon } from './CodeIcon';
+import { useProjectMarker } from './LanguageViews';
 
 /**
  * The tab a file panel wears.
@@ -39,6 +42,8 @@ export function PanelTab({
    * a dot on a tab is for.
    */
   const folder = panel?.kind === 'files' ? panel.root : '';
+  // What kind of project the folder is (Angular, Maven...), as its extensions recognise it.
+  const kind = useProjectMarker(folder);
   const unsaved = useStore((s) =>
     Object.entries(s.buffers).some(
       ([file, buffer]) =>
@@ -57,22 +62,40 @@ export function PanelTab({
 
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const nameMax = useNameMax();
+  // A tool window out in the workbench, with its folder open: the arrow puts it back in the folder's strip.
+  const home = useStore((s) => {
+    const own = s.panels[panelId];
+    const tool = own && (own.kind === 'usages' || own.kind === 'debug' || (own.kind === 'extension' && own.viewId === 'spring-boot'));
+    const toolRoot = tool ? ((own as { root?: string }).root ?? '') : '';
+    if (!toolRoot) return null;
+    return Object.values(s.panels).find((one) => one.kind === 'files' && one.root === toolRoot)?.id ?? null;
+  });
 
   if (!panel) return null;
   const monitor = panel.kind === 'monitor';
   const shop = panel.kind === 'extensions';
   const housekeeping = panel.kind === 'housekeeping';
+  const settings = panel.kind === 'settings';
+  const usages = panel.kind === 'usages';
+  const debug = panel.kind === 'debug';
   // A view an extension brought. It carries its own name — the cluster, for a
   // Kubernetes tab — and without this it wore the folder icon and the word
   // "Files", which is neither what it is nor what it shows.
   const view = panel.kind === 'extension' ? panel : null;
   const root = panel.kind === 'files' ? panel.root : '';
+  const project = panel.kind === 'files' && panel.projectFile ? panel.projectFile : null;
   const name = monitor
     ? 'Monitor'
     : shop
       ? 'Extensions'
       : housekeeping
         ? 'Housekeeping'
+      : settings
+        ? 'Settings'
+      : usages
+        ? 'Find'
+      : debug
+        ? 'Debug'
       : view
         ? view.title
         : (root.split('/').filter(Boolean).pop() ?? 'Files');
@@ -88,10 +111,16 @@ export function PanelTab({
             ? 'What the app can be taught to open'
             : housekeeping
               ? 'What is on disk, and giving it back'
+            : settings
+              ? 'How the app looks and behaves'
+            : usages
+              ? 'Find Usages'
+            : debug
+              ? 'The debugger: stack, variables, stepping'
             : view
               ? nameTip(view.title, view.root)
               : root
-                ? nameTip(name, root)
+                ? `${nameTip(name, root)}${kind ? `\n${kind.label} project` : ''}`
                 : 'No folder chosen yet'
       }
       // A folder tab moves like a session tab: the panes already know how to
@@ -114,6 +143,7 @@ export function PanelTab({
         setMenuAt({ x: event.clientX, y: event.clientY });
       }}
     >
+      {kind?.icon ? <CodeIcon spec={kind.icon} size={13} /> : (
       <svg width="13" height="13" viewBox="0 0 14 14" fill="none" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" style={{ stroke: 'var(--accent)' }}>
         {view ? (
           // The helm, when it is a cluster; the extension's blocks otherwise.
@@ -138,25 +168,63 @@ export function PanelTab({
           <path d="M1.4 8h2.3l1.4-3.9L7.2 10l1.5-3.2 1 1.2h2.9" />
         ) : housekeeping ? (
           <path d="M3 3.5h8M4 3.5l.7 8h4.6l.7-8M5.8 3.5V2.2h2.4v1.3" />
+        ) : debug ? (
+          <>
+            <path d="M4.6 5.6c0-1.6 1.1-2.8 2.4-2.8s2.4 1.2 2.4 2.8v3c0 1.5-1.1 2.7-2.4 2.7S4.6 10.1 4.6 8.6z" />
+            <path d="M2.2 7h2.4M9.4 7h2.4M2.8 4l1.8 1.2M11.2 4 9.4 5.2M2.8 10.6l1.8-1.1M11.2 10.6l-1.8-1.1" />
+          </>
+        ) : usages ? (
+          <>
+            <circle cx="6" cy="6" r="3.8" />
+            <path d="m8.8 8.8 3.4 3.4" />
+          </>
+        ) : settings ? (
+          <>
+            <circle cx="7" cy="7" r="2" />
+            <path d="M7 1.6v1.6M7 10.8v1.6M1.6 7h1.6M10.8 7h1.6M3.2 3.2l1.1 1.1M9.7 9.7l1.1 1.1M3.2 10.8l1.1-1.1M9.7 4.3l1.1-1.1" />
+          </>
         ) : (
           <path d="M1.6 3.4h3.4l1.1 1.4h6.3v6.2H1.6z" />
         )}
       </svg>
+      )}
       <span className="tab-title">{cutName(name, nameMax)}</span>
-      {!monitor && !view && !shop && !housekeeping && unsaved && <span className="file-tab-dirty" title="unsaved changes" />}
+      {project && (
+        <span className="tab-project" title={`Opened as a project from ${project.split('/').pop()}`}>
+          project
+        </span>
+      )}
+      {!monitor && !view && !shop && !housekeeping && !settings && !usages && !debug && unsaved && <span className="file-tab-dirty" title="unsaved changes" />}
       {/*
         The same two colours the Git tab uses for the same two things, so a
         folder tab and the panel behind it are never saying different things:
         amber for work that is only in the working tree, green for commits that
         are only on this machine.
       */}
-      {!monitor && !view && !shop && !housekeeping && git.state === 'uncommitted' && (
+      {!monitor && !view && !shop && !housekeeping && !settings && !usages && !debug && git.state === 'uncommitted' && (
         <span className="tab-git-dot" title={git.title} aria-label={git.title} />
       )}
-      {!monitor && !view && !shop && !housekeeping && git.state === 'unpushed' && (
+      {!monitor && !view && !shop && !housekeeping && !settings && !usages && !debug && git.state === 'unpushed' && (
         <span className="tab-git-up" title={git.title} aria-label={git.title}>
           ↑{git.count}
         </span>
+      )}
+      {home && (
+        <button
+          className="tab-min tab-dock"
+          onMouseDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            dockTool(home, panelId);
+          }}
+          title="Back into the folder — docked at its foot, beside its stripe"
+          aria-label="Back into the folder"
+        >
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M8.5 7.5V3.5M8.5 7.5h4M8.5 7.5 13 3" />
+            <path d="M11.5 9.5V12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1h2.5" />
+          </svg>
+        </button>
       )}
       {/* A folder can be put down without being closed, the same as a session:
           the tree it is showing takes real work to get back to. */}

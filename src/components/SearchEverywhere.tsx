@@ -160,6 +160,8 @@ export function SearchEverywhere() {
   useEffect(() => {
     if (!open || !root) return;
     let alive = true;
+    // Another folder's list is not this one's: cleared before the new one arrives.
+    setFiles([]);
     void filesOf(root).then((found) => alive && setFiles(found));
     return () => {
       alive = false;

@@ -225,6 +225,14 @@ export interface FilePanel {
   projectFile?: string | null;
   /** The side column folded away (IntelliJ's Project button hides its window). */
   treeHidden?: boolean;
+  /**
+   * Tool windows docked in this folder, as IntelliJ docks them: tabs in a
+   * strip at the foot of the folder, right of its stripe. `dockShown` is the
+   * one in front (null: the strip is folded away), `dockHeight` its height.
+   */
+  dockTools?: string[];
+  dockShown?: string | null;
+  dockHeight?: number;
   /** Structure shown under the side view, as IntelliJ stacks it under Commit. */
   structureBelow?: boolean;
   /**

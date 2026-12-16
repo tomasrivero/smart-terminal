@@ -5008,6 +5008,8 @@ button.ci-toast-main { cursor: pointer; }
 
 /* The editor's own context menu, and the rename field. */
 .cm-menu {
+  /* A short window still reaches every item: the menu scrolls rather than running off the bottom. */
+  max-height: calc(100vh - 8px); overflow-y: auto;
   position: fixed; z-index: 2000; min-width: 230px; padding: 4px; border-radius: var(--r-md);
   background: var(--bg-panel); border: 1px solid var(--border); box-shadow: 0 10px 34px rgba(0, 0, 0, 0.4);
   font-size: var(--fs-md);
@@ -5535,3 +5537,26 @@ button.ci-toast-main { cursor: pointer; }
 .tool-window-badge { position: absolute; top: 4px; right: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); font-size: 0; }
 .tool-window-badge.is-count { width: auto; height: 13px; min-width: 13px; padding: 0 3px; border-radius: 7px; font-size: 8.5px; line-height: 13px; text-align: center; background: var(--bg-elevated); color: var(--text-dim); border: 1px solid var(--border); right: 4px; top: 3px; }
 .tool-window-badge.is-paused { background: var(--warn); }
+
+/*
+ * A code folder as an IntelliJ frame: its stripe down the whole left side;
+ * beside it the tree and the editor, and under them the docked tool windows.
+ */
+.files-panel > .files-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.files-main > .files-body { flex: 1; display: flex; min-width: 0; min-height: 0; }
+.tool-dock { position: relative; flex: none; display: flex; flex-direction: column; min-height: 120px; max-height: calc(100% - 120px); border-top: 1px solid var(--border); background: var(--bg-panel); }
+.tool-dock-resize { position: absolute; left: 0; right: 0; top: -3px; height: 6px; cursor: row-resize; z-index: 3; }
+.tool-dock-resize:hover { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+.tool-dock-head { display: flex; align-items: center; gap: 2px; height: calc(32px * var(--ui-scale)); padding: 0 6px; border-bottom: 1px solid var(--border); flex: none; }
+.tool-dock-tab { display: inline-flex; align-items: center; gap: 4px; height: calc(24px * var(--ui-scale)); padding: 0 4px 0 10px; border-radius: var(--r-sm, 5px); font-size: var(--fs-sm); font-weight: 600; color: var(--text-dim); cursor: pointer; outline: none; }
+.tool-dock-tab:hover { color: var(--text); background: var(--bg-hover); }
+.tool-dock-tab.is-on { color: var(--text); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.tool-dock-tab:focus-visible { box-shadow: 0 0 0 1px var(--accent); }
+.tool-dock-x { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 4px; color: var(--text-faint); opacity: 0; }
+.tool-dock-tab:hover .tool-dock-x, .tool-dock-tab.is-on .tool-dock-x, .tool-dock-x:focus-visible { opacity: 1; }
+.tool-dock-x:hover { color: var(--text); background: var(--bg-hover); }
+.tool-dock-spacer { flex: 1; }
+.tool-dock-tool { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 24px; border-radius: 5px; color: var(--text-dim); }
+.tool-dock-tool:hover { color: var(--text); background: var(--bg-hover); }
+.tool-dock-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.tool-dock-body > * { flex: 1; min-height: 0; }

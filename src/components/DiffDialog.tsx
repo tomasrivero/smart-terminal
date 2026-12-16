@@ -28,16 +28,42 @@ interface Row {
 
 /** Myers' diff over lines: the edit script, as runs of same / removed / added. */
 export function diffLines(a: string[], b: string[]): Array<{ op: 'same' | 'del' | 'add'; a: number; b: number }> {
+  type Op = { op: 'same' | 'del' | 'add'; a: number; b: number };
+  /*
+   * What both share at the start and the end is the same without comparing
+   * it, and only the middle goes through Myers. The middle has a budget too:
+   * its snapshots grow with the number of differences, and two long, very
+   * different files took gigabytes. Past the budget the middle is shown as
+   * replaced, which is what it is.
+   */
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head += 1;
+  let tail = 0;
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail += 1;
+  const midA = a.slice(head, a.length - tail);
+  const midB = b.slice(head, b.length - tail);
+  const middle = myers(midA, midB) ?? [...midA.map((_, i) => ({ op: 'del' as const, a: i, b: -1 })), ...midB.map((_, j) => ({ op: 'add' as const, a: -1, b: j }))];
+  const out: Op[] = [];
+  for (let i = 0; i < head; i += 1) out.push({ op: 'same', a: i, b: i });
+  for (const one of middle) out.push({ op: one.op, a: one.a < 0 ? -1 : one.a + head, b: one.b < 0 ? -1 : one.b + head });
+  for (let i = tail; i > 0; i -= 1) out.push({ op: 'same', a: a.length - i, b: b.length - i });
+  return out;
+}
+
+function myers(a: string[], b: string[]): Array<{ op: 'same' | 'del' | 'add'; a: number; b: number }> | null {
   const n = a.length;
   const m = b.length;
   const max = n + m;
   // Too much to compare line by line in the window: say every line changed.
-  if (max > 60000) return [...a.map((_, i) => ({ op: 'del' as const, a: i, b: -1 })), ...b.map((_, j) => ({ op: 'add' as const, a: -1, b: j }))];
+  if (max > 60000) return null;
+  // About 128 MB of snapshots at most.
+  const budget = Math.floor(32_000_000 / (2 * max + 2));
   const offset = max;
   const v = new Int32Array(2 * max + 2);
   const trace: Int32Array[] = [];
   let found = false;
   for (let d = 0; d <= max && !found; d += 1) {
+    if (d > budget) return null;
     trace.push(v.slice());
     for (let k = -d; k <= d; k += 2) {
       let x = k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1]) ? v[offset + k + 1] : v[offset + k - 1] + 1;

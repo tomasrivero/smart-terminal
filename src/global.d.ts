@@ -507,6 +507,8 @@ export interface DebugEvent {
   runId: string;
   name?: string;
   port?: number;
+  /** The folder the debugged run was started in. */
+  dir?: string | null;
   thread?: string;
   className?: string;
   method?: string;
@@ -1322,7 +1324,7 @@ declare global {
           variables?: Array<{ name: string; value: string; kind: string }>;
           fields?: Array<{ name: string; value: string }>;
         }>;
-        sessions(): Promise<{ ok: boolean; sessions: Array<{ runId: string; name: string; port: number; paused: unknown }> }>;
+        sessions(): Promise<{ ok: boolean; sessions: Array<{ runId: string; name: string; port: number; paused: unknown; dir?: string | null }> }>;
         onEvent(fn: (payload: DebugEvent) => void): () => void;
       };
       lang: {

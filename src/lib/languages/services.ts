@@ -1,4 +1,5 @@
 import { useStore, asFilePanel } from '../../state/store';
+import { placeTool } from '../toolDock';
 import { allLeaves, leafOfTab } from '../../state/layout';
 
 /**
@@ -28,6 +29,8 @@ export function openServices(filesPanelId: string): string | null {
   if (!view) return 'Install the Spring Boot extension to run services from here.';
   if (!root) return 'Open a folder first.';
   const existing = Object.values(store.panels).find((panel) => panel.kind === 'extension' && panel.viewId === view.id && panel.root === root);
+  // Docked in the folder: brought to the front of its strip.
+  if (existing && placeTool(filesPanelId, existing.id)) return null;
   const placed = existing ? allLeaves(store.layout).some((leaf) => leaf.tabs.includes(existing.id)) : false;
   if (existing && placed) {
     const leaf = leafOfTab(store.layout, existing.id);
@@ -37,6 +40,7 @@ export function openServices(filesPanelId: string): string | null {
   store.openExtensionView(view.id, root);
   const after = useStore.getState();
   const opened = Object.values(after.panels).find((panel) => panel.kind === 'extension' && panel.viewId === view.id && panel.root === root);
+  if (opened && placeTool(filesPanelId, opened.id, true)) return null;
   const filesLeaf = leafOfTab(after.layout, filesPanelId);
   // Below the folder it belongs to, the way a Services window sits under the editor.
   if (opened && filesLeaf) after.moveTab(opened.id, filesLeaf.id, 'bottom');

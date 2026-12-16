@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { asFilePanel, useStore } from '../state/store';
 import { allLeaves, leafOfTab } from '../state/layout';
 import { clientFor, hasCapability, languageFor } from './languages/host';
+import { placeTool } from './toolDock';
 
 /*
  * Find Usages, as IntelliJ's Find window shows it: every place a name is used
@@ -78,6 +79,8 @@ function showPanel(filesPanelId: string) {
   const store = useStore.getState();
   const root = asFilePanel(store.panels[filesPanelId])?.root ?? '';
   const existing = toolPanelOf(store.panels, 'usages', root);
+  // Docked in the folder: brought to the front of its strip.
+  if (existing && placeTool(filesPanelId, existing.id)) return;
   if (existing && allLeaves(store.layout).some((leaf) => leaf.tabs.includes(existing.id))) {
     const leaf = leafOfTab(store.layout, existing.id);
     if (leaf) store.focusPanel(leaf.id, existing.id);
@@ -86,6 +89,7 @@ function showPanel(filesPanelId: string) {
   store.openToolPanel('usages', root || undefined);
   const after = useStore.getState();
   const opened = toolPanelOf(after.panels, 'usages', root);
+  if (opened && placeTool(filesPanelId, opened.id, true)) return;
   const filesLeaf = leafOfTab(after.layout, filesPanelId);
   if (opened && filesLeaf) after.moveTab(opened.id, filesLeaf.id, 'bottom');
 }
@@ -126,7 +130,12 @@ export async function findUsages({
     note: null,
   };
   // The same name searched again replaces its tab, as IntelliJ reuses it.
-  useUsages.setState((state) => ({ searches: [...state.searches.filter((one) => one.title !== search.title), search].slice(-8), active: id }));
+  // Per project: a search in another folder neither replaces this one nor pushes it out.
+  useUsages.setState((state) => {
+    const kept = state.searches.filter((one) => !(one.title === search.title && one.root === root));
+    const mine = [...kept.filter((one) => one.root === root), search].slice(-8);
+    return { searches: [...kept.filter((one) => one.root !== root), ...mine], active: id };
+  });
   showPanel(filesPanelId);
 
   const rule = languageFor(path);

@@ -967,7 +967,8 @@ function schedulePersist(get: () => State) {
       minimized,
       sections: minimizedSections,
       // Only the panels the layout still names; one closed a moment ago is gone.
-      panels: [...allTabs(layout), ...minimizedSections.flatMap((entry) => entry.tabs)]
+      // And the tool windows docked in a folder, which are in no pane of the layout.
+      panels: [...new Set([...allTabs(layout), ...minimizedSections.flatMap((entry) => entry.tabs), ...Object.values(panels).flatMap((panel) => (panel.kind === 'files' ? panel.dockTools ?? [] : []))])]
         .map((id) => panels[id])
         .filter(Boolean),
       sessions: saving

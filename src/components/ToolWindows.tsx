@@ -9,6 +9,11 @@ import { openServices } from '../lib/languages/services';
 import { frontFilesPanel } from '../lib/fileActions';
 import { showDebugPanel, useDebug } from '../lib/debug';
 import { toolPanelOf, useUsages } from '../lib/usages';
+import { closeDocked, dockOwner, placeTool, showDocked, toggleDocked, undockTool } from '../lib/toolDock';
+import { ExtensionView } from './ExtensionView';
+import { UsagesPanel } from './UsagesPanel';
+import { DebugPanel } from './DebugPanel';
+import { panelLabel } from '../state/store';
 import type { Panel } from '../state/types';
 
 /*
@@ -53,6 +58,12 @@ function placeBelow(panelId: string, files: string | null) {
 function toggle(tool: Tool, files: string | null = frontFilesPanel()) {
   const store = useStore.getState();
   const panel = panelOf(tool, files);
+  // Docked in a folder's strip: brought to its front, or the strip folded when it already is.
+  const owner = panel ? dockOwner(panel.id) : null;
+  if (panel && owner) {
+    toggleDocked(owner, panel.id);
+    return;
+  }
   if (panel) {
     const aside = store.minimized.find((entry) => entry.sessionId === panel.id);
     if (aside) {
@@ -84,6 +95,7 @@ function toggle(tool: Tool, files: string | null = frontFilesPanel()) {
     store.openToolPanel('usages', root || undefined);
     const after = useStore.getState();
     const opened = toolPanelOf(after.panels, 'usages', root);
+    if (opened && placeTool(files, opened.id, true)) return;
     const filesLeaf = files ? leafOfTab(after.layout, files) : null;
     if (opened && filesLeaf) after.moveTab(opened.id, filesLeaf.id, 'bottom');
   }
@@ -117,6 +129,8 @@ export function ToolWindowButtons({ panelId }: { panelId: string }) {
       .map((tool) => {
         const panel = panelOf(tool, panelId, s);
         if (!panel) return 'closed';
+        const owner = dockOwner(panel.id, s);
+        if (owner) return asFilePanel(s.panels[owner])?.dockShown === panel.id ? 'front' : 'aside';
         if (s.minimized.some((entry) => entry.sessionId === panel.id)) return 'aside';
         const leaf = allLeaves(s.layout).find((one) => one.tabs.includes(panel.id));
         return leaf?.active === panel.id ? 'front' : 'open';
@@ -125,8 +139,10 @@ export function ToolWindowButtons({ panelId }: { panelId: string }) {
   );
   const ownRoot = useStore((s) => asFilePanel(s.panels[panelId])?.root ?? '');
   const searches = useUsages((s) => s.searches.filter((one) => one.root === ownRoot).length);
-  const paused = useDebug((s) => Boolean(s.paused));
-  const attached = useDebug((s) => Object.keys(s.sessions).length);
+  // This project's programs only: a JVM of another folder is that folder's stripe's business.
+  const mine = (dir: string | null | undefined) => !dir || !ownRoot || dir === ownRoot || dir.startsWith(`${ownRoot}/`) || ownRoot.startsWith(`${dir}/`);
+  const paused = useDebug((s) => Boolean(s.paused && mine(s.sessions[s.paused.runId]?.dir)));
+  const attached = useDebug((s) => Object.values(s.sessions).filter((one) => mine(one.dir)).length);
   const files = panelId;
   const stateOf = (tool: Tool) => states.split('|')[(['usages', 'debug', 'services'] as Tool[]).indexOf(tool)];
   const items: Array<{ tool: Tool; label: string; show: boolean; badge?: string | null }> = [
@@ -359,10 +375,79 @@ export function useCodeStripe(panelId: string): boolean {
 export function CodeStripe({ panelId }: { panelId: string }) {
   if (!useCodeStripe(panelId)) return null;
   return (
-    <nav className="tool-rail is-in-folder" aria-label="Tool windows">
+    <nav className="tool-rail is-in-folder" aria-label="Tool windows" data-stripe-for={panelId}>
       <ToolWindowTop panelId={panelId} />
       <span className="activity-spacer" />
       <ToolWindowButtons panelId={panelId} />
     </nav>
+  );
+}
+
+/* --- the strip at the foot of the folder ------------------------------------------- */
+
+const NO_TOOLS: string[] = [];
+
+/**
+ * The folder's tool windows, docked as IntelliJ docks them: tabs in a strip
+ * under the tree and the editor, right of the stripe, its height dragged
+ * from the top edge. Each tab can be taken out into the workbench with the
+ * arrow, and put back from there with the arrow on its own tab.
+ */
+export function ToolDock({ panelId }: { panelId: string }) {
+  const tools = useStore((s) => asFilePanel(s.panels[panelId])?.dockTools ?? NO_TOOLS);
+  const shown = useStore((s) => asFilePanel(s.panels[panelId])?.dockShown ?? null);
+  const height = useStore((s) => asFilePanel(s.panels[panelId])?.dockHeight ?? 300);
+  const labels = useStore((s) => tools.map((id) => (s.panels[id] ? panelLabel(s.panels[id]) : '')).join('\u0000'));
+  const kinds = useStore((s) => tools.map((id) => s.panels[id]?.kind ?? '').join('|'));
+  const box = useRef<HTMLDivElement>(null);
+  const live = tools.filter((id) => useStore.getState().panels[id]);
+  if (!live.length || !shown || !live.includes(shown)) return null;
+  const names = labels.split('\u0000');
+  const kindOf = (id: string) => kinds.split('|')[tools.indexOf(id)];
+  const startResize = (event: React.PointerEvent) => {
+    event.preventDefault();
+    const startY = event.clientY;
+    const start = box.current?.getBoundingClientRect().height ?? height;
+    const parent = box.current?.parentElement?.getBoundingClientRect().height ?? 800;
+    const move = (e: PointerEvent) => {
+      const next = Math.round(Math.min(parent - 120, Math.max(120, start + (startY - e.clientY))));
+      if (box.current) box.current.style.height = `${next}px`;
+    };
+    const up = (e: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      const next = Math.round(Math.min(parent - 120, Math.max(120, start + (startY - e.clientY))));
+      useStore.getState().patchPanel(panelId, { dockHeight: next });
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  return (
+    <div className="tool-dock" ref={box} style={{ height }}>
+      <div className="tool-dock-resize" onPointerDown={startResize} role="separator" aria-orientation="horizontal" aria-label="Resize the tool windows" />
+      <div className="tool-dock-head" role="tablist" aria-label="Tool windows">
+        {live.map((id) => (
+          <div key={id} role="tab" tabIndex={0} aria-selected={id === shown} className={`tool-dock-tab${id === shown ? ' is-on' : ''}`} onClick={() => showDocked(panelId, id)} onKeyDown={(event) => event.key === 'Enter' && showDocked(panelId, id)}>
+            <span className="tool-dock-tab-name">{names[tools.indexOf(id)] || 'Tool'}</span>
+            <button className="tool-dock-x" aria-label={`Close ${names[tools.indexOf(id)]}`} title="Close" onClick={(event) => { event.stopPropagation(); closeDocked(panelId, id); }}>
+              <svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5" /></svg>
+            </button>
+          </div>
+        ))}
+        <span className="tool-dock-spacer" />
+        <button className="tool-dock-tool" title="Move out of the folder — a pane of its own, to put anywhere" aria-label="Move out of the folder" onClick={() => undockTool(panelId, shown)}>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3h4v4M13 3 7.5 8.5" /><path d="M11.5 9.5V12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1h2.5" /></svg>
+        </button>
+        <button className="tool-dock-tool" title="Hide (click its button in the stripe to bring it back)" aria-label="Hide" onClick={() => useStore.getState().patchPanel(panelId, { dockShown: null })}>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M3.5 8h9" /></svg>
+        </button>
+      </div>
+      <div className="tool-dock-body">
+        {/* An extension's frame stays mounted while docked, told when it is not being looked at — as in a pane. */}
+        {live.filter((id) => kindOf(id) === 'extension').map((id) => <ExtensionView key={id} panelId={id} showing={id === shown} />)}
+        {kindOf(shown) === 'usages' && <UsagesPanel key={shown} panelId={shown} />}
+        {kindOf(shown) === 'debug' && <DebugPanel key={shown} panelId={shown} />}
+      </div>
+    </div>
   );
 }

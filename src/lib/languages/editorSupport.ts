@@ -397,11 +397,17 @@ export function languageSupport(options: SupportOptions): Extension {
     const name = await askInline(view, word.from, current, 'Rename');
     if (!name || name === current) return true;
     type Renamed = { edits?: Array<{ from: number; to: number; insert: string }>; renameFile?: string | null; error?: string };
+    const asked = view.state.doc;
     const answer: Renamed | null = await client
       .request<Renamed>('rename', { uri, offset: pos, newName: name, settings: options.settings() })
       .catch((error): Renamed => ({ error: String(error.message) }));
     if (!answer || answer.error || !answer.edits) {
       flash(view, answer?.error ?? 'It could not be renamed.');
+      return true;
+    }
+    // Edits are offsets into the text as it was asked about: typed over or reloaded since, they would land in the wrong places.
+    if (view.state.doc !== asked) {
+      flash(view, 'The file changed while renaming. Rename again.');
       return true;
     }
     view.dispatch({ changes: answer.edits, userEvent: 'rename' });

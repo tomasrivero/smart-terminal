@@ -956,7 +956,12 @@ function TerminalSection() {
               placeholder="Any installed font"
               onKeyDown={(event) => {
                 if (event.key === 'Enter') (event.target as HTMLInputElement).blur();
-                if (event.key === 'Escape') setCustom(false);
+                if (event.key === 'Escape') {
+                  // This box's Escape, not the Settings window's.
+                  event.stopPropagation();
+                  event.nativeEvent.stopImmediatePropagation();
+                  setCustom(false);
+                }
               }}
               onBlur={(event) => {
                 setFont(event.target.value);

@@ -217,10 +217,10 @@ class Debuggers {
       return;
     }
     if (current || !run.debugPort || !run.debugListening) return;
-    this.attach({ runId: run.id, name: run.name || path.basename(run.dir || '') || 'JVM', port: run.debugPort, jdkHome: run.jdk?.home ?? null });
+    this.attach({ runId: run.id, name: run.name || path.basename(run.dir || '') || 'JVM', port: run.debugPort, jdkHome: run.jdk?.home ?? null, dir: run.dir ?? null });
   }
 
-  attach({ runId, name, port, jdkHome }) {
+  attach({ runId, name, port, jdkHome, dir = null }) {
     const session = new Session({
       runId,
       name,
@@ -233,9 +233,11 @@ class Debuggers {
           });
         }
         if (payload.type === 'detached') this.sessions.delete(runId);
-        this.event({ ...payload, name });
+        // The run's folder goes with every event: two projects can both have a com.acme.Application.
+        this.event({ ...payload, name, dir });
       },
     });
+    session.dir = dir;
     this.sessions.set(runId, session);
     return { ok: true };
   }
@@ -249,7 +251,7 @@ class Debuggers {
   }
 
   list() {
-    return [...this.sessions.values()].map((s) => ({ runId: s.runId, name: s.name, port: s.port, paused: s.paused }));
+    return [...this.sessions.values()].map((s) => ({ runId: s.runId, name: s.name, port: s.port, paused: s.paused, dir: s.dir ?? null }));
   }
 
   async command({ runId, action, expr, count }) {

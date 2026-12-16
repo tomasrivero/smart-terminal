@@ -282,6 +282,25 @@
   /* The console: a Spring Boot log line in its parts. */
   #console { font-size: 12px; line-height: 1.55; padding: 6px 12px 24px; }
   #console.nowrap { white-space: pre; word-break: normal; }
+  /* A log line in columns; a long message wraps under itself, not under the time. */
+  #console .l.lg { display: grid; grid-template-columns: 12.5ch 5ch minmax(0, 13ch) minmax(0, 22ch) minmax(0, 1fr); column-gap: 12px; padding: 1px 0; border-radius: 3px; }
+  #console .l.lg:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+  #console .l.lg > span { min-width: 0; }
+  #console .lg-ts { color: var(--text-faint); }
+  #console .lg-th { color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #console .lg-lg { color: #2fa8a0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #console .lg-msg { white-space: pre-wrap; word-break: break-word; }
+  #console.nowrap .lg-msg { white-space: pre; }
+  #console .lg-msg.is-error { color: color-mix(in srgb, var(--danger) 85%, var(--text)); }
+  #console .lg-msg.is-warn { color: color-mix(in srgb, #c9a43a 85%, var(--text)); }
+  /* Scrollbars a hand can catch: wider, with a thumb that darkens under the pointer. */
+  ::-webkit-scrollbar { width: 12px; height: 12px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 22%, transparent); border-radius: 8px; border: 3px solid transparent; background-clip: content-box; min-height: 40px; }
+  ::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--text) 38%, transparent); border-width: 2px; }
+  ::-webkit-scrollbar-corner { background: transparent; }
+  /* The filter sits above the text, never on it. */
+  .paneWrap:has(.find:not([hidden])) #console { padding-top: 38px; }
   .lg-ts { color: var(--text); }
   .lg-lv { font-weight: 500; }
   .lg-lv.TRACE, .lg-lv.DEBUG { color: #5f9a3b; }
@@ -1283,7 +1302,8 @@
     var cls = 'l' + (line.stream === 'err' ? ' err' : line.stream === 'app' ? ' app' : '');
     var parsed = line.stream === 'app' ? null : logHtml(text);
     var issue = line.stream !== 'app' && isIssue(text);
-    return '<span class="' + cls + (issue ? ' issue' : '') + '">' + (parsed || ansiToHtml(text)) +
+    var grid = parsed && typeof parsed === 'object';
+    return '<span class="' + cls + (grid ? ' lg' : '') + (issue ? ' issue' : '') + '"' + (grid ? ' title="' + esc(parsed.tip) + '"' : '') + '>' + (grid ? parsed.html : (parsed || ansiToHtml(text))) +
       (issue ? '<button class="ask-line" data-ask="' + esc(text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').slice(0, 500)) + '" title="Ask Claude">' + icon('claude', 13) + '<span>Ask Claude</span></button>' : '') + '</span>';
   }
 
@@ -1313,14 +1333,19 @@
       var loggerHtml = dot > 0
         ? esc(logger.slice(0, dot + 1)) + '<span class="lg-cls">' + esc(logger.slice(dot + 1)) + '</span>'
         : '<span class="lg-cls">' + esc(logger) + '</span>';
-      return '<span class="lg-ts">' + esc(m[1]) + '</span>' + m[2] +
-        '<span class="lg-lv ' + m[3] + '">' + m[3] + '</span>' + m[4] +
-        '<span class="lg-pid">' + m[5] + '</span>' +
-        '<span class="lg-sep">' + esc(m[6]) + '</span>' +
-        '<span class="lg-th">' + esc(m[7]) + '</span>' +
-        '<span class="lg-lg" title="' + esc(logger) + '">' + loggerHtml + '</span>' +
-        '<span class="lg-sep">' + esc(m[9]) + '</span>' +
-        (m[3] === 'ERROR' || m[3] === 'FATAL' ? '<span class="lg-lv ERROR" style="font-weight:400">' + esc(m[10]) + '</span>' : esc(m[10]));
+      void loggerHtml;
+      // In columns, as IntelliJ's console reads: the time of day, the level, the thread, the class, and the message in its own column.
+      // The date, the process id and the logger's package are in the row's tip.
+      var time = (/[T ](\d\d:\d\d:\d\d(?:[.,]\d+)?)/.exec(m[1]) || [, m[1]])[1];
+      var thread = m[7].replace(/\[[^\]]*\]\s*(?=\[)/, '').replace(/[\[\]]/g, '').trim();
+      var cls = dot > 0 ? logger.slice(dot + 1) : logger;
+      var tip = m[1] + '  ' + m[3] + '  pid ' + m[5] + '  ' + m[7].trim() + '  ' + logger;
+      return { grid: true, tip: tip, html:
+        '<span class="lg-ts">' + esc(time) + '</span>' +
+        '<span class="lg-lv ' + m[3] + '">' + m[3] + '</span>' +
+        '<span class="lg-th" title="' + esc(thread) + '">' + esc(thread) + '</span>' +
+        '<span class="lg-lg"><span class="lg-cls">' + esc(cls) + '</span></span>' +
+        '<span class="lg-msg' + (m[3] === 'ERROR' || m[3] === 'FATAL' ? ' is-error' : m[3] === 'WARN' ? ' is-warn' : '') + '">' + esc(m[10]) + '</span>' };
     }
     var st = STACK_LINE.exec(text);
     if (st) return '<span class="lg-at">' + esc(st[1] + st[2]) + '(</span><span class="lg-src">' + esc(st[3]) + '</span><span class="lg-at">)' + esc(st[4]) + '</span>';

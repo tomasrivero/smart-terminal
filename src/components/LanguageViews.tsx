@@ -1,3 +1,4 @@
+import { showBuild } from '../lib/toolDock';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Popover } from './Popover';
 import type { BuildAction, DirEntry, GitFile, IconSpec, WorkbenchContributions } from '../global';
@@ -814,12 +815,13 @@ export async function runContributedBuild(panelId: string, build: ContributedBui
     reload: Boolean(build.reload),
   });
   if (!started.ok) return started.error ?? 'The build could not be started.';
-  void panelId;
+  // In sight, as IntelliJ's Build window: its progress and errors at the foot of the folder.
+  showBuild(panelId);
   return null;
 }
 
 /** A build an extension declared as data, resolved against the row it was asked on. */
-export async function runDeclaredBuild(action: BuildAction, entry: DirEntry, panelId: string): Promise<string | null> {
+export async function runDeclaredBuild(action: BuildAction, entry: DirEntry, panelId: string, title?: string): Promise<string | null> {
   const root = asFilePanel(useStore.getState().panels[panelId])?.root ?? null;
   const dir = entry.isDirectory ? entry.path : entry.path.slice(0, entry.path.lastIndexOf('/'));
   const read = async (file: string) => {
@@ -834,7 +836,7 @@ export async function runDeclaredBuild(action: BuildAction, entry: DirEntry, pan
     rootPom: root ? await read(`${root}/${file}`) : undefined,
   });
   if ('error' in resolved) return resolved.error;
-  return runContributedBuild(panelId, resolved);
+  return runContributedBuild(panelId, { ...resolved, title: title ?? resolved.title });
 }
 
 /** A line in the terminal docked under a files panel, opening it first when it is shut. */
@@ -911,7 +913,7 @@ export async function runContributed(
     if (item.action.service === 'open') return openServices(panelId);
     return runService(panelId, dir, { debug: item.action.service === 'debug' });
   }
-  if (item.action?.build) return runDeclaredBuild(item.action, entry, panelId);
+  if (item.action?.build) return runDeclaredBuild(item.action, entry, panelId, menuTitle(item, entry));
   const rule = languageById(item.language) ?? languageFor(entry.path);
   if (!rule) return 'The extension that adds this is not on.';
   const store = useStore.getState();

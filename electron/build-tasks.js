@@ -119,6 +119,9 @@ class BuildTasks {
     if (!Array.isArray(args) || args.some((word) => typeof word !== 'string')) throw new Error('A build needs its words');
     const dir = path.resolve(String(cwd ?? ''));
     if (!fs.existsSync(dir)) throw new Error('That folder is not there');
+    // One build at a time per project: a second one in the same folder cleans what the first is compiling against.
+    const busy = [...this.tasks.values()].find((other) => other.status === 'running' && other.cwd === dir);
+    if (busy) throw new Error(`"${busy.title}" is still building this project. Wait for it, or stop it, first.`);
     const env = await this.environment();
     const executable = wrapper ? path.join(dir, tool === 'mvn' ? 'mvnw' : 'gradlew') : tool;
     const id = randomUUID();

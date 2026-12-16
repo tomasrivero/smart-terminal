@@ -274,6 +274,8 @@ export interface FilePanel {
   terminalOpen: boolean;
   /** Its terminal, moved out of the folder into a tab of the workbench: the arrow on that tab puts it back. */
   terminalOut?: string | null;
+  /** Its Build window is open, as a tab of its strip: the builds run on this project. */
+  buildOpen?: boolean;
   /** How tall, in pixels. Per panel: two folders are not worked on the same way. */
   terminalHeight: number;
 }

@@ -422,9 +422,22 @@ export function ToolDock({ panelId }: { panelId: string }) {
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
   };
+  // One window docked: no line of tabs over it — its own toolbar carries the two controls.
+  const alone = live.length === 1;
+  const controls = (
+    <>
+      <button className="tool-dock-tool" data-tip="Move out of the folder — a pane of its own" aria-label="Move out of the folder" onClick={() => undockTool(panelId, shown)}>
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3h4v4M13 3 7.5 8.5" /><path d="M11.5 9.5V12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1h2.5" /></svg>
+      </button>
+      <button className="tool-dock-tool" data-tip="Hide — its stripe button brings it back" aria-label="Hide" onClick={() => useStore.getState().patchPanel(panelId, { dockShown: null })}>
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M3.5 8h9" /></svg>
+      </button>
+    </>
+  );
   return (
     <div className="tool-dock" ref={box} style={{ height }}>
       <div className="tool-dock-resize" onPointerDown={startResize} role="separator" aria-orientation="horizontal" aria-label="Resize the tool windows" />
+      {!alone && (
       <div className="tool-dock-head" role="tablist" aria-label="Tool windows">
         {live.map((id) => (
           <div key={id} role="tab" tabIndex={0} aria-selected={id === shown} className={`tool-dock-tab${id === shown ? ' is-on' : ''}`} onClick={() => showDocked(panelId, id)} onKeyDown={(event) => event.key === 'Enter' && showDocked(panelId, id)}>
@@ -435,18 +448,14 @@ export function ToolDock({ panelId }: { panelId: string }) {
           </div>
         ))}
         <span className="tool-dock-spacer" />
-        <button className="tool-dock-tool" title="Move out of the folder — a pane of its own, to put anywhere" aria-label="Move out of the folder" onClick={() => undockTool(panelId, shown)}>
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3h4v4M13 3 7.5 8.5" /><path d="M11.5 9.5V12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1h2.5" /></svg>
-        </button>
-        <button className="tool-dock-tool" title="Hide (click its button in the stripe to bring it back)" aria-label="Hide" onClick={() => useStore.getState().patchPanel(panelId, { dockShown: null })}>
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M3.5 8h9" /></svg>
-        </button>
+        {controls}
       </div>
+      )}
       <div className="tool-dock-body">
         {/* An extension's frame stays mounted while docked, told when it is not being looked at — as in a pane. */}
         {live.filter((id) => kindOf(id) === 'extension').map((id) => <ExtensionView key={id} panelId={id} showing={id === shown} />)}
-        {kindOf(shown) === 'usages' && <UsagesPanel key={shown} panelId={shown} />}
-        {kindOf(shown) === 'debug' && <DebugPanel key={shown} panelId={shown} />}
+        {kindOf(shown) === 'usages' && <UsagesPanel key={shown} panelId={shown} actions={alone ? controls : undefined} />}
+        {kindOf(shown) === 'debug' && <DebugPanel key={shown} panelId={shown} actions={alone ? controls : undefined} />}
       </div>
     </div>
   );

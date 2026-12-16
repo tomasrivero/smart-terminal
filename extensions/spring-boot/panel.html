@@ -4,7 +4,8 @@
    * Java. Everything it knows arrives through `host.call`; everything it looks
    * like comes from the app's own tokens.
    */
-  #app { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0; }
+  /* One row: the title line is gone, and the list and the service take the whole height. */
+  #app { display: grid; grid-template-rows: minmax(0, 1fr); height: 100%; min-height: 0; }
 
   .top {
     display: flex; align-items: center; gap: 8px;
@@ -204,12 +205,50 @@
     width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
     border: none; border-radius: 5px; background: transparent; color: var(--text-dim); cursor: pointer; padding: 0;
   }
-  .ib:hover { background: var(--bg-elevated); color: var(--text); }
+  /* A hover that shows: a clear fill and the icon at full strength, coloured ones keeping their colour. */
+  .ib { transition: background-color 90ms ease, box-shadow 90ms ease, color 90ms ease; }
+  .ib:hover { background: color-mix(in srgb, var(--text) 13%, transparent); color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 10%, transparent); }
+  .ib.go:hover { color: #5cc062; background: color-mix(in srgb, #4fa356 24%, transparent); }
+  .ib.stop:hover { color: #f06a6a; background: color-mix(in srgb, #db5c5c 24%, transparent); }
+  .ib:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .bar .tabs .tab { cursor: pointer; transition: color 90ms ease, background-color 90ms ease; border-radius: 5px 5px 0 0; }
+  .bar .tabs .tab:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
   .ib[disabled] { opacity: 0.35; pointer-events: none; }
   .ib.go { color: #4fa356; }
   .ib.stop { color: #db5c5c; }
   .ib.on { background: var(--accent-soft); color: var(--accent); }
   .ib svg { display: block; }
+  .bar .spacer { flex: 1; }
+  /* No application to list: the list and its divider step aside, the message takes the window. */
+  .body.is-empty { grid-template-columns: minmax(0, 1fr); }
+  .body.is-empty > #nav, .body.is-empty > #split { display: none; }
+  main.is-empty { grid-template-rows: auto minmax(0, 1fr); }
+  .bar .bar-title { font-weight: 600; font-size: 12.5px; margin-left: 6px; color: var(--text); }
+  .bar > svg { color: #6db33f; margin-left: 4px; flex: 0 0 auto; }
+  .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; min-height: 0; overflow: auto; }
+  .empty-icon { width: 54px; height: 54px; border-radius: 14px; display: flex; align-items: center; justify-content: center; color: #6db33f; background: color-mix(in srgb, #6db33f 13%, transparent); }
+  .empty-icon.is-busy { animation: run-pulse 1.2s ease-in-out infinite; }
+  .empty-title { font-size: 14px; font-weight: 600; color: var(--text); }
+  .empty-detail { max-width: 440px; font-size: 12.5px; line-height: 1.55; color: var(--text-dim); }
+  .empty-detail code { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; padding: 1px 5px; border-radius: 4px; background: var(--bg-elevated); }
+  .empty-state .btn { margin-top: 4px; }
+  /* Each button's name, on hover: drawn by the panel, quicker and clearer than the system's. */
+  .tip {
+    position: fixed; z-index: 1000; max-width: 320px; padding: 4px 8px; border-radius: 6px; pointer-events: none;
+    background: var(--bg-elevated); color: var(--text); border: 1px solid var(--border-strong);
+    font-size: 11.5px; line-height: 1.35; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+    opacity: 0; transform: translateY(-2px); transition: opacity 90ms ease, transform 90ms ease;
+  }
+  .tip.is-on { opacity: 1; transform: none; }
+  /* The way it is running, lit; Stop ready while there is something to stop. */
+  .ib.running { background: color-mix(in srgb, #4fa356 20%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, #4fa356 55%, transparent); }
+  .ib.running[disabled] { opacity: 1; animation: run-pulse 1.2s ease-in-out infinite; }
+  @keyframes run-pulse { 50% { background: color-mix(in srgb, #4fa356 34%, transparent); } }
+  .ib.stop.armed { background: color-mix(in srgb, #db5c5c 14%, transparent); }
+  .ib.stale { color: var(--accent); position: relative; }
+  .ib.stale::after { content: ''; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  .dock-actions { display: inline-flex; align-items: center; gap: 1px; margin-left: auto; padding-left: 6px; flex: 0 0 auto; }
+  .bar .status + .dock-actions { margin-left: 0; }
   .bar .sep { width: 1px; height: 16px; background: var(--border-strong); margin: 0 5px; flex: 0 0 auto; }
   .bar .tabs { display: flex; align-items: stretch; gap: 0; padding: 0; border: none; background: transparent; flex-wrap: nowrap; margin-left: 6px; min-width: 0; overflow: hidden; align-self: stretch; }
   .bar .tabs .tab { display: inline-flex; align-items: center; gap: 5px; padding: 0 10px; font-size: 12.5px; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--text-dim); }
@@ -318,13 +357,6 @@
 </style>
 
 <div id="app">
-  <div class="top">
-    <span class="name">Spring Boot</span>
-    <span class="root" id="root"></span>
-    <span class="spacer"></span>
-    <span id="stale" class="faint" hidden>the folder changed —</span>
-    <button class="btn small" id="refresh" title="Look at the folder again">Refresh</button>
-  </div>
   <div class="body" id="body">
     <nav id="nav"></nav>
     <div class="split" id="split" title="Drag to resize"></div>
@@ -628,6 +660,8 @@
     gauge: '<path d="M2.5 11.5a5.5 5.5 0 1 1 11 0" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M8 11.5 10.8 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.5" r="1" fill="currentColor"/>',
     terminal: '<rect x="2" y="3" width="12" height="10" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.8 6.3 6.8 8l-2 1.7M8.2 10h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
     claude: '<path d="M8 1.8v3.4M8 10.8v3.4M1.8 8h3.4M10.8 8h3.4M3.6 3.6l2.4 2.4M10 10l2.4 2.4M3.6 12.4 6 10M10 6l2.4-2.4" stroke="#d97757" stroke-width="1.6" stroke-linecap="round"/>',
+    undock: '<path d="M9 3h4v4M13 3 7.5 8.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M11.5 9.5V12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1h2.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
+    minimize: '<path d="M3.5 8h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
     gear: '<circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
     up: '<path d="M8 13V3M4 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
     down: '<path d="M8 3v10M4 9l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -665,8 +699,6 @@
    * ---------------------------------------------------------------------- */
 
   function draw() {
-    $('root').textContent = state.root ? state.root.split('/').pop() : '';
-    $('stale').hidden = !state.stale;
     drawNav();
     drawMain();
   }
@@ -689,23 +721,38 @@
     draw();
   }
 
+  /*
+   * The list's toolbar, always there: add, run and stop the ticked services,
+   * and Refresh at its end — marked when the folder changed since it was read.
+   * It is the panel's only header: the tab already says "Spring Boot", and a
+   * line of its own above everything only took room.
+   */
+  function navBar(apps) {
+    var listed = apps ? listedApps() : [];
+    return '<div class="bar nav-bar">' +
+      (apps
+        ? ib('add', 'plus', 'Add services', state.adding ? 'on' : '') +
+          '<span class="sep"></span>' +
+          ib('navRunAll', 'rerun', 'Run the ticked services', 'go', !listed.length) +
+          ib('navStopAll', 'stop', 'Stop every running service', 'stop', !listed.some(function (a) { return isLive(runFor(a)); }))
+        : '') +
+      '<span class="spacer"></span>' +
+      ib('navRefresh', 'refresh', state.stale ? 'The folder changed — look at it again' : 'Look at the folder again', state.stale ? 'stale' : '') +
+      '</div>';
+  }
+
   function drawNav() {
     var nav = $('nav');
-    if (state.loading && !state.apps.length) { nav.innerHTML = '<div class="empty">Looking for Spring Boot applications…</div>'; return; }
-    if (state.error) { nav.innerHTML = '<div class="empty">' + esc(state.error) + '</div>'; return; }
+    if (state.loading && !state.apps.length) { nav.innerHTML = navBar(false) + '<div class="empty">Looking for Spring Boot applications…</div>'; return; }
+    if (state.error) { nav.innerHTML = navBar(false) + '<div class="empty">' + esc(state.error) + '</div>'; return; }
     if (!state.apps.length) {
-      nav.innerHTML = '<div class="empty">No Spring Boot application under this folder.<br><br>' +
+      nav.innerHTML = navBar(false) + '<div class="empty">No Spring Boot application under this folder.<br><br>' +
         'One is a Maven or Gradle module with the Spring Boot plugin, or with a class annotated ' +
         '<code>@SpringBootApplication</code>.</div>';
       return;
     }
     var listed = listedApps();
-    var html = '<div class="bar" style="border-bottom:1px solid var(--border)">' +
-      ib('add', 'plus', 'Add services', state.adding ? 'on' : '') +
-      '<span class="sep"></span>' +
-      ib('navRunAll', 'rerun', 'Run the ticked services', 'go', !listed.length) +
-      ib('navStopAll', 'stop', 'Stop every running service', 'stop', !listed.some(function (a) { return isLive(runFor(a)); })) +
-      '</div>';
+    var html = navBar(true);
     if (state.adding) {
       var others = state.apps.filter(function (a) { return !isListed(a); });
       html += '<div class="adding">' +
@@ -760,14 +807,50 @@
     return dir;
   }
 
+  /*
+   * Nothing to list — still looking, an error, or no Spring Boot application
+   * in the folder: one message across the whole window, with Refresh (and,
+   * docked, the window's controls) on a single bar above it, rather than a
+   * narrow column of text beside an empty pane.
+   */
+  function drawEmpty() {
+    var main = $('main');
+    var title, detail;
+    if (state.error) { title = 'Spring Boot could not read this folder'; detail = esc(state.error); }
+    else if (state.loading) { title = 'Looking for Spring Boot applications…'; detail = ''; }
+    else {
+      title = 'No Spring Boot application in this folder';
+      detail = 'An application is a Maven or Gradle module with the Spring Boot plugin, or a class annotated <code>@SpringBootApplication</code>. ' +
+        'Open the folder that holds one, or press Refresh once it is there.';
+    }
+    main.innerHTML = '<div class="bar empty-bar">' + icon('spring', 15) + '<span class="bar-title">Services</span><span class="spacer"></span>' +
+      ib('emptyRefresh', 'refresh', state.stale ? 'The folder changed — look at it again' : 'Look at the folder again', state.stale ? 'stale' : '', state.loading) +
+      '</div>' +
+      '<div class="empty-state">' +
+        '<div class="empty-icon' + (state.loading ? ' is-busy' : '') + '">' + icon('spring', 30) + '</div>' +
+        '<div class="empty-title">' + title + '</div>' +
+        (detail ? '<div class="empty-detail">' + detail + '</div>' : '') +
+        (!state.loading ? '<button class="btn small" id="emptyRefresh2">Refresh</button>' : '') +
+      '</div>';
+    var el;
+    if ((el = $('emptyRefresh'))) el.onclick = function () { load(); };
+    if ((el = $('emptyRefresh2'))) el.onclick = function () { load(); };
+    addDock();
+  }
+
   function drawMain() {
     var main = $('main');
+    var nothing = !state.apps.length;
+    $('body').classList.toggle('is-empty', nothing);
+    main.classList.toggle('is-empty', nothing);
+    if (nothing) { drawEmpty(); return; }
     if (state.selected === '__dash__' || (!state.selected && listedApps().length)) { drawDash(); return; }
     var app = state.selected ? appById(state.selected) : null;
     if (!app) {
       main.innerHTML = state.apps.length
         ? '<div class="center-note">' + (listedApps().length ? 'Pick a service on the left.' : 'Add a service with <b>+</b>, or run one with ▶ beside its <code>main</code>.') + '</div>'
         : '';
+      addDock();
       return;
     }
     var run = runFor(app);
@@ -782,7 +865,83 @@
 
     drawSide(app, run);
     wireTools(app, run);
+    addDock();
   }
+
+  /*
+   * Docked in its folder, the window's own controls — out into the workbench,
+   * and hide — sit at the end of its toolbar rather than on a line of their own.
+   */
+  function addDock() {
+    var main = $('main');
+    var old = main.querySelectorAll('.dock-actions, .dock-bar');
+    for (var i = 0; i < old.length; i += 1) old[i].remove();
+    if (!state.docked) return;
+    var html = '<span class="dock-actions">' +
+      ib('dockOut', 'undock', 'Move out of the folder — a pane of its own, to put anywhere') +
+      ib('dockHide', 'minimize', 'Hide (its button in the stripe brings it back)') +
+      '</span>';
+    var bar = main.querySelector('.bar');
+    if (bar) bar.insertAdjacentHTML('beforeend', html);
+    else main.insertAdjacentHTML('afterbegin', '<div class="bar dock-bar"><span class="spacer"></span>' + html + '</div>');
+  }
+  /*
+   * Tooltips: whatever has a title shows it in a small card under it after a
+   * moment, kept inside the panel's edges. The title is moved aside while the
+   * pointer is on it, so the system's own does not appear over it.
+   */
+  (function () {
+    var tip = document.createElement('div');
+    tip.className = 'tip';
+    document.body.appendChild(tip);
+    var timer = null;
+    var on = null;
+    function hide() {
+      clearTimeout(timer);
+      tip.classList.remove('is-on');
+      if (on && on.getAttribute('data-title') != null) { on.setAttribute('title', on.getAttribute('data-title')); on.removeAttribute('data-title'); }
+      on = null;
+    }
+    document.addEventListener('mouseover', function (event) {
+      var el = event.target.closest && event.target.closest('[title]');
+      if (!el || el === on) return;
+      hide();
+      var text = el.getAttribute('title');
+      if (!text) return;
+      on = el;
+      el.setAttribute('data-title', text);
+      el.removeAttribute('title');
+      timer = setTimeout(function () {
+        if (on !== el || !el.isConnected) return;
+        tip.textContent = text;
+        var r = el.getBoundingClientRect();
+        var w = Math.min(320, tip.offsetWidth || 200);
+        var left = Math.max(6, Math.min(window.innerWidth - w - 6, r.left + r.width / 2 - w / 2));
+        var top = r.bottom + 6 + 28 > window.innerHeight ? r.top - 6 - (tip.offsetHeight || 24) : r.bottom + 6;
+        tip.style.left = left + 'px';
+        tip.style.top = top + 'px';
+        tip.classList.add('is-on');
+      }, 350);
+    });
+    document.addEventListener('mouseout', function (event) {
+      if (!on) return;
+      var to = event.relatedTarget;
+      if (to && on.contains(to)) return;
+      hide();
+    });
+    document.addEventListener('mousedown', hide, true);
+    window.addEventListener('blur', hide);
+  })();
+
+  host.on('docked', function (payload) {
+    state.docked = Boolean(payload && payload.docked);
+    addDock();
+  });
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest && event.target.closest('#dockOut, #dockHide');
+    if (!button) return;
+    host.emit('dock', { action: button.id === 'dockOut' ? 'out' : 'hide' });
+  });
 
   /** Run Dashboard: every service in the list, ticked to be run, rerun and stopped together. */
   function drawDash() {
@@ -806,6 +965,7 @@
     if ((el = $('dRun'))) el.onclick = function () { runChecked(false); };
     if ((el = $('dRerun'))) el.onclick = function () { rerunChecked(); };
     if ((el = $('dStop'))) el.onclick = function () { stopAll(true); };
+    addDock();
     var boxes = main.querySelectorAll('[data-check]');
     for (var i = 0; i < boxes.length; i += 1) {
       boxes[i].onchange = function (event) {
@@ -859,10 +1019,17 @@
 
     var head =
       '<div class="bar">' +
+        /*
+         * Not running: ▶ Run and Debug. Running: the way it was started is lit
+         * — Run, or Debug — and both turn into Rerun, beside a live Stop, so a
+         * glance says it is going and what is left to do is rerun or stop it.
+         */
         (live
-          ? ib('restart', 'rerun', 'Rerun ' + app.name, 'go', stopping) + ib('restartDebug', 'rerunDebug', 'Rerun in debug mode', 'go', stopping)
-          : ib('run', 'rerun', 'Run ' + app.name, 'go', starting) + ib('debug', 'rerunDebug', 'Debug ' + app.name, 'go', starting)) +
-        ib('stop', 'stop', 'Stop', 'stop', !live || stopping) +
+          ? ib('restart', 'rerun', (run.debugPort ? 'Rerun ' : 'Running — rerun ') + app.name, 'go' + (run.debugPort ? '' : ' running'), stopping) +
+            ib('restartDebug', 'rerunDebug', run.debugPort ? 'Debugging — rerun in debug mode' : 'Rerun in debug mode', 'go' + (run.debugPort ? ' running' : ''), stopping)
+          : ib('run', 'run', starting ? 'Starting ' + app.name + '…' : 'Run ' + app.name, 'go' + (starting ? ' running' : ''), starting) +
+            ib('debug', 'debug', 'Debug ' + app.name, 'go', starting)) +
+        ib('stop', 'stop', stopping ? 'Stopping…' : 'Stop ' + app.name, 'stop' + (live && !stopping ? ' armed' : ''), !live || stopping) +
         '<span class="sep"></span>' +
         ib('dump', 'camera', 'Thread dump', tabIsOn('a:threaddump') ? 'on' : '', !up) +
         ib('browser', 'exit', url ? 'Open ' + url + ' in the browser' : 'Open in the browser, once it is up', '', !url) +
@@ -896,6 +1063,8 @@
     if ((el = $('clear'))) el.disabled = !(run && !live);
 
     wireHead(app, run);
+    // The head is drawn again with every change of the run: the window's own controls go back on it each time.
+    addDock();
   }
 
   function tab(id, label) {
@@ -2030,6 +2199,7 @@
     var button = event.target.closest('button');
     if (button && button.id === 'add') { state.adding = !state.adding; drawNav(); return; }
     if (button && button.id === 'navRunAll') { runChecked(false); return; }
+    if (button && button.id === 'navRefresh') { load(); return; }
     if (button && button.id === 'navStopAll') { stopAll(); return; }
     if (button && button.getAttribute('data-rm')) {
       var gone = appById(button.getAttribute('data-rm'));
@@ -2063,7 +2233,6 @@
     draw();
   });
 
-  $('refresh').onclick = function () { load(); };
 
   /* The divider between the list and the service, dragged; the width is kept with the panel. */
   (function () {
@@ -2111,7 +2280,7 @@
     var ids = Object.keys(state.runs);
     for (var i = 0; i < ids.length; i += 1) if (!state.runs[ids[i]].done) return;
     state.stale = true;
-    $('stale').hidden = false;
+    drawNav();
   });
 
   host.on('showing', function (payload) {

@@ -24,7 +24,7 @@ function shortClass(name: string) {
   return name.split('.').pop() ?? name;
 }
 
-export function DebugPanel(_props: { panelId: string }) {
+export function DebugPanel({ actions }: { panelId: string; actions?: ReactNode }) {
   const { paused, frames, frame, variables, note, sessions, evaluations, log, breakpoints } = useDebug();
   const [expr, setExpr] = useState('');
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -50,6 +50,7 @@ export function DebugPanel(_props: { panelId: string }) {
         <span className="dbg-state">
           {paused ? `Paused in ${shortClass(paused.className)}.${paused.method}() at line ${paused.line} · ${paused.thread}` : attached.length ? 'Running' : ''}
         </span>
+        {actions && <span className="tool-head-actions">{actions}</span>}
       </div>
       <div className="dbg-body">
         <div className="dbg-tools">

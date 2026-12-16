@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { dockOwner, undockTool } from '../lib/toolDock';
 import { claudeForPanel, streamsFor, whereEachPanelWas } from '../lib/panelHolds';
 import { attachFrame, parkFrame } from '../lib/frameKeeper';
-import { JENKINS_VIEW, REVIEWER_VIEW, useStore } from '../state/store';
+import { JENKINS_VIEW, REVIEWER_VIEW, asFilePanel, useStore } from '../state/store';
 import { leafOfTab, parentOf } from '../state/layout';
 import type { ExtensionPanelView } from '../global';
 import { JenkinsNav, ReviewerNav } from './Sidebar';
@@ -357,6 +358,7 @@ function Frame({
           showing: showingRef.current,
           navInSidebar: navInSidebarRef.current,
         });
+        tell('docked', { docked: dockedRef.current });
         return;
       }
 
@@ -368,6 +370,10 @@ function Frame({
           // repository or a project, not about the disk.
           const wanted = normalisePath(message.payload.path);
           if (wanted === root || wanted.startsWith(`${root}/`)) revealFile(root, wanted);
+        } else if (message.name === 'dock' && view.from === 'spring-boot') {
+          const owner = dockOwner(panelId);
+          if (owner && message.payload?.action === 'out') undockTool(owner, panelId);
+          else if (owner && message.payload?.action === 'hide') useStore.getState().patchPanel(owner, { dockShown: null });
         } else if (message.name === 'openDebugger' && view.from === 'spring-boot') {
           // The Debug window, as a tab beside this panel: part of Services, and movable out of it.
           // This folder's Debug window, the one its stripe opens too.
@@ -1148,6 +1154,21 @@ function Frame({
     showingRef.current = showing;
     tell('showing', { showing });
   }, [showing]);
+
+  /*
+   * Docked alone in its folder's strip, the window carries the strip's two
+   * controls — out into the workbench, hide — in its own toolbar, and the
+   * strip draws no line of tabs over it.
+   */
+  const dockedAlone = useStore((s) => {
+    const owner = dockOwner(panelId, s);
+    return Boolean(owner && (asFilePanel(s.panels[owner])?.dockTools ?? []).filter((id) => s.panels[id]).length === 1);
+  });
+  const dockedRef = useRef(dockedAlone);
+  useEffect(() => {
+    dockedRef.current = dockedAlone;
+    tell('docked', { docked: dockedAlone });
+  }, [dockedAlone]);
 
   /*
    * The Code Reviewer's and Jenkins' menus are drawn by the app, down the

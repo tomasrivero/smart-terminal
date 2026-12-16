@@ -758,7 +758,22 @@ function Frame({
        */
       if (name === 'build.run') {
         if (!root) return { ok: false, error: 'this panel has no project' };
-        const run = buildCommand({
+        const node = args.tool === 'ng' || args.tool === 'script';
+        const run = node
+          ? buildCommand({
+              tool: args.tool as 'ng' | 'script',
+              root,
+              dir: args.dir ? String(args.dir) : undefined,
+              packageManager: (['npm', 'pnpm', 'yarn', 'bun'].includes(String(args.packageManager)) ? String(args.packageManager) : 'npm') as 'npm',
+              nx: Boolean(args.nx),
+              project: args.project ? String(args.project) : undefined,
+              target: args.target ? String(args.target) : undefined,
+              configuration: args.configuration ? String(args.configuration) : undefined,
+              script: args.script ? String(args.script) : undefined,
+              goals: [],
+              extra: Array.isArray(args.extra) ? args.extra.map(String) : [],
+            })
+          : buildCommand({
           tool: args.tool === 'gradle' ? 'gradle' : 'maven',
           root,
           wrapper: Boolean(args.wrapper),

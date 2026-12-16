@@ -10,7 +10,7 @@ import { APP_THEME, EDITOR_COLOURS, TOKEN_GROUPS, allThemes, duplicateTheme, the
 import { tokenHighlight } from '../lib/languages/lexical';
 import { editorTheme, languageExtensions, previewHighlight } from './Editor';
 import { indentGuides } from '../lib/languages/editorSupport';
-import { languageRules } from '../lib/languages/host';
+import { languageFor, languageRules } from '../lib/languages/host';
 
 /**
  * Code style: the editor's colour scheme, the way IntelliJ's Color Scheme page
@@ -76,6 +76,84 @@ final class Books implements Ledger<Entry> {
 /** The file the preview pretends to be: what decides its language. */
 const SAMPLE_PATH = '/preview/code-style/Ledger.java';
 
+const SAMPLE_TS = `import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+
+/** One project of the company, and its hours. */
+@Component({
+  selector: 'app-project-card',
+  imports: [],
+  templateUrl: './project-card.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class ProjectCardComponent {
+  static readonly MAX_HOURS = 1_000;
+  private readonly http = inject(HttpClient);
+
+  project = input.required<Project>();
+  picked = output<Project>();
+  hours = signal(0);
+  overtime = computed(() => this.hours() > ProjectCardComponent.MAX_HOURS);
+
+  pick(): void {
+    const total = this.hours() + 8; // a day
+    this.picked.emit({ ...this.project(), total });
+  }
+}
+
+type Status = 'active' | 'archived';
+interface Project { id: string; name: string; status: Status; total?: number }
+`;
+
+const SAMPLE_TEMPLATE = `<!-- One card per project -->
+<section class="projects" #list>
+  @if (projects().length > 0; as count) {
+    @for (p of projects(); track p.id; let i = $index) {
+      <app-project-card [project]="p" (picked)="open($event)" [class.active]="p.id === selected()" />
+    } @empty {
+      <p>No projects yet.</p>
+    }
+  } @else {
+    <ng-container *ngTemplateOutlet="loading" />
+  }
+  <input [(ngModel)]="query" placeholder="Search" />
+  <span>{{ total() | number: '1.0-1' }} h · {{ updated | date: 'short' }}</span>
+  @defer (on viewport) { <app-chart [data]="hours()" /> }
+</section>
+`;
+
+const SAMPLE_SCSS = `@use 'sass:math';
+
+$gap: 8px;
+
+/* The card */
+:host {
+  display: block;
+}
+
+.card {
+  padding: math.div($gap, 2) 1rem;
+  border: 1px solid var(--line, #d0d4dc);
+
+  &:hover,
+  &.active {
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12) !important;
+  }
+
+  @media (max-width: 600px) {
+    padding: 0;
+  }
+}
+`;
+
+/** The samples on offer: Java always, and each language an installed extension speaks. */
+const SAMPLES: Array<{ id: string; label: string; path: string; text: string; caret: string }> = [
+  { id: 'java', label: 'Java', path: SAMPLE_PATH, text: SAMPLE, caret: 'total +=' },
+  { id: 'typescript', label: 'TypeScript', path: '/preview/code-style/project-card.component.ts', text: SAMPLE_TS, caret: 'hours()' },
+  { id: 'template', label: 'Template', path: '/preview/code-style/project-card.component.html', text: SAMPLE_TEMPLATE, caret: 'p.id ===' },
+  { id: 'scss', label: 'SCSS', path: '/preview/code-style/project-card.component.scss', text: SAMPLE_SCSS, caret: '$gap, 2' },
+];
+
 function useCodeStyle() {
   const [settings, updateSettings] = useSettings();
   const style = settings.codeStyle;
@@ -97,6 +175,11 @@ export function CodeStyleSection() {
   const current = themeInForce(style, themes, dark);
   const fonts = useInstalledFonts();
   const [note, setNote] = useState<string | null>(null);
+  // a sample for each language there is a provider for, so a theme is seen on what it will colour
+  const languageCount = useStore((s) => s.extensions.languages?.length ?? 0);
+  const samples = useMemo(() => SAMPLES.filter((x) => x.id === 'java' || Boolean(languageFor(x.path))), [languageCount]);
+  const [sampleId, setSampleId] = useState('java');
+  const sample = samples.find((x) => x.id === sampleId) ?? samples[0];
 
   /** The theme being edited: the person's own, made from the current one on the first change. */
   const editable = (): CodeTheme => {
@@ -212,8 +295,14 @@ export function CodeStyleSection() {
           <button className="ghost-btn" onClick={() => void importTheme()}>Paste a theme</button>
         </div>
         {note && <p className="form-hint">{note}</p>}
+        {samples.length > 1 && (
+          <div className="code-style-row">
+            <span className="code-style-label">Preview</span>
+            <Segmented value={sample.id} options={samples.map((x) => [x.id, x.label] as const)} onChange={(id) => setSampleId(id)} />
+          </div>
+        )}
         <div className="code-style-preview">
-          <CodePreview key={`${style.indentGuides}|${style.folding}`} />
+          <CodePreview key={`${style.indentGuides}|${style.folding}|${sample.id}`} sample={sample} />
         </div>
       </Group>
 
@@ -471,17 +560,17 @@ function resolved(value: string): string {
 }
 
 /**
- * A real editor on a sample file, read-only, with everything a Java file
- * gets — so what the theme does is seen on code, not on a list of swatches.
+ * A real editor on a sample file, read-only, with everything a file of its
+ * language gets — so what the theme does is seen on code, not on a list of swatches.
  */
-function CodePreview() {
+function CodePreview({ sample }: { sample: (typeof SAMPLES)[number] }) {
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!host.current) return;
     const view = new EditorView({
       parent: host.current,
       state: EditorState.create({
-        doc: SAMPLE,
+        doc: sample.text,
         extensions: [
           lineNumbers(),
           highlightActiveLine(),
@@ -490,15 +579,15 @@ function CodePreview() {
           syntaxHighlighting(tokenHighlight),
           syntaxHighlighting(previewHighlight),
           editorTheme,
-          ...languageExtensions(SAMPLE_PATH, null),
+          ...languageExtensions(sample.path, null),
           ...(useStore.getState().settings.codeStyle.indentGuides ? [indentGuides()] : []),
           EditorState.readOnly.of(true),
         ],
       }),
     });
-    view.dispatch({ selection: { anchor: SAMPLE.indexOf('total +=') + 2 } });
+    view.dispatch({ selection: { anchor: Math.max(0, sample.text.indexOf(sample.caret)) + 2 } });
     return () => view.destroy();
-  }, []);
+  }, [sample]);
   return <div className="editor-host" ref={host} />;
 }
 

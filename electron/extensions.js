@@ -667,6 +667,7 @@ function workbenchContributions(rows) {
     describe: [],
     folders: [],
     markers: [],
+    nesting: [],
     views: [],
     projectFiles: [],
     sync: [],
@@ -697,7 +698,24 @@ function workbenchContributions(rows) {
     }
     for (const marker of explorer.markers ?? []) {
       if (!marker?.file) continue;
-      out.markers.push({ file: String(marker.file), icon: marker.icon ? String(marker.icon) : null, label: marker.label ? String(marker.label) : '', from: row.id });
+      // `contains`: what the file must say, for a marker as common as package.json to mean one kind of project.
+      const contains = marker.contains === undefined ? null : cleanPattern(marker.contains);
+      if (marker.contains !== undefined && !contains) continue;
+      out.markers.push({
+        file: String(marker.file),
+        contains,
+        icon: marker.icon ? String(marker.icon) : null,
+        label: marker.label ? String(marker.label) : '',
+        priority: Number(marker.priority ?? 0) || 0,
+        from: row.id,
+      });
+    }
+    // Files drawn under another one, the way an IDE nests a component's template under its class.
+    for (const rule of explorer.nesting ?? []) {
+      const parent = cleanPattern(rule?.parent);
+      const children = strings(rule?.children, 16).filter((child) => child && !child.includes('/'));
+      if (!parent || !children.length) continue;
+      out.nesting.push({ parent, children, setting: rule.setting ? String(rule.setting) : null, from: row.id });
     }
     for (const view of explorer.views ?? []) {
       if (!view?.id || !view?.title) continue;
@@ -716,7 +734,14 @@ function workbenchContributions(rows) {
     }
     if (explorer.projectFiles) {
       const pf = explorer.projectFiles;
-      out.projectFiles.push({ language: String(pf.language ?? ''), extensions: strings(pf.extensions), names: strings(pf.names), read: strings(pf.read), from: row.id });
+      // `detect`: what makes a folder this language's project, when a project file alone does not (package.json).
+      const detect = Array.isArray(pf.detect)
+        ? pf.detect
+            .slice(0, 16)
+            .map((d) => (typeof d === 'string' ? { file: d, contains: null } : { file: String(d?.file ?? ''), contains: d?.contains === undefined ? null : cleanPattern(d.contains) }))
+            .filter((d) => d.file && !d.file.includes('/'))
+        : null;
+      out.projectFiles.push({ language: String(pf.language ?? ''), extensions: strings(pf.extensions), names: strings(pf.names), read: strings(pf.read), detect, from: row.id });
     }
     for (const item of c.menus?.explorer ?? []) {
       const action = cleanBuildAction(item?.action);
@@ -751,6 +776,7 @@ function workbenchContributions(rows) {
     }
   }
   out.folders.sort((a, b) => b.priority - a.priority);
+  out.markers.sort((a, b) => b.priority - a.priority);
   return out;
 }
 

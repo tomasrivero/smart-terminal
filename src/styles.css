@@ -4917,7 +4917,8 @@ button.ci-toast-main { cursor: pointer; }
 .files-side-head .files-side-title.is-compact { min-width: 0; overflow: hidden; text-overflow: clip; white-space: nowrap; }
 .files-tree .files-side-head .files-side-title.is-compact { display: none; }
 .files-views { padding: 2px 8px 7px; gap: 0; }
-.files-views { display: flex; }
+.files-views { display: flex; overflow-x: auto; scrollbar-width: none; }
+.files-views .files-view-btn { flex: 0 0 auto; white-space: nowrap; }
 .files-views .files-view-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   border: 1px solid var(--border); border-radius: 0; margin-left: -1px;
@@ -5565,3 +5566,7 @@ button.ci-toast-main { cursor: pointer; }
 .us-total + .tool-head-actions { margin-left: 8px; }
 /* The dock's controls sit at the right edge: their names open below and to the left. */
 .tool-dock-tool[data-tip]::after { left: auto; right: 0; top: calc(100% + 6px); transform: none; }
+
+/* In a contributed view the name is what the row is about: the detail beside it gives way first. */
+.files-row.is-view-row .files-name { flex: 0 0 auto; max-width: 75%; overflow: hidden; text-overflow: ellipsis; }
+.files-row.is-view-row .files-hint { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

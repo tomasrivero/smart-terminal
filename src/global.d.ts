@@ -824,9 +824,11 @@ export interface WorkbenchContributions {
   fileIcons: { extensions: Record<string, string>; names: Record<string, string>; folders: Record<string, string> };
   describe: Array<{ extensions: string[]; language: string; from: string }>;
   folders: Array<{ match: string; icon: string | null; label: string; tint: string | null; priority: number; from: string }>;
-  markers: Array<{ file: string; icon: string | null; label: string; from: string }>;
+  markers: Array<{ file: string; contains?: string | null; icon: string | null; label: string; priority?: number; from: string }>;
+  /** Files drawn under another: `parent` matches a file name, `children` are names with $1… from its groups. */
+  nesting?: Array<{ parent: string; children: string[]; setting: string | null; from: string }>;
   views: Array<{ id: string; title: string; language: string; from: string }>;
-  projectFiles: Array<{ language: string; extensions: string[]; names: string[]; read: string[]; from: string }>;
+  projectFiles: Array<{ language: string; extensions: string[]; names: string[]; read: string[]; detect?: Array<{ file: string; contains: string | null }> | null; from: string }>;
   /** Build files whose changes are loaded on request: the "Load Maven changes" button. */
   sync?: Array<{ files: string[]; command: string; action?: BuildAction | null; args: Record<string, unknown>; language: string; title: string; from: string }>;
   menus: Array<{
@@ -1332,7 +1334,7 @@ declare global {
           ok: boolean;
           files: Array<{ path: string; mtimeMs?: number; text?: string; same?: boolean; error?: string; cut?: boolean }>;
         }>;
-        probe(dirs: string[], names: string[]): Promise<{ ok: boolean; found: Record<string, string[]> }>;
+        probe(dirs: string[], names: string[], checks?: Array<{ file: string; contains: string }>): Promise<{ ok: boolean; found: Record<string, string[]> }>;
         walk(
           root: string,
           options: { extensions?: string[]; names?: string[]; read?: string[] },

@@ -85,6 +85,7 @@ const { BuildTasks } = require('./build-tasks');
 /** Builds the app runs in the background — Build Module, a Maven sync — with their progress. */
 const buildTasks = new BuildTasks({ environment: () => spring.environment(), onChange: (task) => send('tasks:changed', task) });
 const buildTools = require('./build-tools');
+const angularWorkspace = require('./angular-workspace');
 const { Updates, repoSlug } = require('./updates');
 const { ReviewService } = require('./review-service');
 const { TeamsService } = require('./teams-service');
@@ -2531,9 +2532,9 @@ function registerIpc() {
       return { ok: false, error: String(error?.message ?? error), files: [] };
     }
   });
-  ipcMain.handle('lang:probe', async (_e, { dirs, names } = {}) => {
+  ipcMain.handle('lang:probe', async (_e, { dirs, names, checks } = {}) => {
     try {
-      return { ok: true, found: await langFiles.probe(dirs, names) };
+      return { ok: true, found: await langFiles.probe(dirs, names, checks) };
     } catch (error) {
       return { ok: false, error: String(error?.message ?? error), found: {} };
     }
@@ -3245,6 +3246,8 @@ function registerIpc() {
     project: (args) => buildTools.project(args),
     tasks: (args) => buildTools.gradleTasks(String(args?.root ?? ''), { force: Boolean(args?.force) }),
     dependencies: (args) => buildTools.gradleDependencies(String(args?.root ?? ''), args),
+    // An Angular workspace: its projects, their targets and configurations, the scripts, the package manager.
+    angular: (args) => angularWorkspace.read({ root: String(args?.root ?? '') }),
   };
 
   ipcMain.handle('build:call', async (_e, { name, args } = {}) => {

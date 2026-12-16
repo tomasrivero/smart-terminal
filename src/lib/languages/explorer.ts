@@ -116,13 +116,14 @@ const markerWaiting = new Map<string, Set<() => void>>();
 let markerQueue = new Set<string>();
 let markerTimer: number | null = null;
 let markerNames: string[] = [];
+let markerChecks: Array<{ file: string; contains: string }> = [];
 
 function flushMarkers() {
   markerTimer = null;
   const dirs = [...markerQueue];
   markerQueue = new Set();
   if (!dirs.length || !markerNames.length) return;
-  void window.api.lang.probe(dirs, markerNames).then((answer) => {
+  void window.api.lang.probe(dirs, markerNames, markerChecks).then((answer) => {
     for (const dir of dirs) {
       markerCache.set(dir, answer.found?.[dir] ?? []);
       for (const fn of markerWaiting.get(dir) ?? []) fn();
@@ -142,12 +143,18 @@ export function knownMarkers(dir: string): string[] | undefined {
 }
 
 /** The marker files a folder holds, once known; undefined while it is being asked. */
-export function useMarkers(dir: string, enabled: boolean, names: string[]): string[] | undefined {
+export function useMarkers(
+  dir: string,
+  enabled: boolean,
+  names: string[],
+  checks: Array<{ file: string; contains: string }> = [],
+): string[] | undefined {
   const [, redraw] = useState(0);
   const known = markerCache.get(dir);
   useEffect(() => {
     if (!enabled || known !== undefined || !names.length) return;
     markerNames = names;
+    markerChecks = checks;
     const wake = () => redraw((n) => n + 1);
     if (!markerWaiting.has(dir)) markerWaiting.set(dir, new Set());
     markerWaiting.get(dir)!.add(wake);
@@ -156,8 +163,54 @@ export function useMarkers(dir: string, enabled: boolean, names: string[]): stri
     return () => {
       markerWaiting.get(dir)?.delete(wake);
     };
-  }, [dir, enabled, known, names]);
+  }, [dir, enabled, known, names, checks]);
   return known;
+}
+
+/** The marker a folder's files make it: the first, by priority, whose file is there and says what it must. */
+export function markerFor(workbench: WorkbenchContributions | undefined, found: string[] | undefined) {
+  if (!workbench || !found?.length) return null;
+  return workbench.markers.find((m) => (m.contains ? found.includes(`${m.file}?${m.contains}`) : found.includes(m.file))) ?? null;
+}
+
+/* --- nesting: a component's template and styles under its class ----------- */
+
+/**
+ * Which entries of a folder are drawn under another one. A rule's `parent`
+ * matches a file name; its `children` are names built from the parent's groups
+ * (`$1.component.html`). A rule may name a setting of its extension that turns
+ * it off. Folders are never nested, and an entry is nested under one parent only.
+ */
+export function nestEntries<T extends { name: string; path: string; isDirectory: boolean }>(
+  workbench: WorkbenchContributions | undefined,
+  entries: T[],
+  enabled: (rule: NonNullable<WorkbenchContributions['nesting']>[number]) => boolean,
+): { top: T[]; under: Map<string, T[]> } {
+  const rules = (workbench?.nesting ?? []).filter(enabled);
+  const under = new Map<string, T[]>();
+  if (!rules.length) return { top: entries, under };
+  const byName = new Map(entries.filter((e) => !e.isDirectory).map((e) => [e.name, e]));
+  const taken = new Set<string>();
+  for (const entry of entries) {
+    if (entry.isDirectory || taken.has(entry.path)) continue;
+    for (const rule of rules) {
+      const re = pattern(rule.parent);
+      const m = re ? re.exec(entry.name) : null;
+      if (!m) continue;
+      const kids: T[] = [];
+      for (const template of rule.children) {
+        const name = template.replace(/\$(\d)/g, (_all, n: string) => m[Number(n)] ?? '');
+        const child = byName.get(name);
+        if (child && child !== entry && !taken.has(child.path) && !under.has(child.path)) {
+          kids.push(child);
+          taken.add(child.path);
+        }
+      }
+      if (kids.length) under.set(entry.path, kids);
+      break;
+    }
+  }
+  return { top: entries.filter((e) => !taken.has(e.path)), under };
 }
 
 /* --- content: what a file is, from what is in it --------------------------- */

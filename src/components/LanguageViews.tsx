@@ -159,6 +159,24 @@ export function useRowLook(panelId: string, entry: DirEntry, expanded: boolean):
   };
 }
 
+/**
+ * What kind of project a folder is, by the markers extensions contribute
+ * (angular.json, pom.xml, ...): the icon and the label to show beside its
+ * name. Null while unknown, or when no extension claims it.
+ */
+export function useProjectMarker(dir: string): { icon: IconSpec | null; label: string } | null {
+  const workbench = useStore((s) => s.extensions.workbench);
+  const names = useMemo(() => [...new Set((workbench?.markers ?? []).map((m) => m.file))], [workbench]);
+  const checks = useMemo(
+    () => (workbench?.markers ?? []).filter((m) => m.contains).map((m) => ({ file: m.file, contains: String(m.contains) })),
+    [workbench],
+  );
+  const found = useMarkers(dir, Boolean(dir && workbench?.markers.length), names, checks);
+  const marker = markerFor(workbench, found);
+  if (!marker) return null;
+  return { icon: iconById(workbench, marker.icon) ?? null, label: marker.label };
+}
+
 /** The letter git gives a row, at its end, in the colour of what happened. */
 export function GitLetter({ mark }: { mark: GitMark }) {
   return <span className={`files-git is-${mark.tone}`} title={gitTitle(mark.tone)}>{mark.letter}</span>;

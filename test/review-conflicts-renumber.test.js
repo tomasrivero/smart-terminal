@@ -286,6 +286,38 @@ test('the Bitbucket-style update in a copy goes to the live remote too', async (
   assert.strictEqual(sh(w.origin, 'rev-parse', 'refs/heads/feature'), oldTip);
 });
 
+test('"Rebase it" from the clone replays the branch on its target and pushes it over the branch', async (t) => {
+  const w = world(t);
+  const before = sh(w.origin, 'rev-parse', 'refs/heads/feature');
+  const main = sh(w.origin, 'rev-parse', 'refs/heads/main');
+  const done = await w.resolver.updateBranch('r1', 7, { style: 'rebase' });
+  assert.ok(done.ok && done.moved && done.style === 'rebase');
+  const after = sh(w.origin, 'rev-parse', 'refs/heads/feature');
+  assert.strictEqual(after, done.headSha);
+  assert.notStrictEqual(after, before);
+  // On top of the target, and no merge commit: one parent.
+  assert.strictEqual(sh(w.origin, 'rev-parse', 'refs/heads/feature~1'), main);
+  assert.strictEqual(sh(w.origin, 'rev-list', '--parents', '-n', '1', after).split(/\s+/).length, 2);
+});
+
+test('"Rebase it" pushes nothing when the branch moved meanwhile', async (t) => {
+  const w = world(t);
+  const realHead = w.resolver.git.head.bind(w.resolver.git);
+  // Somebody pushes to the branch while the copy is rebasing.
+  w.resolver.git.head = async (dir) => {
+    put(w.seed, 'late.txt', 'late\n');
+    sh(w.seed, 'checkout', '-q', 'feature');
+    sh(w.seed, 'add', '.');
+    sh(w.seed, 'commit', '-qm', 'late');
+    sh(w.seed, 'push', '-q', 'origin', 'feature');
+    w.resolver.git.head = realHead;
+    return realHead(dir);
+  };
+  const late = () => sh(w.origin, 'rev-parse', 'refs/heads/feature');
+  await assert.rejects(w.resolver.updateBranch('r1', 7, { style: 'rebase' }), /moved while it was being rebased/);
+  assert.strictEqual(sh(w.origin, 'log', '-1', '--format=%s', late()), 'late', 'the push that came in meanwhile is still there');
+});
+
 // ---- the card --------------------------------------------------------------
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'extensions', 'code-review', 'panel.html'), 'utf8');

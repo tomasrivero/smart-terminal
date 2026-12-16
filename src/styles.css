@@ -4518,7 +4518,14 @@ button.ci-toast-main { cursor: pointer; }
 
 /* ---- A panel's own navigator (Code Reviewer, Jenkins) ------------------- */
 .extension-view.has-nav { flex-direction: row; }
-.extension-view.has-nav > .extension-frame-slot { flex: 1; min-width: 0; }
+.extension-view.has-nav > .extension-main { flex: 1; min-width: 0; }
+/* The frame, and under it the panel's own terminal when it has one. */
+.extension-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.panel-terminal { flex: none; }
+.panel-terminal .files-terminal-name { flex: 1; }
+.panel-terminal-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok, #3fb950); flex: none; }
+.panel-terminal-dot.is-busy { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+.panel-terminal-dot.is-off { background: var(--text-faint, #666); }
 .extnav {
   position: relative;
   flex: 0 0 auto;
@@ -4650,6 +4657,24 @@ button.ci-toast-main { cursor: pointer; }
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.files-root-section:has(.files-root-kind) { container-type: inline-size; }
+@container (max-width: 380px) { .files-root-kind { display: none; } }
+.files-root-section:has(.files-root-kind) .files-root-section-name { flex: 0 1 auto; min-width: 4ch; }
+.files-root-section:has(.files-root-kind) .files-root-section-actions { margin-left: auto; }
+.files-root-kind {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 15px;
+  color: var(--text-dim, var(--text));
+  background: color-mix(in srgb, var(--text) 9%, transparent);
   white-space: nowrap;
 }
 .files-root-section-actions { display: flex; align-items: center; gap: 1px; opacity: 0.7; transition: opacity 80ms; }

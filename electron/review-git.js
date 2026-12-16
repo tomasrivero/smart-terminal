@@ -407,6 +407,43 @@ class ReviewGit {
     return Number.isInteger(count) && count >= 0 ? count : null;
   }
 
+  /**
+   * How the branch last took in its target: `{ how, sha, at }`.
+   *
+   * - `merged`: a merge commit on the branch's own line whose other parent is
+   *   the target's — someone merged the target in (sha and when).
+   * - `rebased`: no such merge, and the branch's commits were rewritten after
+   *   they were written (committed later than authored): replayed on the target.
+   * - `branched`: neither; the branch sits where it was cut from the target.
+   *
+   * Read from two commits already in the clone, so it costs no network. Null
+   * when git could not tell.
+   */
+  async syncState(dir, source, target) {
+    if (!source || !target) return null;
+    const merges = await this.run(dir, ['rev-list', '--first-parent', '--merges', '--format=%H %P %ct', `${target}..${source}`]);
+    if (!merges.ok) return null;
+    for (const line of merges.stdout.split('\n')) {
+      const parts = line.trim().split(/\s+/);
+      // `rev-list --format` prints a "commit <sha>" line before each one.
+      if (parts.length < 4 || parts[0] === 'commit') continue;
+      const [sha, , ...rest] = parts;
+      const at = Number(rest.pop()) * 1000;
+      for (const other of rest) {
+        if ((await this.run(dir, ['merge-base', '--is-ancestor', other, target])).ok) return { how: 'merged', sha, at: Number.isFinite(at) ? at : null };
+      }
+    }
+    const dates = await this.run(dir, ['log', '--format=%at %ct', `${target}..${source}`]);
+    if (!dates.ok) return null;
+    let rebasedAt = 0;
+    for (const line of dates.stdout.split('\n')) {
+      const [authored, committed] = line.trim().split(/\s+/).map(Number);
+      // A minute's slack: amending or committing a moment later is not a rebase.
+      if (Number.isFinite(authored) && Number.isFinite(committed) && committed - authored > 60) rebasedAt = Math.max(rebasedAt, committed * 1000);
+    }
+    return rebasedAt ? { how: 'rebased', sha: null, at: rebasedAt } : { how: 'branched', sha: null, at: null };
+  }
+
   async numstat(dir, range) {
     const res = await this.run(dir, ['diff', '--numstat', range]);
     return res.ok ? parseNumstat(res.stdout) : [];

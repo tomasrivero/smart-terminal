@@ -54,7 +54,8 @@ export const DOCK_TERMINAL = '@terminal';
 export async function toggleDockTerminal(filesId: string) {
   const files = asFilePanel(useStore.getState().panels[filesId]);
   if (!files) return;
-  if (!files.terminalId) {
+  if (files.terminalId && !useStore.getState().sessions[files.terminalId]) useStore.getState().patchPanel(filesId, { terminalId: null, terminalOpen: false });
+  if (!files.terminalId || !useStore.getState().sessions[files.terminalId]) {
     await useStore.getState().togglePanelTerminal(filesId);
     return;
   }
@@ -124,12 +125,78 @@ export function closeDocked(filesId: string, toolId: string) {
 export function undockTool(filesId: string, toolId: string) {
   const state = useStore.getState();
   const files = asFilePanel(state.panels[filesId]);
-  const filesLeaf = leafOfTab(state.layout, filesId);
-  if (!files || !filesLeaf) return;
+  if (!files || !leafOfTab(state.layout, filesId)) return;
   nextShown(filesId, toolId);
   state.patchPanel(filesId, { dockTools: (files.dockTools ?? []).filter((one) => one !== toolId) });
-  useStore.setState((prev) => ({ layout: insertTab(prev.layout, filesLeaf.id, toolId), activeLeafId: filesLeaf.id }));
-  useStore.getState().moveTab(toolId, filesLeaf.id, 'bottom');
+  putUnder(filesId, toolId);
+}
+
+/** A tab, session or panel, into a pane under the folder. */
+function putUnder(filesId: string, id: string) {
+  const filesLeaf = leafOfTab(useStore.getState().layout, filesId);
+  if (!filesLeaf) return;
+  useStore.setState((prev) => ({ layout: insertTab(prev.layout, filesLeaf.id, id), activeLeafId: filesLeaf.id }));
+  useStore.getState().moveTab(id, filesLeaf.id, 'bottom');
+}
+
+/** Out of the workbench, wherever it was: its pane, or the sessions set aside. */
+function takeOut(id: string) {
+  useStore.setState((prev) => {
+    const layout = allTabs(prev.layout).includes(id) ? removeTab(prev.layout, id) : prev.layout;
+    const leaves = allLeaves(layout);
+    return {
+      layout,
+      activeLeafId: leaves.some((leaf) => leaf.id === prev.activeLeafId) ? prev.activeLeafId : (leaves[0]?.id ?? ''),
+      minimized: prev.minimized.filter((entry) => entry.sessionId !== id),
+    };
+  });
+}
+
+/** The folder's terminal out into the workbench: a terminal tab like any other, that remembers where it came from. */
+export function undockTerminal(filesId: string) {
+  const state = useStore.getState();
+  const files = asFilePanel(state.panels[filesId]);
+  const sessionId = files?.terminalId;
+  if (!files || !sessionId || !leafOfTab(state.layout, filesId)) return;
+  nextShown(filesId, DOCK_TERMINAL);
+  state.patchPanel(filesId, { terminalId: null, terminalOpen: false, terminalOut: sessionId });
+  putUnder(filesId, sessionId);
+}
+
+/** And back into its folder's strip, in front. */
+export function dockTerminal(filesId: string, sessionId: string) {
+  if (!useStore.getState().sessions[sessionId]) return;
+  takeOut(sessionId);
+  useStore.getState().patchPanel(filesId, { terminalId: sessionId, terminalOpen: true, terminalOut: null, dockShown: DOCK_TERMINAL });
+}
+
+/** The folder whose terminal this session was, if it was moved out of one. */
+export function terminalHome(sessionId: string, state: State = useStore.getState()): string | null {
+  for (const [id, panel] of Object.entries(state.panels)) if (asFilePanel(panel)?.terminalOut === sessionId) return id;
+  return null;
+}
+
+/** A folder's Git out in the workbench, if it is. */
+export function gitWindowOf(filesId: string, state: State = useStore.getState()): string | null {
+  return Object.values(state.panels).find((panel) => panel.kind === 'git' && panel.files === filesId)?.id ?? null;
+}
+
+/** Git out of the strip: a pane of its own under the folder, showing the folder's Git. */
+export function undockGit(filesId: string) {
+  const state = useStore.getState();
+  const files = asFilePanel(state.panels[filesId]);
+  if (!files || !leafOfTab(state.layout, filesId)) return;
+  const id = gitWindowOf(filesId) ?? crypto.randomUUID();
+  nextShown(filesId, DOCK_GIT);
+  useStore.setState((prev) => ({ panels: { ...prev.panels, [id]: { id, kind: 'git', files: filesId, root: files.root } } }));
+  state.patchPanel(filesId, { gitOpen: false });
+  if (!inWorkbench(useStore.getState(), id)) putUnder(filesId, id);
+}
+
+/** Git back into its folder's strip. */
+export function dockGit(filesId: string, gitPanelId: string) {
+  useStore.getState().closePanel(gitPanelId);
+  void useStore.getState().openGit(filesId);
 }
 
 /** The folder a tool window belongs to: the one open on its project. */

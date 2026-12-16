@@ -5548,14 +5548,22 @@ button.ci-toast-main { cursor: pointer; }
 .tool-dock { position: relative; flex: none; display: flex; flex-direction: column; min-height: 120px; max-height: calc(100% - 120px); border-top: 1px solid var(--border); background: var(--bg-panel); }
 .tool-dock-resize { position: absolute; left: 0; right: 0; top: -3px; height: 6px; cursor: row-resize; z-index: 3; }
 .tool-dock-resize:hover { background: color-mix(in srgb, var(--accent) 40%, transparent); }
-.tool-dock-head { display: flex; align-items: center; gap: 2px; height: calc(32px * var(--ui-scale)); padding: 0 6px; border-bottom: 1px solid var(--border); flex: none; }
-.tool-dock-tab { display: inline-flex; align-items: center; gap: 4px; height: calc(24px * var(--ui-scale)); padding: 0 4px 0 10px; border-radius: var(--r-sm, 5px); font-size: var(--fs-sm); font-weight: 600; color: var(--text-dim); cursor: pointer; outline: none; }
+.tool-dock-head { display: flex; align-items: stretch; gap: 2px; height: calc(32px * var(--ui-scale)); padding: 0 6px 0 4px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--bg-panel) 88%, var(--bg)); flex: none; }
+.tool-dock-head > .tool-dock-tool, .tool-dock-head > .files-terminal-copy { align-self: center; }
+/* A tab: its icon and its name, a line of the accent under the one in front, as IntelliJ's tool tabs. */
+.tool-dock-tab { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; margin: 0; font-size: var(--fs-sm); font-weight: 500; color: var(--text-dim); cursor: pointer; outline: none; border-radius: 0; transition: color 0.12s ease, background-color 0.12s ease; }
+.tool-dock-tab::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; border-radius: 2px 2px 0 0; background: transparent; transition: background-color 0.12s ease; }
 .tool-dock-tab:hover { color: var(--text); background: var(--bg-hover); }
-.tool-dock-tab.is-on { color: var(--text); background: color-mix(in srgb, var(--accent) 18%, transparent); }
-.tool-dock-tab:focus-visible { box-shadow: 0 0 0 1px var(--accent); }
-.tool-dock-x { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 4px; color: var(--text-faint); opacity: 0; }
-.tool-dock-tab:hover .tool-dock-x, .tool-dock-tab.is-on .tool-dock-x, .tool-dock-x:focus-visible { opacity: 1; }
-.tool-dock-x:hover { color: var(--text); background: var(--bg-hover); }
+.tool-dock-tab.is-on { color: var(--text); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.tool-dock-tab.is-on::after { background: var(--accent); }
+.tool-dock-tab:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+.tool-dock-tab-icon { display: inline-flex; width: 14px; height: 14px; flex: none; opacity: 0.8; }
+.tool-dock-tab-icon svg { width: 14px; height: 14px; }
+.tool-dock-tab.is-on .tool-dock-tab-icon { color: var(--accent); opacity: 1; }
+.tool-dock-x { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; margin-left: 2px; border-radius: 4px; color: var(--text-faint); opacity: 0; transition: opacity 0.12s ease; }
+.tool-dock-x svg { flex: none; width: 12px; height: 12px; stroke-width: 1.5; }
+.tool-dock-tab:hover .tool-dock-x, .tool-dock-tab.is-on .tool-dock-x, .tool-dock-x:focus-visible { opacity: 1; color: var(--text-dim); }
+.tool-dock-x:hover { color: var(--text); background: color-mix(in srgb, var(--text) 12%, transparent); }
 .tool-dock-spacer { flex: 1; }
 .tool-dock-tool { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 24px; border-radius: 5px; color: var(--text-dim); }
 .tool-dock-tool:hover { color: var(--text); background: var(--bg-hover); }

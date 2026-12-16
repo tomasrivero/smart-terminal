@@ -16,6 +16,16 @@ import type { Node, Section } from '../lib/gitTree';
  * and because a session can commit without telling anyone, every view asks git
  * again rather than trusting the picture it already has.
  */
+/** A folder's Git out in a pane of its own: the folder's Git, shown there. */
+export function GitWindow({ panelId }: { panelId: string }) {
+  const files = useStore((s) => {
+    const own = s.panels[panelId];
+    return own?.kind === 'git' && s.panels[own.files] ? own.files : null;
+  });
+  if (!files) return <div className="git-panel"><div className="files-empty"><p>Its folder is closed.</p></div></div>;
+  return <GitPanel panelId={files} />;
+}
+
 /** `actions`: docked alone in the folder's strip, its controls go at the end of the views row. */
 export function GitPanel({ panelId, actions }: { panelId: string; actions?: React.ReactNode }) {
   const panel = useStore((s) => asFilePanel(s.panels[panelId]) ?? null);

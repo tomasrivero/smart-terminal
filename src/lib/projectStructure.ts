@@ -100,10 +100,21 @@ export async function openProjectInPanel(panelId: string, buildFile: string) {
   void window.api.project.remember(buildFile, root.split('/').pop() ?? null);
 }
 
-/** Open Project…: a folder picked; with a build file it opens as a project, without one as a folder. */
+/**
+ * Open Project…: a folder or its build file picked. A pom.xml or build.gradle opens as that
+ * project; a folder with a build file as its project, without one as a folder.
+ */
 export async function pickAndOpenProject(panelId: string | null, homedir: string) {
-  const picked = await window.api.system.pickDirectory(homedir);
-  if (!picked) return null;
+  const choice = await window.api.project.pick(homedir);
+  if (!choice) return null;
+  if (!choice.directory) {
+    const name = choice.path.split(/[\\/]/).pop() ?? '';
+    if (!isBuildFile(name)) return `${name} is not a build file: pick a pom.xml, a build.gradle or a folder.`;
+    if (panelId) await openProjectInPanel(panelId, choice.path);
+    else await openAsProject(choice.path);
+    return null;
+  }
+  const picked = choice.path;
   const { file } = await window.api.project.buildFileIn(picked);
   const { useStore } = await import('../state/store');
   if (file) {

@@ -27,6 +27,7 @@ import { tokenHighlight } from '../lib/languages/lexical';
 import { languageFor as extensionLanguageFor, onLanguageRules } from '../lib/languages/host';
 import { languageSupport, indentGuides, flash, minimalChange } from '../lib/languages/editorSupport';
 import { editorChrome } from '../lib/languages/editorChrome';
+import { xmlFolding } from '../lib/xmlFolding';
 import { settingsFor } from '../lib/languages/config';
 
 /**
@@ -53,7 +54,7 @@ export const editorTheme = EditorView.theme(
       fontSize: 'var(--editor-size, 12.5px)',
       letterSpacing: 'var(--code-letter-spacing, 0)',
       fontVariantLigatures: 'var(--code-ligatures, none)',
-      padding: '8px 0',
+      padding: '8px 0 8px 6px',
     },
     '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--code-caret, var(--accent))' },
     '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': {
@@ -62,9 +63,12 @@ export const editorTheme = EditorView.theme(
     '.cm-gutters': {
       backgroundColor: 'var(--code-gutter, var(--bg))',
       color: 'var(--code-line-number, var(--text-faint))',
+      // The line between the gutter and the text, as IntelliJ draws it.
       border: 'none',
-      paddingRight: '4px',
+      borderRight: '1px solid var(--code-gutter-border, color-mix(in srgb, var(--border) 70%, transparent))',
+      paddingRight: '2px',
     },
+    '.cm-lineNumbers .cm-gutterElement.cm-gutter-hover': { color: 'var(--code-active-line-number, var(--text))' },
     '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--code-active-line-number, var(--text-dim))' },
     '.cm-activeLine': { backgroundColor: 'var(--code-active-line, color-mix(in srgb, var(--accent) 5%, transparent))' },
     '.cm-selectionMatch': { backgroundColor: 'color-mix(in srgb, var(--code-caret, var(--accent)) 16%, transparent)' },
@@ -144,7 +148,7 @@ export const editorTheme = EditorView.theme(
     '.cm-blame-mark:hover': { color: 'var(--accent)', textDecoration: 'underline' },
     '.cm-menu-check': { color: 'var(--accent)', fontWeight: '700' },
     '.cm-breakpoint-gutter .cm-gutterElement': { width: '16px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' },
-    '.cm-breakpoint-gutter .cm-gutterElement:hover:empty::after': { content: '""', width: '10px', height: '10px', borderRadius: '50%', background: 'color-mix(in srgb, var(--danger) 35%, transparent)' },
+    '.cm-breakpoint-gutter .cm-gutterElement.cm-gutter-hover:empty::after, .cm-breakpoint-gutter .cm-gutterElement:hover:empty::after': { content: '""', width: '10px', height: '10px', borderRadius: '50%', background: 'color-mix(in srgb, var(--danger) 35%, transparent)' },
     '.cm-bp': { display: 'inline-block', width: '11px', height: '11px', borderRadius: '50%', background: 'var(--danger)', boxShadow: '0 0 0 1px rgba(0,0,0,0.25)' },
     '.cm-bp.is-off': { background: 'transparent', border: '1.5px solid var(--danger)', width: '9px', height: '9px' },
     '.cm-bp-line': { background: 'color-mix(in srgb, var(--danger) 12%, transparent)' },
@@ -340,7 +344,7 @@ function builtInLanguage(path: string): Extension[] {
    * the preview's own rules where the colours go.
    */
   if (['yaml', 'yml'].includes(ext)) return [yamlLanguage];
-  if (['xml', 'xsd', 'xsl', 'xslt', 'svg', 'plist', 'pom'].includes(ext)) return [xmlLanguage];
+  if (['xml', 'xsd', 'xsl', 'xslt', 'svg', 'plist', 'pom'].includes(ext)) return [xmlLanguage, xmlFolding()];
   if (['sh', 'zsh', 'bash', 'env', 'conf', 'ini', 'toml', 'properties', 'gitignore', 'dockerignore'].includes(ext) || /(^|\/)(dockerfile|makefile)$/.test(name)) {
     return [StreamLanguage.define({ ...simpleShell, languageData: { commentTokens: { line: '#' } } })];
   }

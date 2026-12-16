@@ -22,6 +22,7 @@ import { DebugPanel } from './DebugPanel';
 import { ExtensionView } from './ExtensionView';
 import { PlusIcon, ChevronDownIcon, MinimizeIcon, MaximizeIcon, CloseGlyph } from './icons';
 import { PanelTab } from './PanelTab';
+import { GitWindow } from './GitPanel';
 import { legible } from '../lib/looks';
 import { Popover } from './Popover';
 import { sessionLabel } from '../lib/labels';
@@ -442,6 +443,8 @@ export function Pane({ leaf }: { leaf: LeafNode }) {
             <UsagesPanel key={leaf.active} panelId={leaf.active} />
           ) : activePanelKind === 'debug' ? (
             <DebugPanel key={leaf.active} panelId={leaf.active} />
+          ) : activePanelKind === 'git' ? (
+            <GitWindow key={leaf.active} panelId={leaf.active} />
           ) : (
             <FilesPanel key={leaf.active} panelId={leaf.active} />
           )

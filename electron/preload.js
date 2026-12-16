@@ -224,6 +224,7 @@ contextBridge.exposeInMainWorld('api', {
     recents: () => ipcRenderer.invoke('project:recents'),
     remember: (file, name) => ipcRenderer.invoke('project:remember', { file, name }),
     forget: (file) => ipcRenderer.invoke('project:forget', { file }),
+    pick: (startIn) => ipcRenderer.invoke('project:pick', { startIn }),
     buildFileIn: (dir) => ipcRenderer.invoke('project:buildFileIn', { dir }),
   },
   debug: {

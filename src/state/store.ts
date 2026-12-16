@@ -242,6 +242,7 @@ export function panelLabel(panel: Panel | undefined | null): string {
   if (panel?.kind === 'settings') return 'Settings';
   if (panel?.kind === 'usages') return 'Find';
   if (panel?.kind === 'debug') return 'Debug';
+  if (panel?.kind === 'git') return 'Git';
   if (panel?.kind === 'extension') return panel.title;
   const root = panel?.kind === 'files' ? panel.root : '';
   return root.split('/').filter(Boolean).pop() ?? 'section';

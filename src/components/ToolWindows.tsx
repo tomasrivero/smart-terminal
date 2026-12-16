@@ -9,7 +9,7 @@ import { openServices } from '../lib/languages/services';
 import { frontFilesPanel } from '../lib/fileActions';
 import { showDebugPanel, useDebug } from '../lib/debug';
 import { toolPanelOf, useUsages } from '../lib/usages';
-import { DOCK_GIT, DOCK_TERMINAL, closeDockGit, closeDockTerminal, toggleDockGit, closeDocked, dockOwner, placeTool, showDocked, toggleDockTerminal, toggleDocked, undockTool } from '../lib/toolDock';
+import { DOCK_GIT, DOCK_TERMINAL, closeDockGit, closeDockTerminal, gitWindowOf, toggleDockGit, undockGit, undockTerminal, closeDocked, dockOwner, placeTool, showDocked, toggleDockTerminal, toggleDocked, undockTool } from '../lib/toolDock';
 import { TerminalSlot } from './TerminalSlot';
 import { GitPanel } from './GitPanel';
 import { CopyOutput, TerminalName } from './FilesPanel';
@@ -56,6 +56,30 @@ function placeBelow(panelId: string, files: string | null) {
   // Already in a section of its own, or beside another tool window: where it belongs.
   const besideCode = leaf.id === filesLeaf.id || leaf.tabs.some((id) => state.panels[id]?.kind === 'files' || state.sessions[id]);
   if (besideCode) state.moveTab(panelId, filesLeaf.id, 'bottom');
+}
+
+/** Where a window out in the workbench stands: in front of its pane, behind another tab, or set aside. */
+function workbenchState(s: ReturnType<typeof useStore.getState>, id: string): 'front' | 'open' | 'aside' {
+  if (s.minimized.some((entry) => entry.sessionId === id)) return 'aside';
+  const leaf = allLeaves(s.layout).find((one) => one.tabs.includes(id));
+  return leaf?.active === id ? 'front' : 'open';
+}
+
+/** A window out in the workbench, from its stripe button: brought back, forward, or set aside. */
+function toggleOut(panel: { id: string }, files: string | null) {
+  const store = useStore.getState();
+  const aside = store.minimized.find((entry) => entry.sessionId === panel.id);
+  if (aside) {
+    const homeGone = !aside.leafId || !allLeaves(store.layout).some((leaf) => leaf.id === aside.leafId);
+    const anchor = aside.anchor && allLeaves(store.layout).some((leaf) => leaf.id === aside.anchor!.leafId) ? aside.anchor : null;
+    store.restoreMinimized(panel.id);
+    if (homeGone && anchor) useStore.getState().moveTab(panel.id, anchor.leafId, anchor.side);
+    else if (homeGone) placeBelow(panel.id, files);
+    return;
+  }
+  const leaf = leafOfTab(store.layout, panel.id);
+  if (leaf && leaf.active === panel.id) store.minimizeSession(panel.id);
+  else if (leaf) store.focusPanel(leaf.id, panel.id);
 }
 
 function toggle(tool: Tool, files: string | null = frontFilesPanel()) {
@@ -125,6 +149,28 @@ const ICONS: Record<Tool, React.ReactElement> = {
   ),
 };
 
+/** The small icon each tab of a folder's strip wears: the same drawing as its stripe button. */
+function tabIcon(kind: string): React.ReactElement {
+  const icon = kind === 'usages' ? ICONS.usages : kind === 'debug' ? ICONS.debug : kind === 'terminal' ? TERMINAL_ICON : kind === 'git' ? GIT_ICON : ICONS.services;
+  return <span className="tool-dock-tab-icon" aria-hidden="true">{icon}</span>;
+}
+
+const TERMINAL_ICON = (
+  <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="2.5" y="3" width="13" height="12" rx="2.5" />
+    <path d="m5.5 7 2.2 2-2.2 2M9.5 11.5h3" />
+  </svg>
+);
+
+const GIT_ICON = (
+  <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+    <circle cx="5" cy="4" r="1.6" />
+    <circle cx="5" cy="14" r="1.6" />
+    <circle cx="13" cy="7" r="1.6" />
+    <path d="M5 5.6v6.8M13 8.6c0 2.4-2 3.4-6.4 4.4" />
+  </svg>
+);
+
 export function ToolWindowButtons({ panelId }: { panelId: string }) {
   // One string for the three windows' states, so the stripe draws again only when one of them changes.
   const states = useStore((s) =>
@@ -147,11 +193,19 @@ export function ToolWindowButtons({ panelId }: { panelId: string }) {
   const paused = useDebug((s) => Boolean(s.paused && mine(s.sessions[s.paused.runId]?.dir)));
   const attached = useDebug((s) => Object.values(s.sessions).filter((one) => mine(one.dir)).length);
   const files = panelId;
+  // Out in the workbench, the terminal and Git say where they stand there, like the other windows.
+  const terminalOut = useStore((s) => {
+    const out = asFilePanel(s.panels[panelId])?.terminalOut;
+    return out && s.sessions[out] ? out : null;
+  });
+  const gitOut = useStore((s) => gitWindowOf(panelId, s));
   const terminal = useStore((s) => {
+    if (terminalOut) return workbenchState(s, terminalOut);
     const own = asFilePanel(s.panels[panelId]);
-    return !own?.terminalId ? 'closed' : own.dockShown === DOCK_TERMINAL ? 'front' : 'aside';
+    return !own?.terminalId || !s.sessions[own.terminalId] ? 'closed' : own.dockShown === DOCK_TERMINAL ? 'front' : 'aside';
   });
   const git = useStore((s) => {
+    if (gitOut) return workbenchState(s, gitOut);
     const own = asFilePanel(s.panels[panelId]);
     return !own?.gitOpen ? 'closed' : own.dockShown === DOCK_GIT ? 'front' : 'aside';
   });
@@ -182,14 +236,14 @@ export function ToolWindowButtons({ panelId }: { panelId: string }) {
             </button>
           );
         })}
-      <button className={`activity tool-window is-${terminal}`} data-tip={`Terminal${terminal === 'aside' ? ' — set aside, click to bring back' : terminal === 'front' ? ' — click to set aside' : ' — in the folder'}`} aria-label="Terminal" aria-pressed={terminal === 'front'} disabled={!files} onClick={() => files && void toggleDockTerminal(files)}>
+      <button className={`activity tool-window is-${terminal}`} data-tip={`Terminal${terminal === 'aside' ? ' — set aside, click to bring back' : terminal === 'front' ? ' — click to set aside' : ' — in the folder'}`} aria-label="Terminal" aria-pressed={terminal === 'front'} disabled={!files} onClick={() => (terminalOut ? toggleOut({ id: terminalOut }, files) : void toggleDockTerminal(files))}>
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
           <rect x="2.5" y="3" width="13" height="12" rx="2.5" />
           <path d="m5.5 7 2.2 2-2.2 2M9.5 11.5h3" />
         </svg>
         <span className="tool-window-label">Terminal</span>
       </button>
-      <button className={`activity tool-window is-${git}`} data-tip={`Git${git === 'aside' ? ' — set aside, click to bring back' : git === 'front' ? ' — click to set aside' : ' — changes, history and branches'}`} aria-label="Git" aria-pressed={git === 'front'} disabled={!files} onClick={() => files && void toggleDockGit(files)}>
+      <button className={`activity tool-window is-${git}`} data-tip={`Git${git === 'aside' ? ' — set aside, click to bring back' : git === 'front' ? ' — click to set aside' : ' — changes, history and branches'}`} aria-label="Git" aria-pressed={git === 'front'} disabled={!files} onClick={() => (gitOut ? toggleOut({ id: gitOut }, files) : void toggleDockGit(files))}>
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
           <circle cx="5" cy="4" r="1.6" />
           <circle cx="5" cy="14" r="1.6" />
@@ -410,7 +464,10 @@ export function ToolDock({ panelId }: { panelId: string }) {
   const height = useStore((s) => asFilePanel(s.panels[panelId])?.dockHeight ?? 300);
   const labels = useStore((s) => tools.map((id) => (s.panels[id] ? panelLabel(s.panels[id]) : '')).join('\u0000'));
   const kinds = useStore((s) => tools.map((id) => s.panels[id]?.kind ?? '').join('|'));
-  const terminalId = useStore((s) => asFilePanel(s.panels[panelId])?.terminalId ?? null);
+  const terminalId = useStore((s) => {
+    const id = asFilePanel(s.panels[panelId])?.terminalId;
+    return id && s.sessions[id] ? id : null;
+  });
   const gitOpen = useStore((s) => Boolean(asFilePanel(s.panels[panelId])?.gitOpen));
   const box = useRef<HTMLDivElement>(null);
   // The folder's terminal is a tab like the others, after them.
@@ -442,11 +499,9 @@ export function ToolDock({ panelId }: { panelId: string }) {
   const alone = live.length === 1;
   const controls = (
     <>
-      {shown !== DOCK_TERMINAL && shown !== DOCK_GIT && (
-      <button className="tool-dock-tool" data-tip="Move out of the folder — a pane of its own" aria-label="Move out of the folder" onClick={() => undockTool(panelId, shown)}>
+      <button className="tool-dock-tool" data-tip="Move out of the folder — a pane of its own" aria-label="Move out of the folder" onClick={() => (shown === DOCK_TERMINAL ? undockTerminal(panelId) : shown === DOCK_GIT ? undockGit(panelId) : undockTool(panelId, shown))}>
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3h4v4M13 3 7.5 8.5" /><path d="M11.5 9.5V12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1h2.5" /></svg>
       </button>
-      )}
       <button className="tool-dock-tool" data-tip="Hide — its stripe button brings it back" aria-label="Hide" onClick={() => useStore.getState().patchPanel(panelId, { dockShown: null })}>
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M3.5 8h9" /></svg>
       </button>
@@ -459,6 +514,7 @@ export function ToolDock({ panelId }: { panelId: string }) {
       <div className="tool-dock-head" role="tablist" aria-label="Tool windows">
         {live.map((id) => (
           <div key={id} role="tab" tabIndex={0} aria-selected={id === shown} className={`tool-dock-tab${id === shown ? ' is-on' : ''}`} onClick={() => showDocked(panelId, id)} onKeyDown={(event) => event.key === 'Enter' && showDocked(panelId, id)}>
+            {tabIcon(id === DOCK_TERMINAL ? 'terminal' : id === DOCK_GIT ? 'git' : kindOf(id))}
             <span className="tool-dock-tab-name">{nameOf(id)}</span>
             <button className="tool-dock-x" aria-label={`Close ${nameOf(id)}`} title="Close" onClick={(event) => { event.stopPropagation(); close(id); }}>
               <svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5" /></svg>

@@ -720,6 +720,8 @@ function ChooseFolder({ panelId }: { panelId: string }) {
     const picked = await window.api.system.pickDirectory(homedir);
     if (picked) setPanelRoot(panelId, picked);
   };
+  // What Open Project has to say: a file picked that is no build file, or a folder without one.
+  const [projectNote, setProjectNote] = useState<string | null>(null);
 
   return (
     <div className="files-panel">
@@ -741,10 +743,11 @@ function ChooseFolder({ panelId }: { panelId: string }) {
             <button className="primary-btn files-open-folder" onClick={() => void openFolder()}>
               Open Folder
             </button>
-            <button className="ghost-btn files-open-folder" title="A folder with a pom.xml or a Gradle build, opened as a project: its modules imported" onClick={() => void pickAndOpenProject(panelId, homedir)}>
+            <button className="ghost-btn files-open-folder" title="A pom.xml or build.gradle, or the folder that holds one, opened as a project: its modules imported" onClick={() => void pickAndOpenProject(panelId, homedir).then(setProjectNote)}>
               Open Project
             </button>
           </div>
+          {projectNote && <p className="form-hint">{projectNote}</p>}
           {projects.length > 0 && (
             <>
               <p className="files-no-folder-label">Recent Projects</p>
@@ -3187,7 +3190,8 @@ function OpenFile({
           </span>
         ))}
         <SymbolCrumbs path={path} />
-        {kind && (
+        {/* XML is code: edited in the editor, in the same colours as every other file, with no preview to switch to. */}
+        {kind && kind !== 'xml' && (
           <span className="file-view">
             <button className={showing === 'code' ? 'is-on' : ''} onClick={() => setShowing('code')}>
               Code
@@ -3230,8 +3234,8 @@ function OpenFile({
         </div>
       )}
 
-      <div className={`editor-wrap${kind && showing === 'both' ? ' is-split' : ''}`}>
-        {(!kind || showing !== 'preview') && (
+      <div className={`editor-wrap${kind && kind !== 'xml' && showing === 'both' ? ' is-split' : ''}`}>
+        {(!kind || kind === 'xml' || showing !== 'preview') && (
           <>
             <Editor
               path={path}
@@ -3252,7 +3256,7 @@ function OpenFile({
             <SyncButton panelId={panelId} path={path} />
           </>
         )}
-        {kind && showing !== 'code' && <Preview path={path} text={buffer.text} kind={kind} />}
+        {kind && kind !== 'xml' && showing !== 'code' && <Preview path={path} text={buffer.text} kind={kind} />}
       </div>
 
       <footer className="files-status">

@@ -286,20 +286,29 @@
   :root[data-theme='light'] .lg-lg { color: #0f7f78; }
 
   /* The list on the left: a Run Dashboard tree. */
-  nav .tree-head { display: flex; align-items: center; gap: 6px; padding: 6px 10px; cursor: pointer; font-size: 12.5px; color: var(--text); }
+  nav .tree-head { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; cursor: pointer; font-size: 12.5px; color: var(--text); }
+  nav .tree-head.is-root { cursor: default; }
+  nav .tree-head.is-root .run-root { display: inline-flex; color: #4fa356; }
+  nav .tree-head.is-group { padding-left: 26px; }
   nav .tree-head:hover { background: var(--bg-elevated); }
   nav .tree-head.is-selected { background: var(--accent-soft); }
   nav .tree-head .caret { color: var(--text-faint); width: 10px; }
-  nav .item { grid-template-columns: 14px minmax(0, 1fr) auto; padding: 4px 10px 4px 26px; gap: 6px; border-left: none; }
+  /* A service: the leaf, its name, and beside the name, faint, the port it serves on — IntelliJ's Run Dashboard. */
+  nav .item { grid-template-columns: 16px minmax(0, 1fr) 18px; height: 24px; padding: 0 6px 0 58px; gap: 6px; border-left: none; align-items: center; }
   nav .item.is-selected { background: var(--accent-soft); }
-  nav .item .label .n { font-weight: 600; color: var(--text); }
+  nav .item .label { display: flex; align-items: baseline; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; }
+  /* Narrow, the port gives way before the name does. */
+  nav .item .label .n { flex: 0 1 auto; min-width: 3ch; font-weight: 400; color: var(--text); overflow: hidden; text-overflow: ellipsis; }
   nav .item .label .s { display: none; }
-  nav .item .port { color: #5a8fe8; font-size: 12px; font-family: inherit; }
+  nav .item .port { color: #5a8fe8; font-size: 12px; font-family: inherit; flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   nav .item .port.off { color: var(--text-faint); }
-  nav .item .glyph { display: inline-flex; color: #4fa356; }
+  nav .item .glyph { position: relative; display: inline-flex; color: #4fa356; }
   nav .item .glyph.busy { color: var(--warn, #d9a441); }
   nav .item .glyph.bad { color: var(--danger); }
-  nav .item .glyph.idle { color: #4fa356; opacity: 0.85; }
+  nav .item .glyph.idle { color: #6aa86f; opacity: 0.75; }
+  /* Running: a small green play mark on the leaf, as IntelliJ does. */
+  nav .item .glyph .live { position: absolute; right: -3px; bottom: -2px; width: 0; height: 0; border-left: 5px solid #4fa356; border-top: 3.5px solid transparent; border-bottom: 3.5px solid transparent; filter: drop-shadow(0 0 1px var(--bg)); }
+  nav .item .glyph.busy .live { border-left-color: var(--warn, #d9a441); }
   :root[data-theme='light'] nav .item .port { color: #2f6fd8; }
 
   /* The dashboard: every service, checked to be run together. */
@@ -311,7 +320,6 @@
   nav .adding-row.all { color: var(--accent); }
   nav .item .rm { width: 18px; height: 18px; opacity: 0; }
   nav .item:hover .rm { opacity: 0.8; }
-  nav .item { grid-template-columns: 14px minmax(0, 1fr) auto 18px; }
   nav > .bar { padding: 0 4px; min-height: 30px; }
   .dash { padding: 8px 14px; display: grid; gap: 2px; align-content: start; }
   .dash label { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: 4px; cursor: pointer; }
@@ -763,7 +771,8 @@
           : '<div class="adding-h">Every application here is in Services.</div>') +
         '</div>';
     }
-    html += '<div class="tree-head' + (state.selected === '__dash__' ? ' is-selected' : '') + '" data-dash="1"><span class="caret">▾</span>' + icon('spring', 15) + '<span>Spring Boot</span></div>';
+    html += '<div class="tree-head is-root"><span class="caret">▾</span><span class="run-root">' + icon('run', 14) + '</span><span>Run Dashboard</span></div>';
+    html += '<div class="tree-head is-group' + (state.selected === '__dash__' ? ' is-selected' : '') + '" data-dash="1"><span class="caret">▾</span>' + icon('spring', 15) + '<span>Spring Boot</span></div>';
     if (!listed.length) {
       html += '<div class="empty">No services yet. <b>+</b> adds the applications of this project you want here. Running one adds it too.</div>';
     }
@@ -772,14 +781,14 @@
       var run = runFor(app);
       var cls = run ? statusClass(run.status) : '';
       var port = run && run.port ? ':' + run.port + '/' : portLabel(app) + '/';
-      var glyph = run && cls === 'up' ? '<span class="glyph">' + icon('spring', 14) + '</span>'
-        : run && cls === 'busy' ? '<span class="glyph busy">' + icon('spring', 14) + '</span>'
-        : run && cls === 'bad' ? '<span class="glyph bad">' + icon('run', 14) + '</span>'
-        : '<span class="glyph idle">' + icon('run', 14) + '</span>';
+      var glyph = run && cls === 'up' ? '<span class="glyph">' + icon('spring', 14) + '<i class="live"></i></span>'
+        : run && cls === 'busy' ? '<span class="glyph busy">' + icon('spring', 14) + '<i class="live"></i></span>'
+        : run && cls === 'bad' ? '<span class="glyph bad">' + icon('spring', 14) + '</span>'
+        : '<span class="glyph idle">' + icon('spring', 14) + '</span>';
       html += '<div class="item' + (state.selected === app.dir ? ' is-selected' : '') + '" data-app="' + esc(app.dir) + '" title="' + esc(run ? statusWords(run) : relativeTo(state.root, app.dir)) + '">' +
         glyph +
-        '<span class="label"><span class="n">' + esc(app.name) + '</span><span class="s"></span></span>' +
-        '<span class="port' + (run && cls === 'up' ? '' : ' off') + '">' + esc(port.replace(/ (\w+)\/$/, '/ $1')) + '</span>' +
+        '<span class="label"><span class="n">' + esc(app.name) + '</span>' +
+        '<span class="port' + (run && cls === 'up' ? '' : ' off') + '">' + esc(port.replace(/ (\w+)\/$/, '/ $1')) + '</span></span>' +
         '<button class="ib rm" data-rm="' + esc(app.dir) + '" title="Remove from Services">' + icon('close', 12) + '</button></div>';
     }
     nav.innerHTML = html;

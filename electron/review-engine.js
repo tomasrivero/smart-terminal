@@ -820,8 +820,16 @@ class ReviewEngine {
     const required = [hold, refusal].some((one) => one?.reason === 'behind');
     if (!required && !said) return null;
     const viaForge = typeof this.forge.of(repo)?.updateBranch === 'function';
-    const how = viaForge ? 'forge' : repo.localPath && !/:/.test(String(pr.sourceBranch ?? '')) && !repo.movedTo ? 'clone' : null;
-    return { behind: true, required, how, styles: repo.provider === 'FORGEJO' ? ['merge', 'rebase'] : ['merge'], count: clone?.count > 0 ? clone.count : null };
+    const viaClone = Boolean(repo.localPath && !/:/.test(String(pr.sourceBranch ?? '')) && !repo.movedTo);
+    const how = viaForge ? 'forge' : viaClone ? 'clone' : null;
+    // Rebase: the forge's own on Forgejo; anywhere else, from the clone (a copy, pushed with a lease on the head).
+    const rebases = this.forgeRebases(repoId) || viaClone;
+    return { behind: true, required, how, styles: rebases ? ['merge', 'rebase'] : ['merge'], count: clone?.count > 0 ? clone.count : null };
+  }
+
+  /** Whether the forge itself rebases a branch on its target (Forgejo); elsewhere the clone does it. */
+  forgeRebases(repoId) {
+    return this.store.repo(repoId)?.provider === 'FORGEJO';
   }
 
   /** The branch was just brought up to date (or found so) on `headSha`: not offered again until a new head says otherwise. */
@@ -855,7 +863,7 @@ class ReviewEngine {
     const head = String(pr.headSha ?? '');
     const then = String(shas.source ?? '');
     if (!head || !then || !(head.startsWith(then) || then.startsWith(head))) return null;
-    return { count: shas.behind, target: pr.targetBranch ?? null, at: pr.conflictsAt ?? null };
+    return { count: shas.behind, target: pr.targetBranch ?? null, at: pr.conflictsAt ?? null, sync: shas.sync ?? null };
   }
 
   /**
@@ -2200,7 +2208,9 @@ class ReviewEngine {
      * Kept with the two shas it is about, so it goes stale with them.
      */
     const behind = paths === null ? null : await Promise.resolve().then(() => this.git.behindCount?.(repo.localPath, source, target)).catch(() => null);
-    return { paths, shas: Number.isInteger(behind) ? { target, source, behind } : { target, source } };
+    // And how it last took the target in — merged, rebased, or not since it was cut — so each pull request can say so.
+    const sync = paths === null ? null : await Promise.resolve().then(() => this.git.syncState?.(repo.localPath, source, target)).catch(() => null);
+    return { paths, shas: { target, source, ...(Number.isInteger(behind) ? { behind } : {}), ...(sync ? { sync } : {}) } };
   }
 
   /**

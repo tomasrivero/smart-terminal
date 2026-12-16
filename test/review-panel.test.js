@@ -1470,7 +1470,7 @@ test('a change elsewhere draws its check, and the state of its pull request with
 });
 
 test('a branch behind its target offers "Update the branch" (and "Rebase it" on Forgejo), held on it or not', () => {
-  const M = fromPanel(['esc', 'MERGE_REFUSAL_TITLES', 'heldTitle', 'AUTHOR_FIXES', 'mergeRefusalHtml', 'branchUpdateButtons', 'branchUpdateHtml']);
+  const M = fromPanel(['esc', 'MERGE_REFUSAL_TITLES', 'heldTitle', 'AUTHOR_FIXES', 'mergeRefusalHtml', 'branchUpdateButtons', 'syncWords', 'branchSyncHtml', 'branchUpdateHtml']);
   Object.assign(M, { busyAttr: () => '', prKey: (key) => key, isMe: () => false, shortName: (name) => String(name).split(' ')[0], when: () => 'now' });
   const view = (provider, update, refusal) => ({ repo: { provider }, pr: { author: 'Ana', state: 'OPEN', sourceBranch: 'feat/<x>', targetBranch: 'main', url: 'u' }, branchUpdate: update, mergeRefusal: refusal ?? null });
   const held = M.mergeRefusalHtml(view('GITHUB', { behind: true, required: true, how: 'forge', styles: ['merge'] }), { reason: 'behind', message: 'behind main', predicted: true });
@@ -1579,7 +1579,7 @@ test('"Fixes" lists every pull request with a fix still wanting something, the m
  * never offered where the merge can only be refused.
  */
 test('the merge card merges the head it was opened on: new commits while it is open take its Merge away', () => {
-  const M = fromPanel(['esc', 'MERGE_REFUSAL_TITLES', 'heldTitle', 'AUTHOR_FIXES', 'mergeRefusalHtml', 'branchUpdateButtons', 'branchUpdateHtml', 'autoMergeHtml', 'heldBanner', 'buildHolds', 'pendingWords', 'mergeSurelyRefused', 'FORGE_ENFORCED', 'mergeLabel', 'mergeButton', 'drawActionsRest', 'mergeHoldChips', 'mergeRefused']);
+  const M = fromPanel(['esc', 'MERGE_REFUSAL_TITLES', 'heldTitle', 'AUTHOR_FIXES', 'mergeRefusalHtml', 'branchUpdateButtons', 'syncWords', 'branchSyncHtml', 'branchUpdateHtml', 'autoMergeHtml', 'heldBanner', 'buildHolds', 'pendingWords', 'mergeSurelyRefused', 'FORGE_ENFORCED', 'mergeLabel', 'mergeButton', 'drawActionsRest', 'mergeHoldChips', 'mergeRefused']);
   Object.assign(M, {
     busyAttr: () => '', prKey: (k) => k, isMe: () => false, shortName: (n) => String(n).split(' ')[0], when: () => 'now',
     isOpen: () => false, edit: (k, d) => d, drawPrMigrations: () => '', forgeMergeHtml: () => '', foreseenHtml: () => '',
@@ -1617,7 +1617,7 @@ test('the merge card merges the head it was opened on: new commits while it is o
 });
 
 test('the merge area says each hold once, with its way out, and never offers a merge that can only be refused', () => {
-  const M = fromPanel(['esc', 'MERGE_REFUSAL_TITLES', 'heldTitle', 'AUTHOR_FIXES', 'mergeRefusalHtml', 'branchUpdateButtons', 'branchUpdateHtml', 'autoMergeHtml', 'heldBanner', 'buildHolds', 'pendingWords', 'mergeSurelyRefused', 'FORGE_ENFORCED', 'mergeLabel', 'mergeButton', 'drawActionsRest', 'mergeHoldChips']);
+  const M = fromPanel(['esc', 'MERGE_REFUSAL_TITLES', 'heldTitle', 'AUTHOR_FIXES', 'mergeRefusalHtml', 'branchUpdateButtons', 'syncWords', 'branchSyncHtml', 'branchUpdateHtml', 'autoMergeHtml', 'heldBanner', 'buildHolds', 'pendingWords', 'mergeSurelyRefused', 'FORGE_ENFORCED', 'mergeLabel', 'mergeButton', 'drawActionsRest', 'mergeHoldChips']);
   Object.assign(M, {
     busyAttr: () => '', prKey: (k) => k, isMe: () => false, shortName: (n) => String(n).split(' ')[0], when: () => 'now',
     isOpen: () => false, edit: (k, d) => d, drawPrMigrations: () => '', forgeMergeHtml: () => '', foreseenHtml: () => '',
@@ -1775,4 +1775,45 @@ test('a long repository list is paged, and a page past the end comes back inside
   R.state.repoPageSize = 25;
   assert.doesNotMatch(R.repoTable(repos), /Page \d of/, 'one page: no page buttons');
   assert.equal(R.repoTable(repos.slice(0, 5)).includes('repo-pager'), false, 'a short list has no pager at all');
+});
+
+test('the terminal button follows the pull request in front, and says what the app told it', async () => {
+  const T = fromPanel(['termKey', 'termHere', 'termButton', 'tellTermAt', 'noteTerm']);
+  const calls = [];
+  let answer = { ok: true, has: false, open: false };
+  T.host = { call: (name, args) => { calls.push([name, args]); return Promise.resolve(answer); } };
+  T.document = { querySelector: () => null };
+  T.state = { view: 'dashboard' };
+
+  // Off a pull request there is nothing to show, and the app is told so once.
+  T.tellTermAt();
+  T.tellTermAt();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['review.terminalAt', {}]]);
+
+  // On one: named by repository and number; the button offers to open a session.
+  Object.assign(T.state, { view: 'pr', repoId: 'r1', prId: 8 });
+  T.tellTermAt();
+  await new Promise((done) => setImmediate(done));
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[1])), ['review.terminalAt', { repoId: 'r1', prId: 8 }]);
+  assert.match(T.termButton(), /data-act="terminal"/);
+  assert.match(T.termButton(), /Open a Claude session on this pull request/);
+  assert.doesNotMatch(T.termButton(), / on"/);
+
+  // The app says it is open, then hidden with the session still there.
+  T.noteTerm({ key: 'r1#8', has: true, open: true });
+  assert.match(T.termButton(), /term-btn on"/);
+  T.noteTerm({ key: 'r1#8', has: true, open: false });
+  assert.match(T.termButton(), /still running/);
+
+  // Another pull request does not inherit it, even before the app has answered.
+  T.state.prId = 9;
+  assert.match(T.termButton(), /Open a Claude session/);
+  answer = { ok: true, has: true, open: true };
+  T.tellTermAt();
+  await new Promise((done) => setImmediate(done));
+  assert.match(T.termButton(), /term-btn on"/);
+  // An answer that arrives after moving on is not taken for the pull request now in front.
+  T.noteTerm({ key: 'r1#8', has: true, open: true });
+  T.state.prId = 10;
+  assert.doesNotMatch(T.termButton(), / on"/);
 });

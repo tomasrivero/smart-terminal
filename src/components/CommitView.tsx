@@ -1,4 +1,6 @@
 import { DIFF_TAB } from '../state/types';
+import { usePartialCommit } from '../lib/partialCommit';
+import { partialText } from '../lib/lineDiff';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { asFilePanel, useStore } from '../state/store';
 import type { GitFile } from '../global';
@@ -142,6 +144,7 @@ const MESSAGE_HEIGHT_KEY = 'commit-message-height';
 
 export function CommitView({ panelId }: { panelId: string }) {
   // How tall the message box is: dragged from the top edge of the commit area, and remembered.
+  const partial = usePartialCommit((s) => s.excluded);
   const [messageHeight, setMessageHeight] = useState(() => Number(localStorage.getItem(MESSAGE_HEIGHT_KEY)) || 90);
   const messageRef = useRef<HTMLTextAreaElement>(null);
   const startMessageResize = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -251,6 +254,26 @@ export function CommitView({ panelId }: { panelId: string }) {
         if (others.length) await window.api.git.call('unstage', repo, { paths: others });
         const staged = (await window.api.git.call('stage', repo, { paths: files.map((file) => file.path) })) as { ok: boolean; error?: string };
         if (!staged.ok) throw new Error(`${repoName(repo)}: ${staged.error ?? 'could not stage'}`);
+        // Changes unticked in the diff stay out: those files go in as their current version with them put back.
+        const left = usePartialCommit.getState().excluded;
+        let whole = files.length;
+        for (const file of files) {
+          const absolute = `${repo}/${file.path}`;
+          if (!left[absolute]?.length) continue;
+          const head = (await window.api.git.call('show-file', repo, { file: absolute })) as { ok: boolean; text?: string };
+          const now = useStore.getState().buffers[absolute]?.text ?? (await window.api.files.read(absolute)).text ?? '';
+          if (!head.ok) throw new Error(`${repoName(repo)}: could not read ${file.path} as HEAD has it`);
+          const part = partialText(head.text ?? '', now, left[absolute]);
+          if (part === (head.text ?? '')) {
+            // Every change of it left out: it is not in this commit at all.
+            await window.api.git.call('unstage', repo, { paths: [file.path] });
+            whole -= 1;
+            continue;
+          }
+          const put = (await window.api.git.call('stage-content', repo, { file: absolute, text: part })) as { ok: boolean; error?: string };
+          if (!put.ok) throw new Error(`${repoName(repo)}: ${put.error ?? `could not stage part of ${file.path}`}`);
+        }
+        if (!whole) throw new Error(`${repoName(repo)}: every change is unticked in the diff, so there is nothing to commit.`);
         const made = (await window.api.git.call('commit', repo, { message: message.trim(), amend })) as { ok: boolean; error?: string };
         if (!made.ok) throw new Error(`${repoName(repo)}: ${made.error ?? 'the commit failed'}`);
         if (push) {
@@ -259,6 +282,7 @@ export function CommitView({ panelId }: { panelId: string }) {
         }
         done.push(repoName(repo));
       }
+      usePartialCommit.getState().clear(plan.flatMap(({ repo, files }) => files.map((file) => `${repo}/${file.path}`)));
       rememberMessage(message.trim());
       setNote({ text: `${push ? 'Committed and pushed' : 'Committed'} in ${done.join(', ')}.`, good: true });
       setMessage('');
@@ -441,6 +465,7 @@ export function CommitView({ panelId }: { panelId: string }) {
                                 <FileIcon name={file.name} isDirectory={false} style="colour" />
                                 <span className={`cv-file ${letterClass(file)}`}>{file.name}</span>
                                 {dir === null && file.dir && <span className="cv-dir">{file.dir}</span>}
+                                {partial[file.absolute]?.length ? <span className="cv-partial" title="Some of its changes are unticked in the diff: only the ticked ones are committed">partial</span> : null}
                               </div>
                             ))}
                         </div>

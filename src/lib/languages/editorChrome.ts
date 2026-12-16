@@ -470,11 +470,12 @@ function selectLineAt(view: EditorView, line: { from: number }, event: Event) {
   const clicked = doc.lineAt(line.from);
   const end = clicked.number < doc.lines ? doc.line(clicked.number + 1).from : clicked.to;
   const anchor = view.state.selection.main.anchor;
+  // The caret stays on the line clicked: a selection ending at the next line's start put it (and its highlight) one line down.
   const range = mouse.shiftKey
     ? anchor <= clicked.from
-      ? EditorSelection.range(doc.lineAt(anchor).from, end)
+      ? EditorSelection.range(doc.lineAt(anchor).from, clicked.to)
       : EditorSelection.range(doc.lineAt(anchor).number < doc.lines ? doc.line(doc.lineAt(anchor).number + 1).from : doc.length, clicked.from)
-    : EditorSelection.range(clicked.from, end);
+    : EditorSelection.range(end, clicked.from);
   view.dispatch({ selection: range, userEvent: 'select.pointer' });
   view.focus();
   mouse.preventDefault();

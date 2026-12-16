@@ -645,6 +645,29 @@ async function showFile(root, { file = null, rev = 'HEAD' } = {}) {
   return { ok: true, text: read.stdout, missing: false, sha: sha.stdout.trim() };
 }
 
+/**
+ * Stage a file as the given text rather than as it is on disk: a commit of
+ * part of a file's changes (the diff's checkboxes). The text goes into git as a
+ * blob and the index points at it; the file on disk is not touched.
+ */
+async function stageContent(root, { file = null, text = '' } = {}) {
+  if (!file) return { ok: false, error: 'No file.' };
+  const relative = String(file).startsWith(`${root}/`) ? String(file).slice(root.length + 1) : String(file);
+  if (!inside(root, path.join(root, relative))) return { ok: false, error: 'That file is not in this repository.' };
+  const sha = await new Promise((resolve) => {
+    const child = execFile('git', ['-c', 'color.ui=false', 'hash-object', '-w', '--stdin', '--path', relative], { cwd: root, windowsHide: true }, (error, stdout, stderr) =>
+      resolve(error ? { ok: false, error: String(stderr || error.message).trim() } : { ok: true, sha: String(stdout).trim() }),
+    );
+    child.stdin.end(String(text));
+  });
+  if (!sha.ok) return sha;
+  // The mode the file already has (an executable stays executable); a new file is a plain one.
+  const listed = await run(root, ['ls-files', '-s', '--', relative]);
+  const mode = (listed.ok && /^(\d{6}) /.exec(listed.stdout)?.[1]) || '100644';
+  const updated = await run(root, ['update-index', '--add', '--cacheinfo', `${mode},${sha.sha},${relative}`]);
+  return updated.ok ? { ok: true } : { ok: false, error: updated.error };
+}
+
 // --- the verbs -------------------------------------------------------------
 
 /**
@@ -882,6 +905,7 @@ module.exports = {
   head,
   diff,
   showFile,
+  stageContent,
   stage,
   unstage,
   commit,

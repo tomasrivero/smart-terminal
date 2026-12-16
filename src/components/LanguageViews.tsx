@@ -1,4 +1,7 @@
 import { showBuild } from '../lib/toolDock';
+import { rememberBuild, useModuleBuild } from '../lib/buildStatus';
+import { BuildMark } from './BuildMark';
+import { FileIcon } from '../lib/fileIcons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Popover } from './Popover';
 import type { BuildAction, DirEntry, GitFile, IconSpec, WorkbenchContributions } from '../global';
@@ -640,11 +643,14 @@ function ViewRow({
   // A module row knows it is a module once its build file has been seen: that is what its menu offers.
   useMarkers(node.path ?? '', Boolean(node.path && (node.isDirectory || node.children)), markerNames);
   const style = useStore((s) => s.settings.codeStyle);
+  const iconStyle = useStore((s) => s.settings.fileIcons);
   const described = useDescribed(node.path ?? '', Boolean(node.describe && node.path && style.explorerContent));
   const look = node.describe ? describedLook(workbench, described) : null;
   const icon = look?.icon ?? iconById(workbench, node.icon) ?? (node.isDirectory || node.children ? iconById(workbench, 'java-package') ?? iconById(workbench, 'folder') : null);
   const overlay = badgeOverlay(look?.badges);
   const hasChildren = Boolean(node.children && node.children.length);
+  // The module's newest build, beside its name: as IntelliJ's Build window tells it, without having to look there.
+  const moduleBuild = useModuleBuild(node.isDirectory || node.children ? node.path : null);
   return (
     <div
       className={`files-row is-view-row${selected ? ' is-open' : ''}`}
@@ -663,8 +669,16 @@ function ViewRow({
       ) : (
         <span className="files-chevron" />
       )}
-      {icon ? <CodeIcon spec={overlay && !icon.overlay ? { ...icon, overlay } : icon} open={open} /> : <span style={{ width: 14 }} />}
-      <span className="files-name">{look?.label ?? node.label}</span>
+      {icon ? (
+        <CodeIcon spec={overlay && !icon.overlay ? { ...icon, overlay } : icon} open={open} />
+      ) : !node.children && node.path ? (
+        // A plain file: the icon the Files view gives it, so a resource is not a blank in the tree.
+        <FileIcon name={node.label} isDirectory={false} style={iconStyle === 'none' ? 'colour' : iconStyle} size={14} />
+      ) : (
+        <span style={{ width: 14 }} />
+      )}
+      <span className={`files-name${!node.children && node.path ? ' is-file' : ''}`}>{look?.label ?? node.label}</span>
+      {(node.isDirectory || node.children) && <BuildMark task={moduleBuild} />}
       {node.detail && <span className="files-hint">{node.detail}</span>}
       {look && (look.errors ?? 0) > 0 && <span className="files-errors" title="Errors in this file">{look.errors}</span>}
     </div>
@@ -791,7 +805,7 @@ export interface ContributedBuild {
  * words checked by `buildCommand`, in the terminal docked under the folder —
  * where IntelliJ's Build and Run windows are, and where somebody looks for it.
  */
-export async function runContributedBuild(panelId: string, build: ContributedBuild): Promise<string | null> {
+export async function runContributedBuild(panelId: string, build: ContributedBuild, module?: string): Promise<string | null> {
   let run: { command: string; cwd: string; title: string };
   try {
     run = buildCommand({
@@ -815,6 +829,8 @@ export async function runContributedBuild(panelId: string, build: ContributedBui
     reload: Boolean(build.reload),
   });
   if (!started.ok) return started.error ?? 'The build could not be started.';
+  // Marked on the module it was asked for, green or red when it ends.
+  if (started.task) rememberBuild(started.task.id, { panelId, module: module ?? build.dir ?? build.root });
   // In sight, as IntelliJ's Build window: its progress and errors at the foot of the folder.
   showBuild(panelId);
   return null;
@@ -836,7 +852,7 @@ export async function runDeclaredBuild(action: BuildAction, entry: DirEntry, pan
     rootPom: root ? await read(`${root}/${file}`) : undefined,
   });
   if ('error' in resolved) return resolved.error;
-  return runContributedBuild(panelId, { ...resolved, title: title ?? resolved.title });
+  return runContributedBuild(panelId, { ...resolved, title: title ?? resolved.title }, dir);
 }
 
 /** A line in the terminal docked under a files panel, opening it first when it is shut. */
@@ -965,7 +981,7 @@ export async function runContributed(
   }
   if (!answer) return 'The extension had nothing to do here.';
   if (answer.error) return answer.error;
-  if (answer.build) return runContributedBuild(panelId, answer.build);
+  if (answer.build) return runContributedBuild(panelId, answer.build, dir);
   if (answer.clipboard !== undefined) {
     await navigator.clipboard.writeText(answer.clipboard);
     return null;

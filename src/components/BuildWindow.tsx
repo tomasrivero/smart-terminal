@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BuildTask } from '../global';
 import { asFilePanel, useStore } from '../state/store';
 import { revealLine } from '../lib/editorReveal';
+import { belongsTo, rememberBuild, useBuildStatus } from '../lib/buildStatus';
 
 /*
  * IntelliJ's Build window, docked at the foot of a folder: the builds run on
@@ -22,7 +23,6 @@ export function locationIn(line: string): { file: string; line: number; column: 
   return { file: match[1], line: row, column: column ? Number(column) : null, at: match.index, length: match[0].length };
 }
 
-const inProject = (task: BuildTask, root: string) => Boolean(root) && (task.cwd === root || task.cwd.startsWith(`${root}/`) || root.startsWith(`${task.cwd}/`));
 
 function seconds(task: BuildTask, now: number) {
   const ms = (task.endedAt ?? now) - task.startedAt;
@@ -32,6 +32,7 @@ function seconds(task: BuildTask, now: number) {
 export function BuildWindow({ panelId, actions }: { panelId: string; actions?: React.ReactNode }) {
   const root = useStore((s) => asFilePanel(s.panels[panelId])?.root ?? '');
   const [tasks, setTasks] = useState<BuildTask[]>([]);
+  const origins = useBuildStatus((s) => s.origins);
   const [picked, setPicked] = useState<string | null>(null);
   const [lines, setLines] = useState<string[]>([]);
   const [now, setNow] = useState(Date.now());
@@ -49,7 +50,7 @@ export function BuildWindow({ panelId, actions }: { panelId: string; actions?: R
     });
   }, []);
 
-  const mine = useMemo(() => tasks.filter((task) => inProject(task, root)).sort((a, b) => b.startedAt - a.startedAt), [tasks, root]);
+  const mine = useMemo(() => tasks.filter((task) => belongsTo(task, root, panelId)).sort((a, b) => b.startedAt - a.startedAt), [tasks, root, panelId, origins]);
   // The newest build is the one shown, until another is picked; a new one taking over when it starts.
   const newest = mine[0]?.id ?? null;
   const lastNewest = useRef<string | null>(null);
@@ -96,6 +97,8 @@ export function BuildWindow({ panelId, actions }: { panelId: string; actions?: R
     const [word, ...args] = task.command.split(' ');
     const tool = word === 'gradle' ? 'gradle' : 'mvn';
     void window.api.tasks.start({ tool, args, cwd: task.cwd, title: task.title }).then((answer) => {
+      const origin = useBuildStatus.getState().origins[task.id];
+      if (answer.ok && answer.task && origin) rememberBuild(answer.task.id, origin);
       if (!answer.ok) setLines((prev) => [...prev, `[app] ${answer.error ?? 'It could not start again.'}`]);
     });
   };

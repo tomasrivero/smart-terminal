@@ -812,7 +812,7 @@ function LookSection() {
             setDraftAccent(null);
             updateSettings({
               theme: 'system',
-              darkTheme: 'midnight',
+              darkTheme: 'intellij-dark',
               lightTheme: 'paper',
               accent: null,
               uiScale: 1,

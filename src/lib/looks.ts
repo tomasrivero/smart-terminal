@@ -44,6 +44,32 @@ type ThemeTokens = {
 
 export const INTERFACE_THEMES: InterfaceTheme[] = [
   {
+    // IntelliJ's New UI dark: the navigation and tool windows a lighter grey than the editor, and the
+    // editor dark without being black.
+    id: 'intellij-dark',
+    name: 'IntelliJ Dark',
+    mode: 'dark',
+    palette: 'intellij-dark',
+    tokens: {
+      bg: '#1e1f22',
+      'bg-panel': '#2b2d30',
+      'bg-elevated': '#393b40',
+      'bg-input': '#1e1f22',
+      border: '#393b40',
+      'border-strong': '#4e5157',
+      text: '#dfe1e5',
+      'text-dim': '#a8abb2',
+      'text-faint': '#6f737a',
+      accent: '#548af7',
+      danger: '#f75464',
+      ok: '#5fb865',
+      warn: '#f2c55c',
+      info: '#56a8f5',
+      violet: '#c77dbb',
+      'on-accent': '#ffffff',
+    },
+  },
+  {
     id: 'midnight',
     name: 'Midnight',
     mode: 'dark',

@@ -16,6 +16,35 @@ export interface TerminalPalette {
  */
 export const PALETTES: TerminalPalette[] = [
   {
+    // IntelliJ's New UI dark terminal: the editor's grey, not black.
+    id: 'intellij-dark',
+    name: 'IntelliJ Dark',
+    mode: 'dark',
+    theme: {
+      background: '#1e1f22',
+      foreground: '#bcbec4',
+      cursor: '#ced0d6',
+      cursorAccent: '#1e1f22',
+      selectionBackground: '#214283',
+      black: '#2b2d30',
+      red: '#f75464',
+      green: '#6aab73',
+      yellow: '#e5c07b',
+      blue: '#56a8f5',
+      magenta: '#c77dbb',
+      cyan: '#2aacb8',
+      white: '#bcbec4',
+      brightBlack: '#7a7e85',
+      brightRed: '#fa6675',
+      brightGreen: '#8bc78f',
+      brightYellow: '#f2c55c',
+      brightBlue: '#7ab9f8',
+      brightMagenta: '#d69ad0',
+      brightCyan: '#4fc6d1',
+      brightWhite: '#dfe1e5',
+    },
+  },
+  {
     id: 'midnight',
     name: 'Midnight',
     mode: 'dark',

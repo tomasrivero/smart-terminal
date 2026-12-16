@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { useProjectBuild } from '../lib/buildStatus';
+import { buildWords, useMarked } from './BuildMark';
 import { asFilePanel, useStore } from '../state/store';
 import { Popover } from './Popover';
 import { useIsBuildProject } from './LanguageViews';
@@ -223,6 +225,9 @@ export function ToolWindowButtons({ panelId }: { panelId: string }) {
     const own = asFilePanel(s.panels[panelId]);
     return !own?.buildOpen ? 'closed' : own.dockShown === DOCK_BUILD ? 'front' : 'aside';
   });
+  // The project's newest build, on the button: blue while it runs, then green or red.
+  const buildRoot = useStore((s) => asFilePanel(s.panels[panelId])?.root ?? null);
+  const lastBuild = useMarked(useProjectBuild(buildRoot, panelId));
   const git = useStore((s) => {
     if (gitOut) return workbenchState(s, gitOut);
     const own = asFilePanel(s.panels[panelId]);
@@ -255,9 +260,10 @@ export function ToolWindowButtons({ panelId }: { panelId: string }) {
             </button>
           );
         })}
-      <button className={`activity tool-window is-${build}`} data-tip={`Build${build === 'aside' ? ' — set aside, click to bring back' : build === 'front' ? ' — click to set aside' : ' — this project\'s builds and their output'}`} aria-label="Build" aria-pressed={build === 'front'} disabled={!files} onClick={() => toggleDockBuild(files)}>
+      <button className={`activity tool-window is-${build}`} data-tip={lastBuild ? buildWords(lastBuild) : `Build${build === 'aside' ? ' — set aside, click to bring back' : build === 'front' ? ' — click to set aside' : ' — this project\'s builds and their output'}`} aria-label="Build" aria-pressed={build === 'front'} disabled={!files} onClick={() => toggleDockBuild(files)}>
         {BUILD_ICON}
         <span className="tool-window-label">Build</span>
+        {lastBuild && <span className={`tool-window-badge is-build-${lastBuild.status}`} aria-label={buildWords(lastBuild)} />}
       </button>
       <button className={`activity tool-window is-${terminal}`} data-tip={`Terminal${terminal === 'aside' ? ' — set aside, click to bring back' : terminal === 'front' ? ' — click to set aside' : ' — in the folder'}`} aria-label="Terminal" aria-pressed={terminal === 'front'} disabled={!files} onClick={() => (terminalOut ? toggleOut({ id: terminalOut }, files) : void toggleDockTerminal(files))}>
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
@@ -493,6 +499,8 @@ export function ToolDock({ panelId }: { panelId: string }) {
   });
   const gitOpen = useStore((s) => Boolean(asFilePanel(s.panels[panelId])?.gitOpen));
   const buildOpen = useStore((s) => Boolean(asFilePanel(s.panels[panelId])?.buildOpen));
+  const dockRoot = useStore((s) => asFilePanel(s.panels[panelId])?.root ?? null);
+  const dockBuild = useMarked(useProjectBuild(dockRoot, panelId));
   const box = useRef<HTMLDivElement>(null);
   // The folder's terminal is a tab like the others, after them.
   const live = [...tools.filter((id) => useStore.getState().panels[id]), ...(buildOpen ? [DOCK_BUILD] : []), ...(terminalId ? [DOCK_TERMINAL] : []), ...(gitOpen ? [DOCK_GIT] : [])];
@@ -537,7 +545,7 @@ export function ToolDock({ panelId }: { panelId: string }) {
       {!alone && (
       <div className="tool-dock-head" role="tablist" aria-label="Tool windows">
         {live.map((id) => (
-          <div key={id} role="tab" tabIndex={0} aria-selected={id === shown} className={`tool-dock-tab${id === shown ? ' is-on' : ''}`} onClick={() => showDocked(panelId, id)} onKeyDown={(event) => event.key === 'Enter' && showDocked(panelId, id)}>
+          <div key={id} role="tab" tabIndex={0} aria-selected={id === shown} className={`tool-dock-tab${id === shown ? ' is-on' : ''}${id === DOCK_BUILD && dockBuild ? ` is-build-${dockBuild.status}` : ''}`} onClick={() => showDocked(panelId, id)} onKeyDown={(event) => event.key === 'Enter' && showDocked(panelId, id)}>
             {tabIcon(id === DOCK_TERMINAL ? 'terminal' : id === DOCK_GIT ? 'git' : id === DOCK_BUILD ? 'build' : kindOf(id))}
             <span className="tool-dock-tab-name">{nameOf(id)}</span>
             <button className="tool-dock-x" aria-label={`Close ${nameOf(id)}`} title="Close" onClick={(event) => { event.stopPropagation(); close(id); }}>

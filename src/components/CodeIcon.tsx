@@ -121,6 +121,16 @@ export function CodeIcon({ spec, size = 14, open = false, title }: { spec: IconS
         />
       );
       break;
+    case 'spring':
+      // Spring Boot's leaf with a power sign: a configuration file it reads.
+      body = (
+        <>
+          <path d="M14.6 1.4C9.2 1.2 2.4 3 1.6 9.4c-.3 2.4.8 4.4 2.6 5.2 1.9.9 4.6.6 6.6-.9 3.3-2.5 4.4-7.4 3.8-12.3z" fill={colour} />
+          <path d="M8.1 5.4v3.3" stroke="var(--code-icon-ink, #fff)" strokeWidth="1.5" strokeLinecap="round" />
+          <path d="M5.9 6.6a3.1 3.1 0 1 0 4.4 0" fill="none" stroke="var(--code-icon-ink, #fff)" strokeWidth="1.4" strokeLinecap="round" />
+        </>
+      );
+      break;
     case 'info':
       body = (
         <>

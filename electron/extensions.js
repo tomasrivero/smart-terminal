@@ -578,7 +578,7 @@ function cleanBuildAction(action) {
 }
 
 /** Shapes the app draws an icon in. A fixed vocabulary, for the same reason panel icons are. */
-const ICON_SHAPES = ['circle', 'square', 'rounded', 'diamond', 'hexagon', 'file', 'folder', 'package', 'cube', 'stack', 'gear', 'info', 'library'];
+const ICON_SHAPES = ['circle', 'square', 'rounded', 'diamond', 'hexagon', 'file', 'folder', 'package', 'cube', 'stack', 'gear', 'info', 'library', 'spring'];
 const ICON_OVERLAYS = ['test', 'main', 'lock', 'dot', 'error', 'sealed', 'final', 'deprecated', 'source', 'resources'];
 /** SVG path data and nothing else: no way to smuggle markup in through an icon. */
 const PATH_DATA = /^[MmLlHhVvCcSsQqTtAaZz0-9 .,\-eE]{1,2000}$/;

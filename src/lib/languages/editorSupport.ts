@@ -1,6 +1,7 @@
 import { EditorState, StateEffect, StateField, RangeSetBuilder, Prec, type Extension, type Text } from '@codemirror/state';
 import { Decoration, EditorView, GutterMarker, ViewPlugin, gutter, hoverTooltip, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { RangeSet } from '@codemirror/state';
+import { bracketFoldAt, foldMarker } from '../bracketFold';
 import { foldService, indentService, getIndentUnit, codeFolding, foldGutter, foldKeymap, indentUnit, foldAll, unfoldAll } from '@codemirror/language';
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, snippetCompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
 import { setDiagnostics, lintGutter, lintKeymap, type Diagnostic } from '@codemirror/lint';
@@ -171,6 +172,14 @@ const foldField = StateField.define<Array<{ from: number; to: number }>>({
   },
 });
 
+/** The document's text, made once per version rather than once per visible line the gutter asks about. */
+const texts = new WeakMap<object, string>();
+function textOf(doc: { toString(): string }) {
+  let text = texts.get(doc);
+  if (text === undefined) texts.set(doc, (text = doc.toString()));
+  return text;
+}
+
 /** A fold that starts on this line: the provider's, or failing that, a bracket left open at its end. */
 const providerFolds = foldService.of((state, lineStart, lineEnd) => {
   const ranges = state.field(foldField, false) ?? [];
@@ -180,7 +189,9 @@ const providerFolds = foldService.of((state, lineStart, lineEnd) => {
     if (state.doc.lineAt(range.to).number === state.doc.lineAt(range.from).number) continue;
     if (!best || range.to > best.to) best = range;
   }
-  return best;
+  if (best) return best;
+  // The language said nothing about this line: the block its brackets open, or the comment it starts.
+  return bracketFoldAt(textOf(state.doc), lineStart, lineEnd);
 });
 
 /* --- references under the caret ----------------------------------------- */
@@ -759,7 +770,7 @@ export function languageSupport(options: SupportOptions): Extension {
   ];
 
   if (options.look().folding) {
-    extensions.push(providerFolds, codeFolding({ placeholderText: '⋯' }), foldGutter({ openText: '⌄', closedText: '›' }));
+    extensions.push(providerFolds, codeFolding({ placeholderText: '⋯' }), foldGutter({ markerDOM: foldMarker }));
   }
   if (options.look().diagnostics && can('diagnostics')) extensions.push(lintGutter());
   if (options.run) extensions.push(runGutter(options.run));

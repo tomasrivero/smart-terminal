@@ -28,6 +28,7 @@ import { languageFor as extensionLanguageFor, onLanguageRules } from '../lib/lan
 import { languageSupport, indentGuides, flash, minimalChange } from '../lib/languages/editorSupport';
 import { editorChrome } from '../lib/languages/editorChrome';
 import { xmlFolding } from '../lib/xmlFolding';
+import { foldMarker } from '../lib/bracketFold';
 import { settingsFor } from '../lib/languages/config';
 
 /**
@@ -385,7 +386,7 @@ export function languageExtensions(
   }
   const builtIn = builtInLanguage(path);
   const folding = useStore.getState().settings.codeStyle.folding && builtIn.length
-    ? [codeFolding({ placeholderText: '⋯' }), foldGutter({ openText: '⌄', closedText: '›' })]
+    ? [codeFolding({ placeholderText: '⋯' }), foldGutter({ markerDOM: foldMarker })]
     : [];
   return [...builtIn, ...folding, closeBrackets()];
 }

@@ -9,7 +9,7 @@ import { openServices } from '../lib/languages/services';
 import { frontFilesPanel } from '../lib/fileActions';
 import { showDebugPanel, useDebug } from '../lib/debug';
 import { toolPanelOf, useUsages } from '../lib/usages';
-import { DOCK_GIT, DOCK_TERMINAL, closeDockGit, closeDockTerminal, gitWindowOf, toggleDockGit, undockGit, undockTerminal, closeDocked, dockOwner, placeTool, showDocked, toggleDockTerminal, toggleDocked, undockTool } from '../lib/toolDock';
+import { dockTool, hasDock, DOCK_GIT, DOCK_TERMINAL, closeDockGit, closeDockTerminal, gitWindowOf, toggleDockGit, undockGit, undockTerminal, closeDocked, dockOwner, placeTool, showDocked, toggleDockTerminal, toggleDocked, undockTool } from '../lib/toolDock';
 import { TerminalSlot } from './TerminalSlot';
 import { GitPanel } from './GitPanel';
 import { CopyOutput, TerminalName } from './FilesPanel';
@@ -87,6 +87,11 @@ function toggle(tool: Tool, files: string | null = frontFilesPanel()) {
   const panel = panelOf(tool, files);
   // Docked in a folder's strip: brought to its front, or the strip folded when it already is.
   const owner = panel ? dockOwner(panel.id) : null;
+  // Docked in another folder open on the same project: brought into this one, in front, rather than toggled out of sight.
+  if (panel && owner && files && owner !== files && hasDock(files)) {
+    dockTool(files, panel.id);
+    return;
+  }
   if (panel && owner) {
     toggleDocked(owner, panel.id);
     return;
@@ -179,6 +184,8 @@ export function ToolWindowButtons({ panelId }: { panelId: string }) {
         const panel = panelOf(tool, panelId, s);
         if (!panel) return 'closed';
         const owner = dockOwner(panel.id, s);
+        // Docked in another folder on the same project: not in front here, whatever it is there.
+        if (owner && owner !== panelId) return 'aside';
         if (owner) return asFilePanel(s.panels[owner])?.dockShown === panel.id ? 'front' : 'aside';
         if (s.minimized.some((entry) => entry.sessionId === panel.id)) return 'aside';
         const leaf = allLeaves(s.layout).find((one) => one.tabs.includes(panel.id));

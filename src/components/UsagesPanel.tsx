@@ -460,8 +460,11 @@ function EmptyFind() {
   );
 }
 
-export function UsagesPanel() {
-  const { searches, active, setActive, close } = useUsages();
+export function UsagesPanel({ panelId }: { panelId: string }) {
+  const { searches: all, active, setActive, close } = useUsages();
+  // This project's searches; a Find window opened from no folder shows them all.
+  const root = useStore((s) => (s.panels[panelId]?.kind === 'usages' ? (s.panels[panelId] as { root?: string }).root ?? '' : ''));
+  const searches = useMemo(() => (root ? all.filter((one) => one.root === root) : all), [all, root]);
   const current = searches.find((one) => one.id === active) ?? searches[searches.length - 1] ?? null;
   return (
     <div className="us-panel">

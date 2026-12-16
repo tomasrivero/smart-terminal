@@ -24,7 +24,7 @@ import { CodeIcon } from './CodeIcon';
 import { MkHeading, MkItem, MkMenu, MkSep, MkSub } from './MenuKit';
 import { findUsages } from '../lib/usages';
 import { MARK_COLOR, MARK_LABEL, excludedGlobs, isBuildFile, markFolder, openAsProject, openProjectInPanel, openProjectStructure, pickAndOpenProject, useFolderMark } from '../lib/projectStructure';
-import { CodeAssistanceButton } from './ToolWindows';
+import { CodeAssistanceButton, CodeStripe } from './ToolWindows';
 import { canDiagram } from './ClassDiagram';
 import {
   canReference,
@@ -300,6 +300,8 @@ export function FilesPanel({ panelId }: { panelId: string }) {
 
   return (
     <div className="files-panel">
+      {/* IntelliJ's tool window stripe, this folder's own: left of its tree, when it is code. */}
+      <CodeStripe panelId={panelId} />
       {/* The tree never moves, whatever is open on the right. */}
       {!panel.treeHidden && (
       <div

@@ -15,7 +15,6 @@ import { ProjectStructureDialog } from './components/ProjectStructureDialog';
 import { openProjectStructure } from './lib/projectStructure';
 import { frontFilesPanel } from './lib/fileActions';
 import { asFilePanel as asFiles } from './state/store';
-import { CodeRail } from './components/ToolWindows';
 import { goToDeclarationInFocusedEditor } from './lib/languages/editorSupport';
 import { findLeaf } from './state/layout';
 import { GIT_TAB } from './state/types';
@@ -186,14 +185,11 @@ export function App() {
       <DiffDialog />
       <ProjectStructureDialog />
       <div className="workbench">
-        {settings.sidebarVisible ? (
+        {settings.sidebarVisible && (
           <>
             <Sidebar />
             <SidebarResizer />
           </>
-        ) : (
-          // The sidebar folded away still leaves the tool windows' stripe — over code only.
-          <CodeRail />
         )}
         <main className="grid">
           {ready ? (

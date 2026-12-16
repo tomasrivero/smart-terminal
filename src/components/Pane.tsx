@@ -439,9 +439,9 @@ export function Pane({ leaf }: { leaf: LeafNode }) {
           ) : activePanelKind === 'settings' ? (
             <SettingsTab key={leaf.active} />
           ) : activePanelKind === 'usages' ? (
-            <UsagesPanel key={leaf.active} />
+            <UsagesPanel key={leaf.active} panelId={leaf.active} />
           ) : activePanelKind === 'debug' ? (
-            <DebugPanel key={leaf.active} />
+            <DebugPanel key={leaf.active} panelId={leaf.active} />
           ) : (
             <FilesPanel key={leaf.active} panelId={leaf.active} />
           )

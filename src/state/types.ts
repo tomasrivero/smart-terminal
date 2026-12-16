@@ -349,12 +349,16 @@ export interface SettingsPanel {
 export interface UsagesPanel {
   id: string;
   kind: 'usages';
+  /** The project it searches: each folder with code has a Find window of its own. */
+  root?: string;
 }
 
 /** The Debug window: the stack, the variables and the controls of a stopped program. */
 export interface DebugPanel {
   id: string;
   kind: 'debug';
+  /** The project it debugs: each folder with code has a Debug window of its own. */
+  root?: string;
 }
 
 /** What a section can hold besides a terminal. */

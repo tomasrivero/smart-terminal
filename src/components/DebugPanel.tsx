@@ -24,7 +24,7 @@ function shortClass(name: string) {
   return name.split('.').pop() ?? name;
 }
 
-export function DebugPanel() {
+export function DebugPanel(_props: { panelId: string }) {
   const { paused, frames, frame, variables, note, sessions, evaluations, log, breakpoints } = useDebug();
   const [expr, setExpr] = useState('');
   const [open, setOpen] = useState<Set<string>>(new Set());

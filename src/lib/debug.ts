@@ -4,6 +4,7 @@ import { asFilePanel, useStore } from '../state/store';
 import { allLeaves, leafOfTab } from '../state/layout';
 import { clientFor, hasCapability, languageFor, languageRules } from './languages/host';
 import { revealLine } from './editorReveal';
+import { toolPanelOf } from './usages';
 
 /*
  * Breakpoints and the debugger, on the renderer's side.
@@ -181,18 +182,19 @@ function filesPanelFor(path: string): string | null {
 /** Show the Debug window under the folder, opening it the first time. */
 export function showDebugPanel(filesPanelId: string | null) {
   const store = useStore.getState();
-  const existing = Object.values(store.panels).find((panel) => panel.kind === 'debug');
+  const root = filesPanelId ? asFilePanel(store.panels[filesPanelId])?.root ?? '' : '';
+  const existing = toolPanelOf(store.panels, 'debug', root);
   if (existing && allLeaves(store.layout).some((leaf) => leaf.tabs.includes(existing.id))) {
     const leaf = leafOfTab(store.layout, existing.id);
     if (leaf) store.focusPanel(leaf.id, existing.id);
     return;
   }
-  store.openToolPanel('debug');
+  store.openToolPanel('debug', root || undefined);
   const after = useStore.getState();
-  const opened = Object.values(after.panels).find((panel) => panel.kind === 'debug');
+  const opened = toolPanelOf(after.panels, 'debug', root);
   const filesLeaf = filesPanelId ? leafOfTab(after.layout, filesPanelId) : null;
   // Beside Services when it is open, the way IntelliJ stacks its bottom windows; under the folder otherwise.
-  const services = Object.values(after.panels).find((panel) => panel.kind === 'extension' && panel.viewId === 'spring-boot');
+  const services = Object.values(after.panels).find((panel) => panel.kind === 'extension' && panel.viewId === 'spring-boot' && (!root || panel.root === root));
   const servicesLeaf = services ? leafOfTab(after.layout, services.id) : null;
   if (opened && servicesLeaf) after.moveTab(opened.id, servicesLeaf.id, 'center');
   else if (opened && filesLeaf) after.moveTab(opened.id, filesLeaf.id, 'bottom');

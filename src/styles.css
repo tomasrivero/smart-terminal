@@ -4652,6 +4652,24 @@ button.ci-toast-main { cursor: pointer; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.files-root-section:has(.files-root-kind) { container-type: inline-size; }
+@container (max-width: 380px) { .files-root-kind { display: none; } }
+.files-root-section:has(.files-root-kind) .files-root-section-name { flex: 0 1 auto; min-width: 4ch; }
+.files-root-section:has(.files-root-kind) .files-root-section-actions { margin-left: auto; }
+.files-root-kind {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 15px;
+  color: var(--text-dim, var(--text));
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  white-space: nowrap;
+}
 .files-root-section-actions { display: flex; align-items: center; gap: 1px; opacity: 0.7; transition: opacity 80ms; }
 .files-root-section:hover .files-root-section-actions,
 .files-root-section:focus-within .files-root-section-actions { opacity: 1; }

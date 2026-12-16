@@ -156,7 +156,7 @@ const HELM_WRITE = ['rollback', 'uninstall'] as const;
  * real terminal under the panel with the goal in it — and like `kube.shell`,
  * the panel names the goal and the app writes the command line.
  */
-const BUILD_READ = ['root', 'project', 'tasks', 'dependencies'] as const;
+const BUILD_READ = ['root', 'project', 'tasks', 'dependencies', 'angular'] as const;
 const BUILD_APP = ['run'] as const;
 
 const BUILD_VERBS = new Map<string, Channel>([
@@ -1281,6 +1281,10 @@ export function needsConsent(name: string, args: Record<string, unknown>): strin
    * colleague's next build. It sits one row below `install` in the tree, so it
    * is one double-click away from the one everybody runs.
    */
+  if (name === 'build.run' && (args?.tool === 'ng' && /^(deploy|publish)$|:(deploy|publish)$/.test(String(args?.target ?? '')) || args?.tool === 'script' && /^(deploy|publish|release)(:|$)/.test(String(args?.script ?? '')))) {
+    const what = args?.tool === 'ng' ? `ng ${String(args.target)} ${String(args.project ?? '')}` : `${String(args.packageManager ?? 'npm')} run ${String(args.script)}`;
+    return `Run ${what.trim()}?\n\nThis sends the build somewhere else: a server, a registry, a host other people use.`;
+  }
   if (name === 'build.run') {
     // Everything that ends up on the line, not only what the tree called a
     // goal: `deploy` typed into the run box is the same deploy.
@@ -1635,7 +1639,18 @@ export function normalisePath(value: string): string {
 }
 
 export type BuildRun = {
-  tool: 'maven' | 'gradle';
+  tool: 'maven' | 'gradle' | 'ng' | 'script';
+  /** For ng and scripts: who runs them. */
+  packageManager?: 'npm' | 'pnpm' | 'yarn' | 'bun';
+  /** For ng: an Nx workspace runs targets through nx. */
+  nx?: boolean;
+  /** For ng: the project and its target, and a configuration of it. */
+  project?: string;
+  target?: string;
+  configuration?: string;
+  /** For a package.json script: its name. */
+  script?: string;
+
   /** The project root: where `mvnw` or `gradlew` lives, and what a Gradle task path is relative to. */
   root: string;
   wrapper?: boolean;
@@ -1663,6 +1678,7 @@ export type BuildRun = {
  * path (`:app:build`) already says which project and the wrapper lives there.
  */
 export function buildCommand(run: BuildRun): { command: string; cwd: string; title: string } {
+  if (run.tool === 'ng' || run.tool === 'script') return nodeCommand(run);
   if (run.tool !== 'maven' && run.tool !== 'gradle') throw new Error('That is not a build tool this panel runs');
   if (!run.root) throw new Error('The project has no root');
   const root = normalisePath(String(run.root));
@@ -1714,6 +1730,83 @@ export function buildCommand(run: BuildRun): { command: string; cwd: string; tit
     cwd: root,
     title: `gradle ${goals.map((g) => g.slice(g.lastIndexOf(':') + 1)).join(' ')}`.slice(0, 28),
   };
+}
+
+/** Flags a panel may add to `ng` or `nx`: how it runs, never what it runs or where it writes. */
+const NG_FLAGS = new Set([
+  '--open', '-o', '--watch', '--no-watch', '--code-coverage', '--source-map', '--no-source-map', '--verbose', '--progress',
+  '--no-progress', '--hmr', '--no-hmr', '--live-reload', '--no-live-reload', '--ssl', '--prod', '--aot', '--no-aot',
+  '--skip-nx-cache', '--stats-json', '--named-chunks', '--fix', '--headless', '--no-cache',
+]);
+/** …and the ones that take a value, which must look like that value. */
+const NG_VALUE_FLAGS: Array<[RegExp, RegExp]> = [
+  [/^--port$/, /^\d{2,5}$/],
+  [/^--host$/, /^(localhost|127\.0\.0\.1|0\.0\.0\.0)$/],
+  [/^--base-href$/, /^\/[\w./-]*$/],
+  [/^--browsers$/, /^[A-Za-z,]+$/],
+  [/^--include$/, /^[\w*./-]+$/],
+  [/^--poll$/, /^\d{1,6}$/],
+  [/^--locale$/, /^[a-zA-Z-]{2,12}$/],
+  [/^--max-workers$/, /^\d{1,3}$/],
+];
+
+/**
+ * `ng serve app --configuration development`, `pnpm run lint`: the command
+ * for an Angular target or a package.json script, written from named parts.
+ * The package manager is one of four; the project, target, configuration and
+ * script are names, refused when they are not; flags come from the list above.
+ * It runs at the workspace root the panel was opened on, or in a folder inside it.
+ */
+function nodeCommand(run: BuildRun): { command: string; cwd: string; title: string } {
+  if (!run.root) throw new Error('The project has no root');
+  const root = normalisePath(String(run.root));
+  const dir = run.dir ? normalisePath(String(run.dir)) : root;
+  if (dir !== root && !dir.startsWith(`${root}/`)) throw new Error('That folder is not inside the project');
+  const pm = run.packageManager ?? 'npm';
+  if (!['npm', 'pnpm', 'yarn', 'bun'].includes(pm)) throw new Error(`"${String(pm)}" is not a package manager this runs`);
+  const name = (value: unknown, what: string, re: RegExp) => {
+    const text = String(value ?? '');
+    if (!re.test(text)) throw new Error(`"${text}" is not ${what}`);
+    return text;
+  };
+  if (run.tool === 'script') {
+    const script = name(run.script, 'a script name', /^[\w:.@/-]{1,80}$/);
+    const line = pm === 'npm' ? `npm run ${script}` : pm === 'yarn' ? `yarn run ${script}` : `${pm} run ${script}`;
+    return { command: line, cwd: dir, title: `${pm} ${script}`.slice(0, 28) };
+  }
+  const project = name(run.project, 'a project name', /^[@\w][\w./@-]{0,100}$/);
+  const target = name(run.target, 'a target', /^[A-Za-z][\w:.-]{0,60}$/);
+  const configuration = run.configuration ? name(run.configuration, 'a configuration', /^[A-Za-z0-9][\w.,-]{0,60}$/) : '';
+  const extra: string[] = [];
+  const words = (run.extra ?? []).map(String);
+  for (let i = 0; i < words.length; i += 1) {
+    const w = words[i];
+    const eq = w.indexOf('=');
+    const flag = eq > 0 ? w.slice(0, eq) : w;
+    const valueRule = NG_VALUE_FLAGS.find(([f]) => f.test(flag));
+    if (valueRule) {
+      const value = eq > 0 ? w.slice(eq + 1) : words[(i += 1)];
+      if (value === undefined || !valueRule[1].test(value)) throw new Error(`${flag} needs a value like the ones it takes`);
+      extra.push(`${flag}=${value}`);
+      continue;
+    }
+    if (NG_FLAGS.has(w)) {
+      extra.push(w);
+      continue;
+    }
+    throw new Error(`"${w}" is not a flag a panel may pass to ng`);
+  }
+  const runner = pm === 'npm' ? 'npx' : pm === 'bun' ? 'bunx' : pm;
+  const cli = run.nx ? 'nx' : 'ng';
+  const standard = /^(serve|build|test|lint|e2e|extract-i18n|deploy|run)$/.test(target);
+  const parts = [runner, cli];
+  if (run.nx) parts.push('run', `${project}:${target}${configuration ? `:${configuration}` : ''}`);
+  else if (standard) {
+    parts.push(target, project);
+    if (configuration) parts.push(`--configuration=${configuration}`);
+  } else parts.push('run', `${project}:${target}${configuration ? `:${configuration}` : ''}`);
+  parts.push(...extra);
+  return { command: parts.join(' '), cwd: dir, title: `ng ${target} ${project}`.slice(0, 28) };
 }
 
 /**

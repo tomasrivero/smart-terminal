@@ -69,17 +69,65 @@ async function heads(items, { maxBytes = HEAD_BYTES } = {}) {
   );
 }
 
-/** Which of these names each folder holds. One `readdir` per folder, nothing recursive. */
-async function probe(dirs, names) {
-  const wanted = new Set((Array.isArray(names) ? names : []).map(String));
+/** How much of a marker file is read to see whether it says what a marker asks for. */
+const MARKER_BYTES = 64 * 1024;
+
+/** The key a content check is reported under: the file, then what it had to contain. */
+function checkKey(file, contains) {
+  return `${file}?${contains}`;
+}
+
+/**
+ * Which of these names each folder holds. One `readdir` per folder, nothing recursive.
+ *
+ * `checks` ask more of a name than being there: `package.json` that mentions
+ * `@angular/core`. The opening of such a file is read (once per folder, however
+ * many checks name it) and each check that matches is reported as
+ * `file?pattern` beside the plain names.
+ */
+async function probe(dirs, names, checks = []) {
+  const tests = (Array.isArray(checks) ? checks : [])
+    .slice(0, 40)
+    .map((check) => {
+      try {
+        return { file: String(check.file), contains: String(check.contains), re: new RegExp(String(check.contains)) };
+      } catch {
+        return null;
+      }
+    })
+    .filter(Boolean);
+  const wanted = new Set([...(Array.isArray(names) ? names : []).map(String), ...tests.map((t) => t.file)]);
   const out = {};
   const list = Array.isArray(dirs) ? dirs.slice(0, 400) : [];
   await Promise.all(
     list.map(async (dir) => {
       const key = String(dir ?? '');
       try {
-        const entries = await fsp.readdir(mustBeAbsolute(key));
-        out[key] = entries.filter((name) => wanted.has(name));
+        const at = mustBeAbsolute(key);
+        const entries = await fsp.readdir(at);
+        const found = entries.filter((name) => wanted.has(name));
+        const texts = new Map();
+        for (const test of tests) {
+          if (!found.includes(test.file)) continue;
+          if (!texts.has(test.file)) {
+            let text = '';
+            try {
+              const handle = await fsp.open(path.join(at, test.file), 'r');
+              try {
+                const buffer = Buffer.alloc(MARKER_BYTES);
+                const { bytesRead } = await handle.read(buffer, 0, MARKER_BYTES, 0);
+                text = buffer.subarray(0, bytesRead).toString('utf8');
+              } finally {
+                await handle.close();
+              }
+            } catch {
+              // unreadable: it says nothing
+            }
+            texts.set(test.file, text);
+          }
+          if (test.re.test(texts.get(test.file))) found.push(checkKey(test.file, test.contains));
+        }
+        out[key] = found;
       } catch {
         out[key] = [];
       }
@@ -98,7 +146,10 @@ async function walk(rootValue, { extensions = [], names = [], read = [], maxFile
   const root = mustBeAbsolute(rootValue);
   const exts = new Set(extensions.map((e) => String(e).toLowerCase().replace(/^\./, '')));
   const wantedNames = new Set(names.map(String));
-  const readNames = new Set(read.map(String));
+  const readNames = new Set(read.map(String).filter((name) => !name.startsWith('*')));
+  // `*.routes.ts`: every file whose name ends so, up to a few hundred of them.
+  const readSuffixes = read.map(String).filter((name) => name.startsWith('*') && name.length > 2).map((name) => name.slice(1));
+  let readBySuffix = 0;
   const started = now();
   const files = [];
   const buildFiles = {};
@@ -132,7 +183,9 @@ async function walk(rootValue, { extensions = [], names = [], read = [], maxFile
       const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
       if (!exts.has(ext) && !wantedNames.has(name)) continue;
       files.push(childRel);
-      if (readNames.has(name)) {
+      const bySuffix = !readNames.has(name) && readSuffixes.some((suffix) => name.endsWith(suffix)) && readBySuffix < 400;
+      if (bySuffix) readBySuffix += 1;
+      if (readNames.has(name) || bySuffix) {
         try {
           const full = path.join(root, childRel);
           const stat = fs.statSync(full);
@@ -197,4 +250,4 @@ function forget(rootValue) {
   for (const key of [...indexes.keys()]) if (key.startsWith(`${root}\0`) || root.startsWith(key.split('\0')[0])) indexes.delete(key);
 }
 
-module.exports = { heads, probe, walk, locate, forget, SKIP_DIRS, HEAD_BYTES };
+module.exports = { heads, probe, walk, locate, forget, checkKey, SKIP_DIRS, HEAD_BYTES };

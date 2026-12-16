@@ -63,7 +63,8 @@ import {
   registerEntryMenu,
 } from './LanguageViews';
 import { onNavigate } from '../lib/languages/analysisStore';
-import { forgetDescriptions, setDescribeSettings } from '../lib/languages/explorer';
+import { languageFor, languageRules } from '../lib/languages/host';
+import { forgetDescriptions, nestEntries, setDescribeSettings } from '../lib/languages/explorer';
 import { settingsFor } from '../lib/languages/config';
 import { moduleOf, openServices, runService, servicesAvailable } from '../lib/languages/services';
 
@@ -2671,6 +2672,21 @@ function Dir({ panelId, path, depth }: { panelId: string; path: string; depth: n
   const loadDir = useStore((s) => s.loadDir);
   const narrowing = useContext(FindNarrowing);
   const deleted = useDeletedIn(panelId, path);
+  const workbench = useStore((s) => s.extensions.workbench);
+  const languageConfig = useStore((s) => s.settings.languageConfig);
+  const languagesOff = useStore((s) => s.settings.languagesOff);
+  // A component's template, styles and spec under its class — when an extension says so and a search is not on.
+  const nested = useMemo(() => {
+    const entries = listing?.entries ?? [];
+    if (narrowing || !workbench?.nesting?.length) return { top: entries, under: new Map<string, DirEntry[]>() };
+    return nestEntries(workbench, entries, (rule) => {
+      // Off with the extension's languages: every one it speaks switched off is the extension switched off here.
+      const spoken = languageRules().filter((language) => language.from === rule.from);
+      if (spoken.length && spoken.every((language) => languagesOff.includes(language.id))) return false;
+      return !rule.setting || settingsFor(rule.from, workbench, languageConfig)[rule.setting] !== false;
+    });
+  }, [listing, narrowing, workbench, languageConfig, languagesOff]);
+
 
   useEffect(() => {
     if (!listing) loadDir(path);
@@ -2686,7 +2702,7 @@ function Dir({ panelId, path, depth }: { panelId: string; path: string; depth: n
 
   // What survives the search, if one is on. A folder is kept because something
   // inside it matched, and is then opened so that something can be seen.
-  const rows = narrowing ? listing.entries.filter((entry) => narrowing.keep.has(entry.path)) : listing.entries;
+  const rows = narrowing ? listing.entries.filter((entry) => narrowing.keep.has(entry.path)) : nested.top;
   const ghosts = narrowing ? [] : deleted.filter((file) => !listing.entries.some((entry) => entry.path === file.absolute));
   if (!rows.length && !ghosts.length) return null;
 
@@ -2700,6 +2716,7 @@ function Dir({ panelId, path, depth }: { panelId: string; path: string; depth: n
           depth={depth}
           expanded={narrowing ? entry.isDirectory : expanded.includes(entry.path)}
           matched={narrowing ? narrowing.matched.has(entry.path) : false}
+          nested={nested.under.get(entry.path)}
         />
       ))}
       {/* Deleted, and git still remembers it: not in the folder, but not silently gone either. */}
@@ -2721,11 +2738,14 @@ function Row({
   depth,
   expanded,
   matched = false,
+  nested,
 }: {
   panelId: string;
   entry: DirEntry;
   depth: number;
   expanded: boolean;
+  /** Files drawn under this one: a component's template, styles and spec. */
+  nested?: DirEntry[];
   /** This row is what the search was looking for, rather than a folder on the way to it. */
   matched?: boolean;
 }) {
@@ -2766,7 +2786,7 @@ function Row({
   // What the installed languages say it is: its icon, its name, git, its members.
   const look = useRowLook(panelId, entry, expanded);
   const [membersOpen, setMembersOpen] = useState(false);
-  const hasMembers = Boolean(look.symbols?.length);
+  const hasMembers = Boolean(look.symbols?.length) || Boolean(nested?.length);
 
   // Just created under a placeholder name: straight into renaming it.
   useEffect(() => {
@@ -2956,6 +2976,9 @@ function Row({
         />
       )}
       {entry.isDirectory && expanded && <Dir panelId={panelId} path={entry.path} depth={depth + 1} />}
+      {!entry.isDirectory && membersOpen && nested?.map((child) => (
+        <Row key={child.path} panelId={panelId} entry={child} depth={depth + 1} expanded={false} />
+      ))}
       {!entry.isDirectory && membersOpen && look.symbols && (
         <MemberRows symbols={look.symbols} depth={depth + 1} path={entry.path} panelId={panelId} />
       )}
@@ -3119,7 +3142,8 @@ function OpenFile({
    * opening a file you meant to edit in a thing you cannot type into is a
    * detour when the editor already reads as well.
    */
-  const readsWellInTheEditor = kind === 'yaml' || kind === 'xml';
+  // A file an installed language reads — an Angular template — is code first: its rendering is a button away.
+  const readsWellInTheEditor = kind === 'yaml' || kind === 'xml' || Boolean(languageFor(path)?.source);
   const [showing, setShowing] = useState<'code' | 'preview' | 'both'>(
     kind && !readsWellInTheEditor ? 'preview' : 'code',
   );

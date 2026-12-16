@@ -1,0 +1,264 @@
+<!--
+  Angular — the workspace's targets, ready to run.
+
+  Runs in a frame of its own: no DOM of the app, no filesystem, no modules.
+  It reads the workspace through `host.call('build.angular')` and runs a
+  target or a script by naming it (`build.run` with tool "ng" or "script"):
+  the app writes the command line — npx ng serve app --configuration=development —
+  from those names and opens the terminal under the panel.
+-->
+
+<style>
+  #app { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; min-height: 0; }
+  .top {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--bg-panel);
+    min-height: 41px; box-sizing: border-box;
+  }
+  .title { font-weight: 600; color: var(--text); }
+  .facts { color: var(--text-faint); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+  .btn {
+    padding: 3px 9px; border: 1px solid var(--border-strong); border-radius: var(--radius);
+    color: var(--text); white-space: nowrap; font-size: 12px; line-height: 18px; background: transparent; cursor: default;
+  }
+  .btn:hover { border-color: var(--text-faint); background: var(--bg-elevated); }
+  .btn.on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+  .btn.go { color: var(--on-accent, #fff); background: var(--accent); border-color: var(--accent); font-weight: 600; }
+  .btn[disabled] { opacity: 0.4; pointer-events: none; }
+  .list { overflow-y: auto; min-height: 0; padding: 4px 0 24px; }
+  .group { margin-top: 6px; }
+  .ghead {
+    display: flex; align-items: center; gap: 6px; padding: 4px 10px; color: var(--text-dim);
+    font-weight: 600; font-size: 12px; user-select: none; -webkit-user-select: none;
+  }
+  .ghead .kind {
+    font-size: 9.5px; padding: 0 5px; border-radius: 999px; line-height: 15px; font-weight: 500;
+    border: 1px solid var(--border); color: var(--text-faint);
+  }
+  .ghead .kind.app { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+  .ghead .path { color: var(--text-faint); font-weight: 400; font-size: 11px; }
+  .row {
+    display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 22px;
+    white-space: nowrap; user-select: none; -webkit-user-select: none;
+  }
+  .row:hover { background: var(--bg-elevated); }
+  .row .name { color: var(--text); min-width: 9ch; }
+  .row .what { color: var(--text-faint); font-size: 11px; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+  .row .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+  .row select {
+    font: inherit; font-size: 11.5px; color: var(--text); background: var(--bg-input);
+    border: 1px solid var(--border); border-radius: var(--radius); padding: 1px 4px; max-width: 150px;
+  }
+  .play {
+    color: var(--accent); padding: 1px 7px; border-radius: var(--radius); border: 1px solid transparent;
+    font-size: 12px; background: transparent; cursor: default;
+  }
+  .play:hover { border-color: var(--accent); background: var(--accent-soft); }
+  .flag { font-size: 11px; color: var(--text-faint); display: inline-flex; gap: 3px; align-items: center; }
+  .flag input { margin: 0; accent-color: var(--accent); }
+  .foot { border-top: 1px solid var(--border); padding: 5px 10px; color: var(--text-faint); font-size: 11.5px; min-height: 28px; box-sizing: border-box; display: flex; gap: 8px; align-items: center; }
+  .foot .bad { color: var(--danger); }
+  .empty { padding: 24px 16px; color: var(--text-dim); line-height: 1.5; }
+  .empty code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
+</style>
+
+<div id="app">
+  <div class="top">
+    <span class="title" id="title">Angular</span>
+    <span class="facts" id="facts"></span>
+    <button class="btn" id="open" title="Open angular.json" disabled>angular.json</button>
+    <button class="btn" id="reload" title="Read the workspace again">Reload</button>
+  </div>
+  <div class="list" id="list"><p class="empty">Reading the workspace…</p></div>
+  <div class="foot" id="foot"></div>
+</div>
+
+<script>
+(function () {
+  var state = { root: null, ws: null, configs: {}, flags: {}, busy: '' };
+  var el = {
+    title: document.getElementById('title'), facts: document.getElementById('facts'), list: document.getElementById('list'),
+    foot: document.getElementById('foot'), open: document.getElementById('open'), reload: document.getElementById('reload'),
+  };
+  var WORDS = {
+    serve: 'dev server', build: 'build', test: 'unit tests', lint: 'lint', e2e: 'end-to-end tests', 'extract-i18n': 'collect translations',
+    server: 'server bundle', prerender: 'prerender', 'serve-ssr': 'SSR dev server', deploy: 'deploy', storybook: 'Storybook',
+    'build-storybook': 'build Storybook',
+  };
+  /** Flags worth a checkbox, by target: the rest of what ng takes is typed in a terminal. */
+  var FLAGS = { serve: [['--open', 'open'], ['--hmr', 'hmr']], test: [['--no-watch', 'once'], ['--code-coverage', 'coverage']], build: [['--stats-json', 'stats']], lint: [['--fix', 'fix']] };
+
+  function call(name, args) {
+    return host.call(name, args || {}).then(function (result) {
+      if (result && result.ok === false) throw new Error(result.error || 'the app said no');
+      return result;
+    });
+  }
+  function text(tag, cls, value) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (value !== undefined) node.textContent = value;
+    return node;
+  }
+  function foot(message, bad) {
+    el.foot.textContent = '';
+    if (message) el.foot.appendChild(text('span', bad ? 'bad' : '', message));
+  }
+
+  function load() {
+    if (!state.root) return;
+    foot('Reading…');
+    call('build.angular', {}).then(function (ws) {
+      state.ws = ws;
+      draw();
+      if (!ws.root) { foot(''); return; }
+      foot(ws.installed ? '' : 'node_modules is missing: run ' + (ws.packageManager === 'npm' ? 'npm install' : ws.packageManager + ' install') + ' first.', !ws.installed);
+    }).catch(function (error) {
+      foot('Could not read the workspace: ' + error.message, true);
+    });
+  }
+
+  function draw() {
+    var ws = state.ws;
+    el.list.textContent = '';
+    el.open.disabled = !(ws && ws.root && ws.kind === 'cli');
+    if (!ws || !ws.root) {
+      el.title.textContent = 'Angular';
+      el.facts.textContent = '';
+      var p = text('p', 'empty');
+      p.appendChild(document.createTextNode('No Angular workspace here: no '));
+      p.appendChild(text('code', '', 'angular.json'));
+      p.appendChild(document.createTextNode(', no '));
+      p.appendChild(text('code', '', 'nx.json'));
+      p.appendChild(document.createTextNode(', and no package.json that depends on '));
+      p.appendChild(text('code', '', '@angular/core'));
+      p.appendChild(document.createTextNode(' in this folder or above it.'));
+      el.list.appendChild(p);
+      return;
+    }
+    el.title.textContent = ws.name || 'Angular';
+    el.facts.textContent = ['Angular ' + (ws.version || '?'), ws.kind === 'nx' ? 'Nx' : ws.kind === 'cli' ? 'CLI workspace' : 'no angular.json', ws.packageManager, ws.projects.length + (ws.projects.length === 1 ? ' project' : ' projects')].join(' · ');
+    ws.projects.forEach(function (project) { el.list.appendChild(projectGroup(ws, project)); });
+    if (ws.scripts.length) el.list.appendChild(scriptGroup(ws));
+    if (!ws.projects.length && !ws.scripts.length) el.list.appendChild(text('p', 'empty', 'The workspace has no projects and no scripts.'));
+  }
+
+  function projectGroup(ws, project) {
+    var group = text('div', 'group');
+    var head = text('div', 'ghead');
+    head.appendChild(text('span', '', project.name));
+    head.appendChild(text('span', 'kind' + (project.type === 'application' ? ' app' : ''), project.type === 'library' ? 'library' : 'app'));
+    if (project.root) head.appendChild(text('span', 'path', project.root));
+    group.appendChild(head);
+    // the usual ones first, in the order people run them
+    var order = ['serve', 'build', 'test', 'lint', 'e2e'];
+    var targets = project.targets.slice().sort(function (a, b) {
+      var ia = order.indexOf(a.name);
+      var ib = order.indexOf(b.name);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.name.localeCompare(b.name);
+    });
+    targets.forEach(function (target) { group.appendChild(targetRow(ws, project, target)); });
+    if (!targets.length) group.appendChild(text('div', 'row', 'No targets.'));
+    return group;
+  }
+
+  function targetRow(ws, project, target) {
+    var key = project.name + ':' + target.name;
+    var row = text('div', 'row');
+    var play = text('button', 'play', '▶');
+    play.title = 'Run ' + target.name + ' in a terminal below';
+    row.appendChild(play);
+    row.appendChild(text('span', 'name', target.name));
+    row.appendChild(text('span', 'what', [WORDS[target.name] || '', target.builder.split(':').pop()].filter(Boolean).join(' · ') + (target.port ? ' · port ' + target.port : '')));
+    (FLAGS[target.name] || []).forEach(function (f) {
+      var label = text('label', 'flag');
+      var box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = Boolean((state.flags[key] || {})[f[0]]);
+      box.addEventListener('change', function () {
+        state.flags[key] = state.flags[key] || {};
+        state.flags[key][f[0]] = box.checked;
+      });
+      label.appendChild(box);
+      label.appendChild(document.createTextNode(f[1]));
+      row.appendChild(label);
+    });
+    if (target.configurations.length) {
+      var select = document.createElement('select');
+      var none = document.createElement('option');
+      none.value = '';
+      none.textContent = target.defaultConfiguration ? 'default (' + target.defaultConfiguration + ')' : 'no configuration';
+      select.appendChild(none);
+      target.configurations.forEach(function (c) {
+        var option = document.createElement('option');
+        option.value = c;
+        option.textContent = c;
+        select.appendChild(option);
+      });
+      select.value = state.configs[key] || '';
+      select.title = 'Configuration';
+      select.addEventListener('change', function () { state.configs[key] = select.value; });
+      row.appendChild(select);
+    }
+    var run = function () {
+      var flags = state.flags[key] || {};
+      execute({
+        tool: 'ng', nx: ws.kind === 'nx', packageManager: ws.packageManager, project: project.name, target: target.name,
+        configuration: state.configs[key] || undefined, extra: Object.keys(flags).filter(function (f) { return flags[f]; }),
+      }, 'ng ' + target.name + ' ' + project.name);
+    };
+    play.addEventListener('click', run);
+    row.addEventListener('dblclick', run);
+    return row;
+  }
+
+  function scriptGroup(ws) {
+    var group = text('div', 'group');
+    var head = text('div', 'ghead');
+    head.appendChild(text('span', '', 'Scripts'));
+    head.appendChild(text('span', 'path', 'package.json'));
+    group.appendChild(head);
+    ws.scripts.forEach(function (script) {
+      var row = text('div', 'row');
+      var play = text('button', 'play', '▶');
+      play.title = 'Run ' + script.name + ' in a terminal below';
+      row.appendChild(play);
+      row.appendChild(text('span', 'name', script.name));
+      row.appendChild(text('span', 'what mono', script.line));
+      var run = function () { execute({ tool: 'script', packageManager: ws.packageManager, script: script.name }, ws.packageManager + ' run ' + script.name); };
+      play.addEventListener('click', run);
+      row.addEventListener('dblclick', run);
+      group.appendChild(row);
+    });
+    return group;
+  }
+
+  function execute(run, label) {
+    foot('Running ' + label + '…');
+    call('build.run', run).then(function (result) {
+      foot('');
+      host.emit('notify', { text: (result.reused ? 'Running in the terminal below: ' : 'Running in a terminal below: ') + (result.command || label) });
+    }).catch(function (error) {
+      foot('Could not run: ' + error.message, true);
+      host.emit('notify', { text: 'Could not run: ' + error.message, kind: 'bad' });
+    });
+  }
+
+  el.reload.addEventListener('click', load);
+  el.open.addEventListener('click', function () {
+    if (state.ws && state.ws.root) host.emit('openFile', { path: state.ws.root + '/angular.json' });
+  });
+
+  host.on('context', function (context) {
+    state.root = context.root;
+    load();
+  });
+  var settle = null;
+  host.on('changed', function (payload) {
+    if (payload && payload.kind === 'noise') return;
+    if (settle) clearTimeout(settle);
+    settle = setTimeout(function () { settle = null; load(); }, 1500);
+  });
+  host.ready();
+})();
+</script>

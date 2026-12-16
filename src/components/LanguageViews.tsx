@@ -10,6 +10,7 @@ import {
   describedLook,
   gitMarkFor,
   iconById,
+  markerFor,
   ruleLook,
   useDescribed,
   useMarkers,
@@ -112,14 +113,18 @@ export function useRowLook(panelId: string, entry: DirEntry, expanded: boolean):
   const relative = entry.path.startsWith(`${root}/`) ? entry.path.slice(root.length + 1) : entry.name;
 
   const markerNames = useMemo(() => [...new Set((workbench?.markers ?? []).map((m) => m.file))], [workbench]);
-  const markers = useMarkers(entry.path, entry.isDirectory && Boolean(workbench?.markers.length), markerNames);
+  const markerChecks = useMemo(
+    () => (workbench?.markers ?? []).filter((m) => m.contains).map((m) => ({ file: m.file, contains: String(m.contains) })),
+    [workbench],
+  );
+  const markers = useMarkers(entry.path, entry.isDirectory && Boolean(workbench?.markers.length), markerNames, markerChecks);
   const wantsContent = !entry.isDirectory && style.explorerContent && describable(workbench, entry.name);
   const answer = useDescribed(entry.path, wantsContent);
   void languageConfig;
 
   let look: EntryLook | null = ruleLook(workbench, entry.name, relative, entry.isDirectory);
   if (entry.isDirectory && markers?.length) {
-    const marker = workbench?.markers.find((m) => markers.includes(m.file));
+    const marker = markerFor(workbench, markers);
     if (marker) look = { icon: iconById(workbench, marker.icon), hint: [marker.label, look?.hint].filter(Boolean).join(' · ') };
   }
   const fromContent = wantsContent ? describedLook(workbench, answer) : null;
@@ -618,12 +623,12 @@ function ViewRow({
   const style = useStore((s) => s.settings.codeStyle);
   const described = useDescribed(node.path ?? '', Boolean(node.describe && node.path && style.explorerContent));
   const look = node.describe ? describedLook(workbench, described) : null;
-  const icon = look?.icon ?? iconById(workbench, node.icon) ?? (node.isDirectory || node.children ? iconById(workbench, 'java-package') : null);
+  const icon = look?.icon ?? iconById(workbench, node.icon) ?? (node.isDirectory || node.children ? iconById(workbench, 'java-package') ?? iconById(workbench, 'folder') : null);
   const overlay = badgeOverlay(look?.badges);
   const hasChildren = Boolean(node.children && node.children.length);
   return (
     <div
-      className={`files-row${selected ? ' is-open' : ''}`}
+      className={`files-row is-view-row${selected ? ' is-open' : ''}`}
       style={{ position: 'absolute', top, left: 0, right: 0, height: ROW_HEIGHT, paddingLeft: 6 + depth * 12 }}
       title={look?.tooltip ?? node.path ?? node.label}
       onClick={() => (node.children ? onToggle() : onOpen())}
@@ -656,7 +661,7 @@ const NO_PROJECT_FILES: WorkbenchContributions['projectFiles'] = [];
  */
 const projectLanguageCache = new Map<string, Set<string>>();
 function useProjectLanguages(root: string, projectFiles: WorkbenchContributions['projectFiles']): Set<string> {
-  const key = `${root}\0${projectFiles.map((pf) => pf.language + ':' + pf.names.join(',')).join('|')}`;
+  const key = `${root}\0${projectFiles.map((pf) => pf.language + ':' + pf.names.join(',') + ':' + JSON.stringify(pf.detect ?? null)).join('|')}`;
   const [found, setFound] = useState<Set<string>>(() => projectLanguageCache.get(key) ?? new Set());
   useEffect(() => {
     const known = projectLanguageCache.get(key);
@@ -672,12 +677,17 @@ function useProjectLanguages(root: string, projectFiles: WorkbenchContributions[
       dirs.push(at);
       at = at.slice(0, at.lastIndexOf('/'));
     }
-    const names = [...new Set(projectFiles.flatMap((pf) => pf.names))];
-    void window.api.lang.probe(dirs, names).then((answer) => {
+    // What identifies a project: `detect` when the extension says (angular.json, a package.json that
+    // depends on @angular/core), otherwise any of its project files.
+    const signs = (pf: (typeof projectFiles)[number]) => pf.detect?.map((d) => (d.contains ? `${d.file}?${d.contains}` : d.file)) ?? pf.names;
+    const names = [...new Set(projectFiles.flatMap((pf) => pf.detect?.map((d) => d.file) ?? pf.names))];
+    const checks = projectFiles.flatMap((pf) => (pf.detect ?? []).filter((d) => d.contains).map((d) => ({ file: d.file, contains: String(d.contains) })));
+    void window.api.lang.probe(dirs, names, checks).then((answer) => {
       if (!alive) return;
       const langs = new Set<string>();
       for (const pf of projectFiles) {
-        if (dirs.some((dir) => (answer.found?.[dir] ?? []).some((name) => pf.names.includes(name)))) langs.add(pf.language);
+        const wanted = signs(pf);
+        if (dirs.some((dir) => (answer.found?.[dir] ?? []).some((name) => wanted.includes(name)))) langs.add(pf.language);
       }
       projectLanguageCache.set(key, langs);
       setFound(langs);
@@ -895,6 +905,7 @@ export async function runContributed(
     const read = await window.api.files.read(entry.path);
     text = 'text' in read ? (read as { text?: string }).text : undefined;
   }
+  const nearby = await nearbyFiles(item.args.near, dir, root);
   // A module's build file, and the opened folder's, for an entry that is about the build.
   const readText = async (file: string) => {
     const read = await window.api.files.read(file).catch(() => null);
@@ -903,7 +914,18 @@ export async function runContributed(
   const marker = item.when.marker ?? null;
   const buildFile = marker && entry.isDirectory ? await readText(`${entry.path}/${marker}`) : undefined;
   const rootBuildFile = marker && root ? await readText(`${root}/${marker}`) : undefined;
-  let answer: { fileName?: string; text?: string; folder?: string; clipboard?: string; error?: string; build?: ContributedBuild } | null;
+  let answer: {
+    fileName?: string;
+    text?: string;
+    folder?: string;
+    /** Several files at once — a component is a class, a template, styles and a spec — inside `folder` when it is given. */
+    files?: Array<{ fileName: string; text: string }>;
+    /** Which of `files` to open once they are written. */
+    open?: string;
+    clipboard?: string;
+    error?: string;
+    build?: ContributedBuild;
+  } | null;
   try {
     answer = await clientFor(rule).request(item.command, {
       ...item.args,
@@ -913,6 +935,7 @@ export async function runContributed(
       root,
       dirRelative: dir,
       text,
+      nearby,
       buildFile,
       rootBuildFile,
       settings,
@@ -925,6 +948,39 @@ export async function runContributed(
   if (answer.build) return runContributedBuild(panelId, answer.build);
   if (answer.clipboard !== undefined) {
     await navigator.clipboard.writeText(answer.clipboard);
+    return null;
+  }
+  if (Array.isArray(answer.files) && answer.files.length) {
+    let at = dir;
+    for (const part of (answer.folder ?? '').split('/').filter(Boolean)) {
+      if (part === '..' || part === '.') return 'The extension asked for a folder outside this one.';
+      const problem = await store.createEntry(panelId, at, part, 'folder');
+      if (problem && !/exists|already/i.test(problem)) return problem;
+      at = `${at}/${part}`;
+    }
+    const files = answer.files.slice(0, 12).map((f) => ({ fileName: String(f.fileName ?? ''), text: String(f.text ?? '') }));
+    // Nothing is written until every name is known to be free: half a component is worse than none.
+    for (const file of files) {
+      if (!file.fileName || /[/\\]/.test(file.fileName) || file.fileName.startsWith('.')) return `"${file.fileName}" is not a file name.`;
+      const there = await window.api.lang.heads([{ path: `${at}/${file.fileName}` }]);
+      if (there.files[0] && !there.files[0].error) return `${file.fileName} is already there.`;
+    }
+    let opened: string | null = null;
+    for (const file of files) {
+      const created = await window.api.files.create(at, file.fileName, 'file');
+      if (!created.ok) return created.error ?? `${file.fileName} could not be created.`;
+      const target = created.path ?? `${at}/${file.fileName}`;
+      const written = await window.api.files.write(target, file.text, { force: true });
+      if (!written.ok) return written.error ?? `${file.fileName} could not be written.`;
+      if (file.fileName === (answer.open ?? files[0].fileName)) opened = target;
+    }
+    const state = useStore.getState();
+    for (const folder of [dir, at]) {
+      const panel = asFilePanel(useStore.getState().panels[panelId]);
+      if (panel?.kind === 'files' && !panel.expanded.includes(folder)) state.toggleDir(panelId, folder);
+      await state.loadDir(folder);
+    }
+    if (opened) await state.openFile(panelId, opened);
     return null;
   }
   if (answer.folder) {
@@ -951,6 +1007,32 @@ export async function runContributed(
     return null;
   }
   return null;
+}
+
+/**
+ * The files a menu entry asked to see, nearest first: `near: ["angular.json"]`
+ * finds the closest one in the folder or above it, up to the panel's root —
+ * how a "New Component" knows the project's prefix, style language and
+ * whether it is standalone, without the provider touching the disk.
+ */
+async function nearbyFiles(near: unknown, dir: string, root: string): Promise<Record<string, { path: string; text: string }>> {
+  const names = (Array.isArray(near) ? near : []).map(String).filter((n) => n && !n.includes('/')).slice(0, 8);
+  const out: Record<string, { path: string; text: string }> = {};
+  if (!names.length) return out;
+  const dirs: string[] = [];
+  for (let at = dir; at && dirs.length < 16; at = at.slice(0, at.lastIndexOf('/'))) {
+    dirs.push(at);
+    if (at === root || !at.includes('/')) break;
+  }
+  const answer = await window.api.lang.heads(dirs.flatMap((d) => names.map((n) => ({ path: `${d}/${n}` })))).catch(() => null);
+  for (const d of dirs) {
+    for (const n of names) {
+      if (out[n]) continue;
+      const file = answer?.files.find((f) => f.path === `${d}/${n}` && !f.error && f.text !== undefined);
+      if (file) out[n] = { path: file.path, text: file.text ?? '' };
+    }
+  }
+  return out;
 }
 
 export { iconById };

@@ -55,7 +55,11 @@ export const TOKEN_TYPES = [
 export type TokenType = (typeof TOKEN_TYPES)[number];
 
 /** Modifiers a provider may put on a token; a theme can style `method.static` or `*.deprecated`. */
-export const TOKEN_MODIFIERS = ['declaration', 'static', 'readonly', 'abstract', 'deprecated', 'defaultLibrary', 'documentation'] as const;
+export const TOKEN_MODIFIERS = [
+  'declaration', 'static', 'readonly', 'abstract', 'deprecated', 'defaultLibrary', 'documentation',
+  // what a name is to a template engine: Angular's, and any other that binds markup to code
+  'component', 'binding', 'event', 'twoWay', 'structural', 'reference', 'interpolation', 'block', 'pipe', 'signal', 'input', 'output',
+] as const;
 
 const tokenTags: Record<string, Tag> = Object.fromEntries(TOKEN_TYPES.map((type) => [type, Tag.define()]));
 

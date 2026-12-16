@@ -62,6 +62,8 @@ interface Analysis {
   diagnostics: Array<{ from: number; to: number; severity: 'error' | 'warning' | 'info' | 'hint'; message: string; tags?: string[]; code?: string }>;
   folding: Array<{ from: number; to: number; kind?: string }>;
   runnables?: Array<{ from: number; to: number; kind: string; name: string }>;
+  /** Other files the provider wants to read to answer well: a template, a tsconfig. */
+  needs?: string[];
 }
 
 /* --- ▶ in the gutter, beside what can be run ------------------------------ */
@@ -297,12 +299,12 @@ export function languageSupport(options: SupportOptions): Extension {
   /** What a card says about a name: the provider's own hover for what is in the file, else the declaration found where the name leads. */
   const quickInfo = async (view: EditorView, pos: number): Promise<{ signature: string; doc: string; origin: string | null; kind: 'project' | 'library' } | null> => {
     const answer = can('definition')
-      ? await client.request<{ external?: { names: string[]; simpleName: string } } | null>('definition', { uri, offset: pos, settings: options.settings() }).catch(() => null)
+      ? await client.request<{ external?: { names: string[]; simpleName: string } } | null>('definition', { uri, offset: pos, settings: options.settings(), root: options.root }).catch(() => null)
       : null;
     const external = answer && 'external' in answer ? answer.external : null;
     if (!external) {
       // Declared in this file: the provider's own hover says it best.
-      const own = await client.request<{ signature: string; doc: string } | null>('hover', { uri, offset: pos, settings: options.settings() }).catch(() => null);
+      const own = await client.request<{ signature: string; doc: string } | null>('hover', { uri, offset: pos, settings: options.settings(), root: options.root }).catch(() => null);
       if (!own?.signature) return null;
       const module = options.root && path.startsWith(`${options.root}/`) ? path.slice(options.root.length + 1).split('/')[0] : null;
       return { signature: own.signature, doc: own.doc, origin: module, kind: 'project' };
@@ -399,7 +401,7 @@ export function languageSupport(options: SupportOptions): Extension {
     type Renamed = { edits?: Array<{ from: number; to: number; insert: string }>; renameFile?: string | null; error?: string };
     const asked = view.state.doc;
     const answer: Renamed | null = await client
-      .request<Renamed>('rename', { uri, offset: pos, newName: name, settings: options.settings() })
+      .request<Renamed>('rename', { uri, offset: pos, newName: name, settings: options.settings(), root: options.root })
       .catch((error): Renamed => ({ error: String(error.message) }));
     if (!answer || answer.error || !answer.edits) {
       flash(view, answer?.error ?? 'It could not be renamed.');
@@ -422,7 +424,7 @@ export function languageSupport(options: SupportOptions): Extension {
   const optimizeImports = async (view: EditorView) => {
     if (!can('optimizeImports')) return false;
     const asked = view.state.doc.toString();
-    const answer = await client.request<{ text: string; removed: number } | null>('optimizeImports', { uri, settings: options.settings() }).catch(() => null);
+    const answer = await client.request<{ text: string; removed: number } | null>('optimizeImports', { uri, settings: options.settings(), root: options.root }).catch(() => null);
     if (!answer || view.state.doc.toString() !== asked) return true;
     if (answer.text !== asked) view.dispatch({ changes: minimalChange(asked, answer.text), userEvent: 'optimizeImports' });
     flash(view, answer.removed ? `Removed ${answer.removed} unused import${answer.removed === 1 ? '' : 's'}.` : 'Imports sorted; none was unused.');
@@ -432,7 +434,7 @@ export function languageSupport(options: SupportOptions): Extension {
   const generate = async (view: EditorView, kind: string) => {
     type Generated = { at?: number; text?: string; error?: string };
     const answer: Generated | null = await client
-      .request<Generated>('generate', { uri, offset: view.state.selection.main.head, kind, settings: options.settings() })
+      .request<Generated>('generate', { uri, offset: view.state.selection.main.head, kind, settings: options.settings(), root: options.root })
       .catch((error): Generated => ({ error: String(error.message) }));
     if (!answer || answer.error || answer.at === undefined || !answer.text) {
       flash(view, answer?.error ?? 'Nothing to generate here.');
@@ -450,7 +452,7 @@ export function languageSupport(options: SupportOptions): Extension {
       // Where it is declared, so the declaration is not counted; for a class, its full name, so namesakes are not.
       const answer = can('definition')
         ? await client
-            .request<{ from?: number; references?: unknown; external?: { names: string[] } } | null>('definition', { uri, offset: word.from, settings: options.settings() })
+            .request<{ from?: number; references?: unknown; external?: { names: string[] } } | null>('definition', { uri, offset: word.from, settings: options.settings(), root: options.root })
             .catch(() => null)
         : null;
       const declaration = answer && 'references' in answer ? word.from : answer && typeof answer.from === 'number' ? answer.from : null;
@@ -598,7 +600,7 @@ export function languageSupport(options: SupportOptions): Extension {
   const format = async (view: EditorView) => {
     if (!can('format')) return false;
     const asked = view.state.doc.toString();
-    const answer = await client.request<{ text: string } | null>('format', { uri, settings: options.settings() }).catch((error) => {
+    const answer = await client.request<{ text: string } | null>('format', { uri, settings: options.settings(), root: options.root }).catch((error) => {
       flash(view, `Could not format: ${String(error.message)}`);
       return null;
     });
@@ -615,7 +617,7 @@ export function languageSupport(options: SupportOptions): Extension {
       alive = true;
 
       constructor(readonly view: EditorView) {
-        client.open(uri, path, view.state.doc.toString(), this.version);
+        client.open(uri, path, view.state.doc.toString(), this.version, rule.id);
         editorActions.set(path, { format: () => format(view), language: rule.name });
         useAnalysis.getState().patch(path, { language: rule.id, languageName: rule.name, problem: client.lastError, busy: true });
         this.schedule(0);
@@ -646,13 +648,13 @@ export function languageSupport(options: SupportOptions): Extension {
         this.timer = window.setTimeout(() => void this.analyze(), delay);
       }
 
-      async analyze() {
+      async analyze(round = 0): Promise<void> {
         this.timer = null;
         const asked = this.version;
         if (!can('semanticTokens') && !can('diagnostics') && !can('symbols') && !can('folding')) return;
         let result: Analysis | null = null;
         try {
-          result = await client.request<Analysis | null>('analyze', { uri, settings: options.settings() });
+          result = await client.request<Analysis | null>('analyze', { uri, settings: options.settings(), root: options.root });
         } catch (error) {
           if (!this.alive) return;
           useAnalysis.getState().patch(path, { problem: String((error as Error).message), busy: false });
@@ -660,6 +662,12 @@ export function languageSupport(options: SupportOptions): Extension {
         }
         // Typing went on while it thought: this answer is about a text that is gone.
         if (!this.alive || !result || asked !== this.version) return;
+        // It asked to see other files: read them, and ask again once if what it sees changed.
+        if (result.needs?.length) {
+          const changed = await client.provide(result.needs).catch(() => false);
+          if (!this.alive || asked !== this.version) return;
+          if (changed && round < 2) return this.analyze(round + 1);
+        }
         const view = this.view;
         const look = options.look();
         const effects: StateEffect<unknown>[] = [setSemantic.of(semanticDecorations(view.state.doc, result.tokens ?? []))];
@@ -716,7 +724,7 @@ export function languageSupport(options: SupportOptions): Extension {
         }
         const asked = this.version;
         const refs = await client
-          .request<Array<{ from: number; to: number; write: boolean }>>('references', { uri, offset: selection.head, settings: options.settings() })
+          .request<Array<{ from: number; to: number; write: boolean }>>('references', { uri, offset: selection.head, settings: options.settings(), root: options.root })
           .catch(() => []);
         if (!this.alive || asked !== this.version) return;
         const builder = new RangeSetBuilder<Decoration>();
@@ -776,7 +784,7 @@ export function languageSupport(options: SupportOptions): Extension {
         // ⌘ held: the card above says it, and two would cover each other.
         if (metaHeld) return null;
         const answer = await client
-          .request<{ from: number; to: number; signature: string; doc: string } | null>('hover', { uri, offset: pos, settings: options.settings() })
+          .request<{ from: number; to: number; signature: string; doc: string } | null>('hover', { uri, offset: pos, settings: options.settings(), root: options.root })
           .catch(() => null);
         if (!answer) return null;
         return {
@@ -796,8 +804,9 @@ export function languageSupport(options: SupportOptions): Extension {
         | { from: number; to: number }
         | { external: { names: string[]; simpleName: string } }
         | { references: Array<{ from: number; to: number }> }
+        | { open: { candidates: string[]; symbol?: string; from?: number; to?: number; label?: string } }
         | null
-      >('definition', { uri, offset: pos, settings: options.settings() })
+      >('definition', { uri, offset: pos, settings: options.settings(), root: options.root })
       .catch(() => null);
     if (!answer) return true;
     if ('from' in answer) {
@@ -809,6 +818,25 @@ export function languageSupport(options: SupportOptions): Extension {
       const after = answer.references.filter((r) => r.from > pos).concat(answer.references)[0];
       const next = answer.references.find((r) => r.from > view.state.selection.main.to) ?? after;
       if (next) select(view, next.from, next.to);
+      return true;
+    }
+    if ('open' in answer) {
+      // A file by its path — a relative import, a templateUrl: the first candidate that exists.
+      const candidates = (answer.open.candidates ?? []).map(String).filter((p) => p.startsWith('/')).slice(0, 24);
+      const heads = candidates.length ? await window.api.lang.heads(candidates.map((p) => ({ path: p }))).catch(() => null) : null;
+      const target = heads?.files.find((file) => !file.error)?.path;
+      if (!target) {
+        flash(view, `${answer.open.label ?? candidates[0] ?? 'That file'} is not in this folder.`);
+        return true;
+      }
+      const reveal: { from?: number; to?: number; symbol?: string } | null =
+        answer.open.from !== undefined ? { from: answer.open.from, to: answer.open.to ?? answer.open.from } : answer.open.symbol ? { symbol: answer.open.symbol } : null;
+      if (target === path) {
+        if (reveal && reveal.from !== undefined) select(view, reveal.from, reveal.to ?? reveal.from);
+        return true;
+      }
+      if (reveal) pendingReveals.set(target, reveal);
+      navigate({ path: target, symbol: answer.open.symbol }, path);
       return true;
     }
     if ('external' in answer) {
@@ -915,7 +943,7 @@ async function complete(client: LanguageClient, uri: string, context: Completion
   const answer = await client
     .request<{ from: number; items: Array<{ label: string; type?: string; detail?: string; info?: string; apply?: string; snippet?: string; boost?: number }> } | null>(
       'complete',
-      { uri, offset: context.pos, settings: options.settings() },
+      { uri, offset: context.pos, settings: options.settings(), root: options.root },
     )
     .catch(() => null);
   if (!answer || context.aborted) return null;

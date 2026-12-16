@@ -28,9 +28,19 @@ type Pending = { resolve(value: unknown): void; reject(error: Error): void; time
 const SHIM = `
 ;(function () {
   var docs = new Map();
+  var files = new Map();
   self.documents = {
     get: function (uri) { return docs.get(uri) || null; },
     all: function () { return Array.from(docs.values()); },
+    /*
+     * A file by its path: an open document when one is open on it, otherwise
+     * what the app read for the provider after it asked for it with "needs".
+     * undefined: not known yet (ask for it); null: it does not exist.
+     */
+    file: function (path) {
+      for (var d of docs.values()) if (d.path === path) return d.text;
+      return files.has(path) ? files.get(path) : undefined;
+    },
   };
   function apply(doc, changes) {
     var text = doc.text;
@@ -42,7 +52,8 @@ const SHIM = `
   }
   self.onmessage = function (event) {
     var m = event.data || {};
-    if (m.type === 'open') { docs.set(m.uri, { uri: m.uri, path: m.path, text: m.text, version: m.version }); return; }
+    if (m.type === 'open') { docs.set(m.uri, { uri: m.uri, path: m.path, text: m.text, version: m.version, language: m.language }); return; }
+    if (m.type === 'file') { files.set(m.path, m.text === undefined ? null : m.text); return; }
     if (m.type === 'change') {
       var doc = docs.get(m.uri);
       if (!doc) return;
@@ -77,7 +88,7 @@ const DEFAULT_DEADLINE = 5000;
 /** A provider with nothing open is stopped after this long. */
 const IDLE_MS = 60_000;
 
-type OpenDoc = { uri: string; path: string; text: string; version: number };
+type OpenDoc = { uri: string; path: string; text: string; version: number; language: string };
 
 export class LanguageClient {
   private worker: Worker | null = null;
@@ -85,6 +96,8 @@ export class LanguageClient {
   private nextId = 0;
   private pending = new Map<number, Pending>();
   private docs = new Map<string, OpenDoc>();
+  /** Files the provider asked to see, as last read: path → modification time and text (null: not there). */
+  private files = new Map<string, { mtimeMs: number; text: string | null }>();
   private idleTimer: number | null = null;
   /** Why the last start or request failed, for the status bar. */
   lastError: string | null = null;
@@ -126,8 +139,9 @@ export class LanguageClient {
     this.worker = worker;
     // A restarted worker gets every document that is still open, as it is now.
     for (const doc of this.docs.values()) {
-      worker.postMessage({ type: 'open', uri: doc.uri, path: doc.path, text: doc.text, version: doc.version });
+      worker.postMessage({ type: 'open', uri: doc.uri, path: doc.path, text: doc.text, version: doc.version, language: doc.language });
     }
+    for (const [path, file] of this.files) worker.postMessage({ type: 'file', path, text: file.text });
     this.emit();
     return worker;
   }
@@ -156,10 +170,10 @@ export class LanguageClient {
     }
   }
 
-  open(uri: string, path: string, text: string, version: number) {
-    this.docs.set(uri, { uri, path, text, version });
+  open(uri: string, path: string, text: string, version: number, language = this.rule.id) {
+    this.docs.set(uri, { uri, path, text, version, language });
     try {
-      this.start().postMessage({ type: 'open', uri, path, text, version });
+      this.start().postMessage({ type: 'open', uri, path, text, version, language });
     } catch (error) {
       this.lastError = String((error as Error).message);
     }
@@ -172,6 +186,32 @@ export class LanguageClient {
     doc.text = text;
     doc.version = version;
     this.worker?.postMessage({ type: 'change', uri, version, changes });
+  }
+
+  /**
+   * Hand the provider the files it said it needs ("needs" in an analysis):
+   * a template, a tsconfig, the package.json above it. Read in the main
+   * process, bounded, and only again when a file's modification time moved.
+   * Says whether anything the provider sees changed, so the caller knows to ask again.
+   */
+  async provide(paths: string[]): Promise<boolean> {
+    const wanted = [...new Set(paths.map(String).filter((p) => p.startsWith('/')))].slice(0, 40);
+    if (!wanted.length) return false;
+    const answer = await window.api.lang.heads(wanted.map((path) => ({ path, mtimeMs: this.files.get(path)?.mtimeMs })));
+    let changed = false;
+    for (const file of answer.files ?? []) {
+      const before = this.files.get(file.path);
+      if (file.same) continue;
+      const text = file.error ? null : (file.text ?? null);
+      if (before && before.text === text) {
+        before.mtimeMs = file.mtimeMs ?? 0;
+        continue;
+      }
+      this.files.set(file.path, { mtimeMs: file.mtimeMs ?? 0, text });
+      this.worker?.postMessage({ type: 'file', path: file.path, text: text === null ? undefined : text });
+      changed = true;
+    }
+    return changed;
   }
 
   close(uri: string) {
@@ -219,7 +259,7 @@ export function setLanguageRules(next: LanguageRule[], off: string[] = []) {
   const after = JSON.stringify(rules.map((rule) => [rule.id, rule.from, rule.source?.length ?? 0])) + [...disabled].join(',');
   for (const [key, client] of [...clients]) {
     const still = rules.find((rule) => clientKey(rule) === key);
-    if (!still || still.source !== client.rule.source || disabled.has(still.id)) {
+    if (!still || still.source !== client.rule.source || rules.filter((rule) => clientKey(rule) === key).every((rule) => disabled.has(rule.id))) {
       client.stop();
       clients.delete(key);
     }
@@ -236,8 +276,13 @@ export function languageRules() {
   return rules;
 }
 
+/**
+ * One worker per provider, not per language: the languages of an extension that
+ * share a provider file share its worker, so an Angular template's provider
+ * sees the component class it binds to, and the class sees its template.
+ */
 function clientKey(rule: LanguageRule) {
-  return `${rule.from}:${rule.id}`;
+  return `${rule.from}:${rule.provider ?? rule.id}`;
 }
 
 /**

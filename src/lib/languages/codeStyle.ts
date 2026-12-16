@@ -145,6 +145,36 @@ export const TOKEN_GROUPS: Array<{ title: string; tokens: Array<{ key: string; l
     ],
   },
   {
+    title: 'Signals and bindings',
+    tokens: [
+      { key: 'property.signal', label: 'Signals', sample: 'count()' },
+      { key: 'method.signal', label: 'Signals read', sample: 'users()' },
+      { key: 'property.input', label: 'Inputs', sample: 'user = input()' },
+      { key: 'property.output', label: 'Outputs', sample: 'picked = output()' },
+    ],
+  },
+  {
+    title: 'Markup and templates',
+    tokens: [
+      { key: 'tag', label: 'Elements', sample: '<div>' },
+      { key: 'tag.component', label: 'Components', sample: '<app-card>' },
+      { key: 'tag.defaultLibrary', label: 'Framework elements', sample: '<ng-container>' },
+      { key: 'attribute', label: 'Attributes', sample: 'class="x"' },
+      { key: 'attribute.binding', label: 'Property bindings', sample: '[value]' },
+      { key: 'attribute.event', label: 'Event bindings', sample: '(click)' },
+      { key: 'attribute.twoWay', label: 'Two-way bindings', sample: '[(ngModel)]' },
+      { key: 'attribute.structural', label: 'Structural directives', sample: '*ngIf' },
+      { key: 'attribute.input', label: 'Inputs of a component', sample: '[user]' },
+      { key: 'attribute.output', label: 'Outputs of a component', sample: '(picked)' },
+      { key: 'variable.reference', label: 'Template variables', sample: '#form, let i' },
+      { key: 'keyword.block', label: 'Control flow', sample: '@if @for' },
+      { key: 'bracket.interpolation', label: 'Interpolation', sample: '{{ }}' },
+      { key: 'bracket.block', label: 'Block braces', sample: '@if (…) {' },
+      { key: 'function.pipe', label: 'Pipes', sample: '| date' },
+      { key: 'operator.pipe', label: 'Pipe operator', sample: '|' },
+    ],
+  },
+  {
     title: 'Literals and comments',
     tokens: [
       { key: 'string', label: 'Strings', sample: '"text"' },

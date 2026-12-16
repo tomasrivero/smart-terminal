@@ -28,8 +28,7 @@ export function isToolPanel(panel: Panel | undefined): boolean {
 }
 
 /** The tool window of this folder: each project has its own Find, Debug and Services. */
-function panelOf(tool: Tool, files: string | null): Panel | undefined {
-  const state = useStore.getState();
+function panelOf(tool: Tool, files: string | null, state = useStore.getState()): Panel | undefined {
   const root = files ? asFilePanel(state.panels[files])?.root ?? '' : '';
   if (tool === 'services') return Object.values(state.panels).find((panel) => panel.kind === 'extension' && panel.viewId === 'spring-boot' && (panel.root ?? '') === root);
   return toolPanelOf(state.panels, tool, root);
@@ -112,29 +111,31 @@ const ICONS: Record<Tool, React.ReactElement> = {
 };
 
 export function ToolWindowButtons({ panelId }: { panelId: string }) {
-  const panels = useStore((s) => s.panels);
-  const layout = useStore((s) => s.layout);
-  const minimized = useStore((s) => s.minimized);
+  // One string for the three windows' states, so the stripe draws again only when one of them changes.
+  const states = useStore((s) =>
+    (['usages', 'debug', 'services'] as Tool[])
+      .map((tool) => {
+        const panel = panelOf(tool, panelId, s);
+        if (!panel) return 'closed';
+        if (s.minimized.some((entry) => entry.sessionId === panel.id)) return 'aside';
+        const leaf = allLeaves(s.layout).find((one) => one.tabs.includes(panel.id));
+        return leaf?.active === panel.id ? 'front' : 'open';
+      })
+      .join('|'),
+  );
   const ownRoot = useStore((s) => asFilePanel(s.panels[panelId])?.root ?? '');
   const searches = useUsages((s) => s.searches.filter((one) => one.root === ownRoot).length);
   const paused = useDebug((s) => Boolean(s.paused));
   const attached = useDebug((s) => Object.keys(s.sessions).length);
-  void panels;
   const files = panelId;
-  const stateOf = (tool: Tool) => {
-    const panel = panelOf(tool, panelId);
-    if (!panel) return 'closed';
-    if (minimized.some((entry) => entry.sessionId === panel.id)) return 'aside';
-    const leaf = allLeaves(layout).find((one) => one.tabs.includes(panel.id));
-    return leaf?.active === panel.id ? 'front' : 'open';
-  };
+  const stateOf = (tool: Tool) => states.split('|')[(['usages', 'debug', 'services'] as Tool[]).indexOf(tool)];
   const items: Array<{ tool: Tool; label: string; show: boolean; badge?: string | null }> = [
     { tool: 'usages', label: 'Find', show: true, badge: searches ? String(searches) : null },
-    { tool: 'debug', label: 'Debug', show: true, badge: paused ? '❚❚' : attached ? '●' : null },
+    { tool: 'debug', label: 'Debug', show: true, badge: paused ? 'paused' : attached ? 'attached' : null },
     { tool: 'services', label: 'Services', show: true },
   ];
   return (
-    <div className="tool-stripe" role="toolbar" aria-label="Tool windows">
+    <div className="tool-stripe" role="toolbar" aria-label="Bottom tool windows">
       {items
         .filter((item) => item.show)
         .map((item) => {
@@ -150,7 +151,7 @@ export function ToolWindowButtons({ panelId }: { panelId: string }) {
             >
               {ICONS[item.tool]}
               <span className="tool-window-label">{item.label}</span>
-              {item.badge && <span className={`tool-window-badge${item.tool === 'debug' && paused ? ' is-paused' : ''}`}>{item.badge}</span>}
+              {item.badge && (item.tool === 'debug' ? <span className={`tool-window-badge${paused ? ' is-paused' : ''}`} aria-label={item.badge} /> : <span className="tool-window-badge is-count">{item.badge}</span>)}
             </button>
           );
         })}
@@ -217,13 +218,12 @@ const SIDE_ICONS: Record<Side, React.ReactElement> = {
 };
 
 export function ToolWindowTop({ panelId }: { panelId: string }) {
-  const panels = useStore((s) => s.panels);
-  const layout = useStore((s) => s.layout);
-  const activeLeafId = useStore((s) => s.activeLeafId);
-  void panels;
-  void layout;
-  void activeLeafId;
   const id = panelId;
+  // Only what the buttons show: which side view, whether the tree is folded, Structure below.
+  useStore((s) => {
+    const own = asFilePanel(s.panels[id]);
+    return own ? `${own.sideView ?? 'explorer'}|${own.treeHidden ? 1 : 0}|${own.structureBelow ? 1 : 0}|${own.root ?? ''}` : '';
+  });
   const panel = asFilePanel(useStore.getState().panels[id]);
   const view = panel?.sideView ?? 'explorer';
   const stateOf = (which: Side) => {
@@ -347,13 +347,17 @@ export function CodeAssistanceButton({ panelId }: { panelId: string }) {
  * The stripe of one folder, left of its tree: there when that folder has Code
  * Assistance (a code project, or switched on for it), absent for a plain folder.
  */
-export function CodeStripe({ panelId }: { panelId: string }) {
+/** Whether this folder shows the stripe: Code Assistance on (a code project, or switched on for it). */
+export function useCodeStripe(panelId: string): boolean {
   const root = useStore((s) => asFilePanel(s.panels[panelId])?.root ?? '');
   const projectFiles = useStore((s) => s.extensions.workbench?.projectFiles ?? NO_FILES);
   const forced = useStore((s) => (root ? s.settings.codeAssistance?.[root] ?? null : null));
   const detected = useIsBuildProject(root, projectFiles);
-  const on = Boolean(root) && (forced === 'on' || (forced !== 'off' && detected));
-  if (!on) return null;
+  return Boolean(root) && (forced === 'on' || (forced !== 'off' && detected));
+}
+
+export function CodeStripe({ panelId }: { panelId: string }) {
+  if (!useCodeStripe(panelId)) return null;
   return (
     <nav className="tool-rail is-in-folder" aria-label="Tool windows">
       <ToolWindowTop panelId={panelId} />

@@ -24,7 +24,7 @@ import { CodeIcon } from './CodeIcon';
 import { MkHeading, MkItem, MkMenu, MkSep, MkSub } from './MenuKit';
 import { findUsages } from '../lib/usages';
 import { MARK_COLOR, MARK_LABEL, excludedGlobs, isBuildFile, markFolder, openAsProject, openProjectInPanel, openProjectStructure, pickAndOpenProject, useFolderMark } from '../lib/projectStructure';
-import { CodeAssistanceButton, CodeStripe } from './ToolWindows';
+import { CodeAssistanceButton, CodeStripe, useCodeStripe } from './ToolWindows';
 import { canDiagram } from './ClassDiagram';
 import {
   canReference,
@@ -787,6 +787,7 @@ function ChooseFolder({ panelId }: { panelId: string }) {
 
 /** The top of the side column: which view it shows, and the folder's tools. */
 function SideHeader({ panelId }: { panelId: string }) {
+  const stripe = useCodeStripe(panelId);
   const view = useStore((s) => asFilePanel(s.panels[panelId])?.sideView ?? 'explorer');
   const patch = useStore((s) => s.patchPanel);
 
@@ -810,8 +811,9 @@ function SideHeader({ panelId }: { panelId: string }) {
   }, [panelId, patch]);
 
   return (
-    <div className="files-side-head">
+    <div className={`files-side-head${stripe ? ' has-stripe' : ''}`}>
       <div className="files-side-views" role="tablist" aria-label="Side view">
+        {!stripe && (
         <button
           role="tab"
           aria-selected={view === 'explorer'}
@@ -825,6 +827,7 @@ function SideHeader({ panelId }: { panelId: string }) {
             <path d="M1.75 4.5v9a1 1 0 0 0 1 1h7" />
           </svg>
         </button>
+        )}
         <button
           role="tab"
           aria-selected={view === 'search'}
@@ -837,6 +840,7 @@ function SideHeader({ panelId }: { panelId: string }) {
             <path d="M10.4 10.4L14 14" />
           </svg>
         </button>
+        {!stripe && (
         <button
           role="tab"
           aria-selected={view === 'outline'}
@@ -850,6 +854,8 @@ function SideHeader({ panelId }: { panelId: string }) {
             <circle cx="11.5" cy="12.5" r="1.4" />
           </svg>
         </button>
+        )}
+        {!stripe && (
         <button
           role="tab"
           aria-selected={view === 'commit'}
@@ -862,14 +868,16 @@ function SideHeader({ panelId }: { panelId: string }) {
             <path d="M1.5 8h3.9M10.6 8h3.9" />
           </svg>
         </button>
+        )}
         {/* The tab icons say where you are; a word beside them only got cut in half. */}
-        <span className="files-side-title is-compact">{view === 'search' ? 'Search' : view === 'outline' ? 'Structure' : view === 'commit' ? 'Commit' : 'Explorer'}</span>
+        <span className={`files-side-title${stripe ? '' : ' is-compact'}`}>{view === 'search' ? 'Search' : view === 'outline' ? 'Structure' : view === 'commit' ? 'Commit' : 'Explorer'}</span>
       </div>
       <div className="files-head-tools">
         <CodeAssistanceButton panelId={panelId} />
-        <ServicesButton panelId={panelId} />
-        <GitButton panelId={panelId} />
-        <TerminalButton panelId={panelId} />
+        {/* With the stripe, Services, Git and Terminal are there, at its foot. */}
+        {!stripe && <ServicesButton panelId={panelId} />}
+        {!stripe && <GitButton panelId={panelId} />}
+        {!stripe && <TerminalButton panelId={panelId} />}
         <ExtensionButtons panelId={panelId} />
       </div>
     </div>

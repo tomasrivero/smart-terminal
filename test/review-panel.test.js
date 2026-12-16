@@ -1470,7 +1470,7 @@ test('a change elsewhere draws its check, and the state of its pull request with
 });
 
 test('a branch behind its target offers "Update the branch" (and "Rebase it" on Forgejo), held on it or not', () => {
-  const M = fromPanel(['esc', 'MERGE_REFUSAL_TITLES', 'heldTitle', 'AUTHOR_FIXES', 'mergeRefusalHtml', 'branchUpdateButtons', 'branchUpdateHtml']);
+  const M = fromPanel(['esc', 'MERGE_REFUSAL_TITLES', 'heldTitle', 'AUTHOR_FIXES', 'mergeRefusalHtml', 'branchUpdateButtons', 'syncWords', 'branchSyncHtml', 'branchUpdateHtml']);
   Object.assign(M, { busyAttr: () => '', prKey: (key) => key, isMe: () => false, shortName: (name) => String(name).split(' ')[0], when: () => 'now' });
   const view = (provider, update, refusal) => ({ repo: { provider }, pr: { author: 'Ana', state: 'OPEN', sourceBranch: 'feat/<x>', targetBranch: 'main', url: 'u' }, branchUpdate: update, mergeRefusal: refusal ?? null });
   const held = M.mergeRefusalHtml(view('GITHUB', { behind: true, required: true, how: 'forge', styles: ['merge'] }), { reason: 'behind', message: 'behind main', predicted: true });
@@ -1579,7 +1579,7 @@ test('"Fixes" lists every pull request with a fix still wanting something, the m
  * never offered where the merge can only be refused.
  */
 test('the merge card merges the head it was opened on: new commits while it is open take its Merge away', () => {
-  const M = fromPanel(['esc', 'MERGE_REFUSAL_TITLES', 'heldTitle', 'AUTHOR_FIXES', 'mergeRefusalHtml', 'branchUpdateButtons', 'branchUpdateHtml', 'autoMergeHtml', 'heldBanner', 'buildHolds', 'pendingWords', 'mergeSurelyRefused', 'FORGE_ENFORCED', 'mergeLabel', 'mergeButton', 'drawActionsRest', 'mergeHoldChips', 'mergeRefused']);
+  const M = fromPanel(['esc', 'MERGE_REFUSAL_TITLES', 'heldTitle', 'AUTHOR_FIXES', 'mergeRefusalHtml', 'branchUpdateButtons', 'syncWords', 'branchSyncHtml', 'branchUpdateHtml', 'autoMergeHtml', 'heldBanner', 'buildHolds', 'pendingWords', 'mergeSurelyRefused', 'FORGE_ENFORCED', 'mergeLabel', 'mergeButton', 'drawActionsRest', 'mergeHoldChips', 'mergeRefused']);
   Object.assign(M, {
     busyAttr: () => '', prKey: (k) => k, isMe: () => false, shortName: (n) => String(n).split(' ')[0], when: () => 'now',
     isOpen: () => false, edit: (k, d) => d, drawPrMigrations: () => '', forgeMergeHtml: () => '', foreseenHtml: () => '',
@@ -1617,7 +1617,7 @@ test('the merge card merges the head it was opened on: new commits while it is o
 });
 
 test('the merge area says each hold once, with its way out, and never offers a merge that can only be refused', () => {
-  const M = fromPanel(['esc', 'MERGE_REFUSAL_TITLES', 'heldTitle', 'AUTHOR_FIXES', 'mergeRefusalHtml', 'branchUpdateButtons', 'branchUpdateHtml', 'autoMergeHtml', 'heldBanner', 'buildHolds', 'pendingWords', 'mergeSurelyRefused', 'FORGE_ENFORCED', 'mergeLabel', 'mergeButton', 'drawActionsRest', 'mergeHoldChips']);
+  const M = fromPanel(['esc', 'MERGE_REFUSAL_TITLES', 'heldTitle', 'AUTHOR_FIXES', 'mergeRefusalHtml', 'branchUpdateButtons', 'syncWords', 'branchSyncHtml', 'branchUpdateHtml', 'autoMergeHtml', 'heldBanner', 'buildHolds', 'pendingWords', 'mergeSurelyRefused', 'FORGE_ENFORCED', 'mergeLabel', 'mergeButton', 'drawActionsRest', 'mergeHoldChips']);
   Object.assign(M, {
     busyAttr: () => '', prKey: (k) => k, isMe: () => false, shortName: (n) => String(n).split(' ')[0], when: () => 'now',
     isOpen: () => false, edit: (k, d) => d, drawPrMigrations: () => '', forgeMergeHtml: () => '', foreseenHtml: () => '',

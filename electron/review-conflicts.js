@@ -1018,7 +1018,8 @@ class ConflictResolver {
    * over. Refused while a resolution is in the copy: that is somebody's
    * work, and it brings the target in too.
    */
-  async updateBranch(repoId, prId) {
+  async updateBranch(repoId, prId, { style = 'merge' } = {}) {
+    const rebase = style === 'rebase';
     const repo = this.engine.requireRepo(repoId);
     this.engine.requireClone(repo);
     const pr = this.engine.prOrThrow(repoId, prId);
@@ -1034,12 +1035,12 @@ class ConflictResolver {
       throw Object.assign(new Error(`A resolution of #${pr.id}'s conflicts is under way here; it brings ${pr.targetBranch} in too. Push or discard it first.`), { refusal: { reason: 'conflicts', message: 'A resolution of the conflicts is under way: push it, or discard it, first.', headSha: pr.headSha, update: true } });
     }
     this.workable(repo, pr);
-    activity.start(key, { kind: 'conflicts', repoId, prId: pr.id, repoName: repo.name, title: `Updating the branch of #${pr.id}` });
+    activity.start(key, { kind: 'conflicts', repoId, prId: pr.id, repoName: repo.name, title: `${rebase ? 'Rebasing' : 'Updating'} the branch of #${pr.id}` });
     const log = (text) => activity.line(key, text);
     const askedAt = Date.now();
     let dir = null;
     try {
-      log(`Merging ${pr.targetBranch} into ${pr.sourceBranch} in a separate copy…`);
+      log(rebase ? `Rebasing ${pr.sourceBranch} on ${pr.targetBranch} in a separate copy…` : `Merging ${pr.targetBranch} into ${pr.sourceBranch} in a separate copy…`);
       const prepared = await this.prepare(repo, pr, log);
       dir = prepared.dir;
       const { head, target, targetRef, remote } = prepared;
@@ -1057,6 +1058,7 @@ class ConflictResolver {
         log(`${pr.sourceBranch} already has everything ${pr.targetBranch} has.`);
         return { ok: true, upToDate: true, headSha: head };
       }
+      if (rebase) return await this.rebaseInCopy({ repo, pr, dir, head, target, log });
       const { paths } = await this.startMerge(dir, targetRef, target);
       if (paths.length) {
         await this.git.run(dir, ['merge', '--abort']);
@@ -1095,6 +1097,39 @@ class ConflictResolver {
       activity.end(key);
       this.engine.changed(repoId, prId);
     }
+  }
+
+  /**
+   * "Rebase it" from the clone: the branch's commits replayed on the target in
+   * the separate copy, and pushed over the branch — with a lease on the head
+   * the copy was made from, so a push by anybody meanwhile is never thrown away.
+   * A rebase that stops on a conflict is abandoned with nothing pushed: merging
+   * (or resolving the conflicts) is the way on from there.
+   */
+  async rebaseInCopy({ repo, pr, dir, head, target, log }) {
+    const replayed = await this.git.run(dir, [...(await identityArgs(this.run, dir)), 'rebase', target]);
+    if (!replayed.ok) {
+      await this.git.run(dir, ['rebase', '--abort']);
+      const message = `${pr.sourceBranch} does not replay on ${pr.targetBranch} cleanly; nothing was pushed. Merge ${pr.targetBranch} in instead, or resolve the conflicts.`;
+      log(message);
+      throw Object.assign(new Error(message), { refusal: { reason: 'conflicts', message, headSha: pr.headSha, update: true } });
+    }
+    const sha = (await this.git.head(dir)) ?? '';
+    if (!sha || sha === head || !(await this.git.run(dir, ['merge-base', '--is-ancestor', target, sha])).ok) {
+      throw new Error(`The rebase in the copy did not end on ${pr.targetBranch}; nothing was pushed.`);
+    }
+    const live = await this.remoteOf(repo, pr);
+    log(`Pushing ${sha.slice(0, 7)} over ${pr.sourceBranch}${live.name === 'origin' ? '' : ` on ${live.name}`} (only if it is still at ${head.slice(0, 7)})…`);
+    const pushed = await this.git.run(dir, ['push', `--force-with-lease=refs/heads/${pr.sourceBranch}:${head}`, live.url, `${sha}:refs/heads/${pr.sourceBranch}`]);
+    if (!pushed.ok) {
+      if (/stale info|rejected|fetch first|non-fast-forward/i.test(pushed.output)) {
+        Promise.resolve().then(() => this.engine.checkConflicts?.(repo.id, pr.id, { fetch: true })).catch(() => null);
+        throw Object.assign(new Error(`${pr.sourceBranch} moved while it was being rebased (somebody pushed); nothing was pushed. Refresh and try again.`), { refusal: { reason: 'head-moved', message: 'The branch got new commits meanwhile, so it was not rebased. Refresh and try again.', headSha: pr.headSha, update: true } });
+      }
+      throw new Error(`The push failed; nothing changed on ${pr.sourceBranch}.${pushFailure(pushed.output, live.name)}`);
+    }
+    log('Pushed.');
+    return { ok: true, style: 'rebase', headSha: sha, moved: true };
   }
 
   /**

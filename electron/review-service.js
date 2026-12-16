@@ -1294,12 +1294,13 @@ class ReviewService {
   async updateBranch(repoId, prId, { style = 'merge' } = {}) {
     let done;
     try {
+      // A rebase the forge cannot do (GitHub's API only merges) is done in a copy from the clone, like Bitbucket's update.
+      if (style === 'rebase' && !this.engine.forgeRebases?.(repoId)) throw Object.assign(new Error('no forge rebase'), { noForgeUpdate: true });
       done = await this.engine.updateBranch(repoId, prId, { style });
     } catch (error) {
       if (!error?.noForgeUpdate) throw error;
-      if (style === 'rebase') throw new Error('Here the branch can only be updated by merging the target into it; rebase it locally.');
       const before = this.store.pr(repoId, prId)?.headSha;
-      done = await this.conflicts.updateBranch(repoId, prId);
+      done = await this.conflicts.updateBranch(repoId, prId, { style });
       // Up to date on the head the board shows: the clone's older count, or a "behind" refusal, is not offered again before the new head is read.
       if (done.upToDate) this.engine.notBehind?.(repoId, prId, before);
       else this.engine.branchUpdated?.(repoId, prId, before);
@@ -1686,6 +1687,8 @@ class ReviewService {
       buildRerun: merging?.rerun ?? null,
       // Whether "Update the branch" is offered: behind its target (as the forge said, or a merge held on it), and how it can be done.
       branchUpdate: merging?.update ?? null,
+      // How far behind its target and how it last took the target in (merged, rebased, or not since it was cut).
+      branchSync: pr?.state === 'OPEN' ? merging?.behind ?? null : null,
       migrationClash,
       migrations: pr?.state === 'OPEN' ? this.migrationsOfPr(repo, pr) : null,
       conflictJob: pr ? this.conflicts.state(repoId, prId) : null,

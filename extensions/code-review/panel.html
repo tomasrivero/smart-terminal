@@ -670,6 +670,10 @@
     line-height: 1.5;
   }
   .banner.warn { border-color: color-mix(in srgb, var(--warn) 50%, var(--border)); background: color-mix(in srgb, var(--warn) 9%, var(--bg-panel)); }
+  /* Up to date with the target: one quiet line, how it got there beside it. */
+  .branch-sync { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 6px 10px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--ok, #4fa356) 35%, var(--border)); background: color-mix(in srgb, var(--ok, #4fa356) 7%, var(--bg-panel)); font-size: 12.5px; }
+  .branch-sync .faint { margin-left: auto; white-space: nowrap; }
+  .branch-sync-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok, #4fa356); flex: none; }
 
   /* ── the numbers across the top ───────────────────────────────────────────
      These are the first thing anybody looks at and they were flat boxes. The
@@ -2301,7 +2305,9 @@
     // Held (or refused) on being behind: the count chip says it, loudly, with the forge's sentence — not a second "Won't merge" chip beside it.
     var behindHeld = [refusal, row.mergeHold].filter(function (one) { return one && one.reason === 'behind'; })[0];
     var countedBehind = behind && behind.count > 0;
-    if (countedBehind) html += '<span class="chip' + (behindHeld && !behindHeld.soft ? ' badc' : '') + ' behind-count" title="' + esc((pr.targetBranch || 'The target') + ' has ' + behind.count + ' commit' + (behind.count === 1 ? '' : 's') + ' the branch has not' + (behind.at ? ' (counted ' + when(behind.at) + ')' : '') + '. ' + (behindHeld ? behindHeld.message : 'What merges is not exactly what was built and reviewed.')) + '">' + behind.count + ' behind</span>';
+    // Up to date: said too, with how — so a branch nobody brought the target into stands out by having no such chip.
+    if (behind && behind.count === 0 && pr.state === 'OPEN') html += '<span class="chip okc in-sync" title="' + esc('Has everything ' + (pr.targetBranch || 'the target') + ' has' + (behind.sync ? ': ' + syncWords(behind.sync, pr.targetBranch || 'the target') : '') + (behind.at ? ' (checked ' + when(behind.at) + ')' : '')) + '">' + (behind.sync && behind.sync.how === 'merged' ? '✓ merged ' : behind.sync && behind.sync.how === 'rebased' ? '✓ rebased ' : '✓ on ') + esc(pr.targetBranch || 'target') + '</span>';
+    if (countedBehind) html += '<span class="chip' + (behindHeld && !behindHeld.soft ? ' badc' : '') + ' behind-count" title="' + esc((pr.targetBranch || 'The target') + ' has ' + behind.count + ' commit' + (behind.count === 1 ? '' : 's') + ' the branch has not' + (behind.at ? ' (counted ' + when(behind.at) + ')' : '') + '. ' + (behind.sync ? 'Last: ' + syncWords(behind.sync, pr.targetBranch || 'the target') + '. ' : '') + (behindHeld ? behindHeld.message : 'What merges is not exactly what was built and reviewed.')) + '">' + behind.count + ' behind</span>';
     if (pr.autoMerge) html += '<span class="chip okc" title="' + esc('Forgejo merges it by itself when the build passes (asked on ' + String(pr.autoMerge.headSha || '').slice(0, 7) + ')') + '">Auto-merge</span>';
     // Approvals against what the target requires: a count as last read, not a verdict — one given since is not in it.
     var ap = row.approvals;
@@ -3219,15 +3225,39 @@
     var forge = v.repo.provider === 'GITHUB' ? 'GitHub' : v.repo.provider === 'FORGEJO' ? 'Forgejo' : 'Bitbucket';
     var how = u.how === 'forge' ? forge + ' merges ' + v.pr.targetBranch + ' into ' + v.pr.sourceBranch : v.pr.targetBranch + ' is merged into ' + v.pr.sourceBranch + ' in a separate copy and pushed, only if it goes in without conflicts';
     var html = '<button class="btn small' + (primary ? ' primary' : '') + '" data-act="update-branch" data-style="merge"' + busyAttr(prKey('update-branch')) + ' title="' + esc(how) + '. A merge commit lands on the branch and its build starts over; conflicts open the conflict resolution instead.">Update the branch</button>';
-    if ((u.styles || []).indexOf('rebase') >= 0) html += '<button class="btn small" data-act="update-branch" data-style="rebase"' + busyAttr(prKey('update-branch')) + ' title="' + esc(forge) + ' replays the branch\'s commits on ' + esc(v.pr.targetBranch) + ': no merge commit, but every commit of the branch gets a new hash (the author has to reset their local copy)">Rebase it</button>';
+    if ((u.styles || []).indexOf('rebase') >= 0) html += '<button class="btn small" data-act="update-branch" data-style="rebase"' + busyAttr(prKey('update-branch')) + ' title="' + esc((v.repo.provider === 'FORGEJO' ? forge : 'A separate copy of your clone') + ' replays the branch\'s commits on ' + v.pr.targetBranch + (v.repo.provider === 'FORGEJO' ? '' : ' and pushes them over the branch, only if nobody pushed meanwhile') + ': no merge commit, but every commit of the branch gets a new hash (the author has to reset their local copy)') + '">Rebase it</button>';
     return html;
+  }
+
+  /** How the branch last took its target in, said in words: merged (which commit, when), rebased (when), or not since it was cut. */
+  function syncWords(sync, target) {
+    if (!sync) return '';
+    if (sync.how === 'merged') return target + ' merged in' + (sync.sha ? ' (' + String(sync.sha).slice(0, 7) + ')' : '') + (sync.at ? ' ' + when(sync.at) : '');
+    if (sync.how === 'rebased') return 'rebased on ' + target + (sync.at ? ' ' + when(sync.at) : '');
+    return 'not synced with ' + target + ' since it was cut';
+  }
+
+  /**
+   * Whether the branch has everything its target has, and how it got it — merged or rebased — on every
+   * open pull request, so a branch whose author forgot to bring the target in is seen before the merge.
+   */
+  function branchSyncHtml(v) {
+    var b = v.branchSync;
+    if (!b || v.pr.state !== 'OPEN' || !Number.isInteger(b.count)) return '';
+    var target = v.pr.targetBranch || 'the target';
+    if (b.count > 0) return '';
+    return '<div class="branch-sync is-ok"><span class="branch-sync-dot"></span><span><strong>Up to date with ' + esc(target) + '</strong>' +
+      (b.sync ? ' · ' + esc(syncWords(b.sync, target)) : '') + '</span>' +
+      (b.at ? '<span class="faint">checked ' + esc(when(b.at)) + '</span>' : '') + '</div>';
   }
 
   /** Behind its target, without the merge being held on it: said quietly, with the way to bring it up to date. */
   function branchUpdateHtml(v) {
     var u = v.branchUpdate;
-    if (!u || u.required || !u.how || v.pr.state !== 'OPEN') return '';
-    return '<div class="banner warn branch-update" style="margin-top:6px"><strong>Behind ' + esc(v.pr.targetBranch) + (u.count > 0 ? ' by ' + u.count + ' commit' + (u.count === 1 ? '' : 's') : '') + '.</strong> ' + esc(v.pr.targetBranch) + ' moved on since the branch left it: what merges is not what was built and reviewed. <span class="row" style="display:inline-flex;gap:6px;flex-wrap:wrap">' + branchUpdateButtons(v, false) + '</span></div>';
+    if (!u || u.required || !u.how || v.pr.state !== 'OPEN') return branchSyncHtml(v);
+    return '<div class="banner warn branch-update" style="margin-top:6px"><strong>Behind ' + esc(v.pr.targetBranch) + (u.count > 0 ? ' by ' + u.count + ' commit' + (u.count === 1 ? '' : 's') : '') + '.</strong> ' + esc(v.pr.targetBranch) + ' moved on since the branch left it: what merges is not what was built and reviewed.' +
+      (v.branchSync && v.branchSync.sync ? ' <span class="faint">Last: ' + esc(syncWords(v.branchSync.sync, v.pr.targetBranch || 'the target')) + '.</span>' : '') +
+      ' <span class="row" style="display:inline-flex;gap:6px;flex-wrap:wrap">' + branchUpdateButtons(v, false) + '</span></div>';
   }
 
   /**

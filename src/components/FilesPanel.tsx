@@ -300,8 +300,11 @@ export function FilesPanel({ panelId }: { panelId: string }) {
     };
   }, [panelRoot]);
 
+  // With the stripe, the terminal is a tab of the strip at the foot, beside Services and Find.
+  const stripe = useCodeStripe(panelId);
   if (!panel) return null;
-  const active = panel.active;
+  // With the stripe, Git is a tab of the strip below, not of the editor.
+  const active = stripe && panel.active === GIT_TAB ? (panel.open[panel.open.length - 1] ?? null) : panel.active;
 
   // Opened without a folder. Asking is better than guessing: the folders worth
   // offering are the ones sessions are actually working in.
@@ -385,9 +388,9 @@ export function FilesPanel({ panelId }: { panelId: string }) {
           }
         }}
       >
-        {(panel.open.length > 0 || panel.gitOpen) && (
+        {(panel.open.length > 0 || (panel.gitOpen && !stripe)) && (
           <div className="file-tabs">
-            {panel.gitOpen && <GitTab panelId={panelId} selected={active === GIT_TAB} />}
+            {panel.gitOpen && !stripe && <GitTab panelId={panelId} selected={active === GIT_TAB} />}
             {panel.open.map((path) => (
               <FileTab
                 key={path}
@@ -424,7 +427,7 @@ export function FilesPanel({ panelId }: { panelId: string }) {
           </div>
         )}
 
-        {panel.terminalId && (
+        {panel.terminalId && !stripe && (
           <>
             <TerminalResizer panelId={panelId} />
             <div className="files-terminal" style={{ height: panel.terminalHeight ?? 220 }}>
@@ -466,7 +469,7 @@ export function FilesPanel({ panelId }: { panelId: string }) {
  * shell, and typing `cd` in the shell does not move the tree. Whichever way they
  * drift, the strip has to say where the prompt you are looking at is standing.
  */
-function TerminalName({ sessionId }: { sessionId: string }) {
+export function TerminalName({ sessionId }: { sessionId: string }) {
   const cwd = useStore((s) => s.sessions[sessionId]?.cwd ?? '');
   const homedir = useStore((s) => s.homedir);
   const here = cwd.split('/').filter(Boolean).pop() ?? cwd;
@@ -487,7 +490,7 @@ function TerminalName({ sessionId }: { sessionId: string }) {
  * that is not this app. It says what it took, because a copy button that gives
  * no sign of having worked is a button people press twice.
  */
-function CopyOutput({ sessionId }: { sessionId: string }) {
+export function CopyOutput({ sessionId }: { sessionId: string }) {
   const [took, setTook] = useState<number | null>(null);
 
   return (

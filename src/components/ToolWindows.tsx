@@ -9,7 +9,10 @@ import { openServices } from '../lib/languages/services';
 import { frontFilesPanel } from '../lib/fileActions';
 import { showDebugPanel, useDebug } from '../lib/debug';
 import { toolPanelOf, useUsages } from '../lib/usages';
-import { closeDocked, dockOwner, placeTool, showDocked, toggleDocked, undockTool } from '../lib/toolDock';
+import { DOCK_GIT, DOCK_TERMINAL, closeDockGit, closeDockTerminal, toggleDockGit, closeDocked, dockOwner, placeTool, showDocked, toggleDockTerminal, toggleDocked, undockTool } from '../lib/toolDock';
+import { TerminalSlot } from './TerminalSlot';
+import { GitPanel } from './GitPanel';
+import { CopyOutput, TerminalName } from './FilesPanel';
 import { ExtensionView } from './ExtensionView';
 import { UsagesPanel } from './UsagesPanel';
 import { DebugPanel } from './DebugPanel';
@@ -144,6 +147,14 @@ export function ToolWindowButtons({ panelId }: { panelId: string }) {
   const paused = useDebug((s) => Boolean(s.paused && mine(s.sessions[s.paused.runId]?.dir)));
   const attached = useDebug((s) => Object.values(s.sessions).filter((one) => mine(one.dir)).length);
   const files = panelId;
+  const terminal = useStore((s) => {
+    const own = asFilePanel(s.panels[panelId]);
+    return !own?.terminalId ? 'closed' : own.dockShown === DOCK_TERMINAL ? 'front' : 'aside';
+  });
+  const git = useStore((s) => {
+    const own = asFilePanel(s.panels[panelId]);
+    return !own?.gitOpen ? 'closed' : own.dockShown === DOCK_GIT ? 'front' : 'aside';
+  });
   const stateOf = (tool: Tool) => states.split('|')[(['usages', 'debug', 'services'] as Tool[]).indexOf(tool)];
   const items: Array<{ tool: Tool; label: string; show: boolean; badge?: string | null }> = [
     { tool: 'usages', label: 'Find', show: true, badge: searches ? String(searches) : null },
@@ -171,14 +182,14 @@ export function ToolWindowButtons({ panelId }: { panelId: string }) {
             </button>
           );
         })}
-      <button className="activity tool-window is-closed" data-tip="Terminal — in the folder" aria-label="Terminal" disabled={!files} onClick={() => files && void useStore.getState().togglePanelTerminal(files)}>
+      <button className={`activity tool-window is-${terminal}`} data-tip={`Terminal${terminal === 'aside' ? ' — set aside, click to bring back' : terminal === 'front' ? ' — click to set aside' : ' — in the folder'}`} aria-label="Terminal" aria-pressed={terminal === 'front'} disabled={!files} onClick={() => files && void toggleDockTerminal(files)}>
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
           <rect x="2.5" y="3" width="13" height="12" rx="2.5" />
           <path d="m5.5 7 2.2 2-2.2 2M9.5 11.5h3" />
         </svg>
         <span className="tool-window-label">Terminal</span>
       </button>
-      <button className="activity tool-window is-closed" data-tip="Git — branches and history" aria-label="Git" disabled={!files} onClick={() => files && void useStore.getState().openGit(files)}>
+      <button className={`activity tool-window is-${git}`} data-tip={`Git${git === 'aside' ? ' — set aside, click to bring back' : git === 'front' ? ' — click to set aside' : ' — changes, history and branches'}`} aria-label="Git" aria-pressed={git === 'front'} disabled={!files} onClick={() => files && void toggleDockGit(files)}>
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
           <circle cx="5" cy="4" r="1.6" />
           <circle cx="5" cy="14" r="1.6" />
@@ -399,9 +410,14 @@ export function ToolDock({ panelId }: { panelId: string }) {
   const height = useStore((s) => asFilePanel(s.panels[panelId])?.dockHeight ?? 300);
   const labels = useStore((s) => tools.map((id) => (s.panels[id] ? panelLabel(s.panels[id]) : '')).join('\u0000'));
   const kinds = useStore((s) => tools.map((id) => s.panels[id]?.kind ?? '').join('|'));
+  const terminalId = useStore((s) => asFilePanel(s.panels[panelId])?.terminalId ?? null);
+  const gitOpen = useStore((s) => Boolean(asFilePanel(s.panels[panelId])?.gitOpen));
   const box = useRef<HTMLDivElement>(null);
-  const live = tools.filter((id) => useStore.getState().panels[id]);
+  // The folder's terminal is a tab like the others, after them.
+  const live = [...tools.filter((id) => useStore.getState().panels[id]), ...(terminalId ? [DOCK_TERMINAL] : []), ...(gitOpen ? [DOCK_GIT] : [])];
   if (!live.length || !shown || !live.includes(shown)) return null;
+  const nameOf = (id: string) => (id === DOCK_TERMINAL ? 'Terminal' : id === DOCK_GIT ? 'Git' : names[tools.indexOf(id)] || 'Tool');
+  const close = (id: string) => (id === DOCK_TERMINAL ? closeDockTerminal(panelId) : id === DOCK_GIT ? closeDockGit(panelId) : closeDocked(panelId, id));
   const names = labels.split('\u0000');
   const kindOf = (id: string) => kinds.split('|')[tools.indexOf(id)];
   const startResize = (event: React.PointerEvent) => {
@@ -426,9 +442,11 @@ export function ToolDock({ panelId }: { panelId: string }) {
   const alone = live.length === 1;
   const controls = (
     <>
+      {shown !== DOCK_TERMINAL && shown !== DOCK_GIT && (
       <button className="tool-dock-tool" data-tip="Move out of the folder — a pane of its own" aria-label="Move out of the folder" onClick={() => undockTool(panelId, shown)}>
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3h4v4M13 3 7.5 8.5" /><path d="M11.5 9.5V12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1h2.5" /></svg>
       </button>
+      )}
       <button className="tool-dock-tool" data-tip="Hide — its stripe button brings it back" aria-label="Hide" onClick={() => useStore.getState().patchPanel(panelId, { dockShown: null })}>
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M3.5 8h9" /></svg>
       </button>
@@ -441,13 +459,14 @@ export function ToolDock({ panelId }: { panelId: string }) {
       <div className="tool-dock-head" role="tablist" aria-label="Tool windows">
         {live.map((id) => (
           <div key={id} role="tab" tabIndex={0} aria-selected={id === shown} className={`tool-dock-tab${id === shown ? ' is-on' : ''}`} onClick={() => showDocked(panelId, id)} onKeyDown={(event) => event.key === 'Enter' && showDocked(panelId, id)}>
-            <span className="tool-dock-tab-name">{names[tools.indexOf(id)] || 'Tool'}</span>
-            <button className="tool-dock-x" aria-label={`Close ${names[tools.indexOf(id)]}`} title="Close" onClick={(event) => { event.stopPropagation(); closeDocked(panelId, id); }}>
+            <span className="tool-dock-tab-name">{nameOf(id)}</span>
+            <button className="tool-dock-x" aria-label={`Close ${nameOf(id)}`} title="Close" onClick={(event) => { event.stopPropagation(); close(id); }}>
               <svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5" /></svg>
             </button>
           </div>
         ))}
         <span className="tool-dock-spacer" />
+        {shown === DOCK_TERMINAL && terminalId && <CopyOutput sessionId={terminalId} />}
         {controls}
       </div>
       )}
@@ -456,6 +475,23 @@ export function ToolDock({ panelId }: { panelId: string }) {
         {live.filter((id) => kindOf(id) === 'extension').map((id) => <ExtensionView key={id} panelId={id} showing={id === shown} />)}
         {kindOf(shown) === 'usages' && <UsagesPanel key={shown} panelId={shown} actions={alone ? controls : undefined} />}
         {kindOf(shown) === 'debug' && <DebugPanel key={shown} panelId={shown} actions={alone ? controls : undefined} />}
+        {shown === DOCK_GIT && gitOpen && <GitPanel panelId={panelId} actions={alone ? controls : undefined} />}
+        {shown === DOCK_TERMINAL && terminalId && (
+          <div className="tool-dock-terminal">
+            {alone && (
+              <header className="files-terminal-head">
+                <TerminalName sessionId={terminalId} />
+                <span className="tool-dock-spacer" />
+                <CopyOutput sessionId={terminalId} />
+                {controls}
+                <button className="tool-dock-tool" data-tip="Close the terminal" aria-label="Close the terminal" onClick={() => closeDockTerminal(panelId)}>
+                  <svg width="12" height="12" viewBox="0 0 10 10" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5" /></svg>
+                </button>
+              </header>
+            )}
+            <TerminalSlot key={terminalId} sessionId={terminalId} />
+          </div>
+        )}
       </div>
     </div>
   );

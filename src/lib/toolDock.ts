@@ -47,6 +47,55 @@ export function dockTool(filesId: string, toolId: string) {
   useStore.getState().patchPanel(filesId, {});
 }
 
+/** The folder's own terminal, as a tab of its strip beside Services and Find. Not a panel: the folder's shell. */
+export const DOCK_TERMINAL = '@terminal';
+
+/** The stripe's Terminal button: open it into the strip, bring it forward, or fold the strip. */
+export async function toggleDockTerminal(filesId: string) {
+  const files = asFilePanel(useStore.getState().panels[filesId]);
+  if (!files) return;
+  if (!files.terminalId) {
+    await useStore.getState().togglePanelTerminal(filesId);
+    return;
+  }
+  toggleDocked(filesId, DOCK_TERMINAL);
+}
+
+/** Git, the same way: a tab of the strip, not of the editor. */
+export const DOCK_GIT = '@git';
+
+export async function toggleDockGit(filesId: string) {
+  const files = asFilePanel(useStore.getState().panels[filesId]);
+  if (!files) return;
+  if (!files.gitOpen) {
+    await useStore.getState().openGit(filesId);
+    return;
+  }
+  toggleDocked(filesId, DOCK_GIT);
+}
+
+/** What the strip shows once one of its tabs goes: the last tool still there. */
+function nextShown(filesId: string, going: string) {
+  const files = asFilePanel(useStore.getState().panels[filesId]);
+  if (!files || files.dockShown !== going) return;
+  const tools = (files.dockTools ?? []).filter((id) => useStore.getState().panels[id]);
+  const rest = [...tools, ...(files.terminalId ? [DOCK_TERMINAL] : []), ...(files.gitOpen ? [DOCK_GIT] : [])].filter((id) => id !== going);
+  useStore.getState().patchPanel(filesId, { dockShown: rest[rest.length - 1] ?? null });
+}
+
+export function closeDockGit(filesId: string) {
+  nextShown(filesId, DOCK_GIT);
+  useStore.getState().closeGit(filesId);
+}
+
+/** Its tab's cross: the shell is closed, as the terminal's own cross always did. */
+export function closeDockTerminal(filesId: string) {
+  const files = asFilePanel(useStore.getState().panels[filesId]);
+  if (!files?.terminalId) return;
+  nextShown(filesId, DOCK_TERMINAL);
+  void useStore.getState().togglePanelTerminal(filesId);
+}
+
 /** Bring a docked tool to the front of its strip, or fold the strip when it already is. */
 export function toggleDocked(filesId: string, toolId: string) {
   const files = asFilePanel(useStore.getState().panels[filesId]);
@@ -62,8 +111,8 @@ export function showDocked(filesId: string, toolId: string) {
 export function closeDocked(filesId: string, toolId: string) {
   const files = asFilePanel(useStore.getState().panels[filesId]);
   if (!files) return;
-  const tools = (files.dockTools ?? []).filter((one) => one !== toolId);
-  useStore.getState().patchPanel(filesId, { dockTools: tools, dockShown: files.dockShown === toolId ? (tools[tools.length - 1] ?? null) : files.dockShown });
+  nextShown(filesId, toolId);
+  useStore.getState().patchPanel(filesId, { dockTools: (files.dockTools ?? []).filter((one) => one !== toolId) });
   useStore.setState((prev) => {
     const panels = { ...prev.panels };
     delete panels[toolId];
@@ -77,8 +126,8 @@ export function undockTool(filesId: string, toolId: string) {
   const files = asFilePanel(state.panels[filesId]);
   const filesLeaf = leafOfTab(state.layout, filesId);
   if (!files || !filesLeaf) return;
-  const tools = (files.dockTools ?? []).filter((one) => one !== toolId);
-  state.patchPanel(filesId, { dockTools: tools, dockShown: files.dockShown === toolId ? (tools[tools.length - 1] ?? null) : files.dockShown });
+  nextShown(filesId, toolId);
+  state.patchPanel(filesId, { dockTools: (files.dockTools ?? []).filter((one) => one !== toolId) });
   useStore.setState((prev) => ({ layout: insertTab(prev.layout, filesLeaf.id, toolId), activeLeafId: filesLeaf.id }));
   useStore.getState().moveTab(toolId, filesLeaf.id, 'bottom');
 }

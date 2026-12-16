@@ -225,6 +225,11 @@ export function cleanCodeStyle(raw: unknown): Settings['codeStyle'] {
  * first. Narrowing here rather than at each of twenty call sites keeps the check
  * in one place, and keeps a monitor tab from ever being read as a folder.
  */
+/** Whether a folder shows a tool window stripe, so its Git and terminal open as tabs of its strip. */
+function inStrip(panelId: string) {
+  return typeof document !== 'undefined' && Boolean(document.querySelector(`[data-stripe-for="${CSS.escape(panelId)}"]`));
+}
+
 export function asFilePanel(panel: Panel | undefined | null): FilePanel | null {
   return panel?.kind === 'files' ? panel : null;
 }
@@ -2541,7 +2546,7 @@ export const useStore = create<State>((set, get) => ({
       const current = asFilePanel(prev.panels[panelId]);
       if (!current) return prev;
       return {
-        panels: { ...prev.panels, [panelId]: { ...current, terminalId: sessionId, terminalOpen: true } },
+        panels: { ...prev.panels, [panelId]: { ...current, terminalId: sessionId, terminalOpen: true, ...(inStrip(panelId) ? { dockShown: '@terminal' } : {}) } },
       };
     });
     schedulePersist(get);
@@ -2660,7 +2665,9 @@ export const useStore = create<State>((set, get) => ({
       const found = await window.api.git.call('root', panel.root);
       gitRoot = typeof found.value === 'string' ? found.value : null;
     }
-    get().patchPanel(panelId, { gitOpen: true, gitRoot, active: GIT_TAB });
+    // A folder with a tool window stripe shows Git as a tab of its strip; the editor keeps its file.
+    if (inStrip(panelId)) get().patchPanel(panelId, { gitOpen: true, gitRoot, dockShown: '@git' });
+    else get().patchPanel(panelId, { gitOpen: true, gitRoot, active: GIT_TAB });
     if (gitRoot) get().refreshRepo(gitRoot, 'all');
   },
 

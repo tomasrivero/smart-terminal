@@ -5565,6 +5565,10 @@ button.ci-toast-main { cursor: pointer; }
 .tool-head-actions { display: inline-flex; align-items: center; gap: 1px; margin-left: auto; padding-left: 6px; flex: none; }
 .us-total + .tool-head-actions { margin-left: 8px; }
 /* The dock's controls sit at the right edge: their names open below and to the left. */
+.tool-dock-terminal { display: flex; flex-direction: column; background: var(--bg); }
+.tool-dock-terminal .terminal-slot { flex: 1; min-height: 0; padding: 4px 2px 2px 6px; }
+.tool-dock-terminal .files-terminal-head { gap: 2px; background: var(--bg-panel); }
+.tool-dock-head .files-terminal-copy { margin-right: 2px; }
 .tool-dock-tool[data-tip]::after { left: auto; right: 0; top: calc(100% + 6px); transform: none; }
 
 /* In a contributed view the name is what the row is about: the detail beside it gives way first. */

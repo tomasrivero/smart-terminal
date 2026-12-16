@@ -1,3 +1,4 @@
+import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { startDrag } from '../lib/resize';
 import { asFilePanel, useStore } from '../state/store';
@@ -15,7 +16,8 @@ import type { Node, Section } from '../lib/gitTree';
  * and because a session can commit without telling anyone, every view asks git
  * again rather than trusting the picture it already has.
  */
-export function GitPanel({ panelId }: { panelId: string }) {
+/** `actions`: docked alone in the folder's strip, its controls go at the end of the views row. */
+export function GitPanel({ panelId, actions }: { panelId: string; actions?: React.ReactNode }) {
   const panel = useStore((s) => asFilePanel(s.panels[panelId]) ?? null);
   const root = panel?.gitRoot ?? null;
   const repo = useStore((s) => (root ? s.repos[root] : undefined));
@@ -30,6 +32,7 @@ export function GitPanel({ panelId }: { panelId: string }) {
   if (!root) {
     return (
       <div className="git-panel">
+        {actions && <div className="git-views"><span style={{ flex: 1 }} /><span className="tool-head-actions">{actions}</span></div>}
         <div className="files-empty">
           <p>This folder is not in a git repository.</p>
         </div>
@@ -62,6 +65,7 @@ export function GitPanel({ panelId }: { panelId: string }) {
         >
           ↻
         </button>
+        {actions && <span className="tool-head-actions">{actions}</span>}
       </div>
 
       {repo?.notice && <UpdateNotice notice={repo.notice} root={root} panelId={panelId} />}

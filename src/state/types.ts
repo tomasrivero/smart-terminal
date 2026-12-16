@@ -804,4 +804,11 @@ export interface CodeStyleSettings {
   rightMargin: number;
   /** Long lines wrap instead of scrolling sideways. */
   softWrap: boolean;
+  /**
+   * When an edited file is written without ⌘S: off; a moment after typing
+   * stops (`autoSaveDelay` ms); or when the editor loses the focus. Leaving
+   * the window and quitting save too, in both on modes.
+   */
+  autoSave: 'off' | 'afterDelay' | 'onFocusChange';
+  autoSaveDelay: number;
 }

@@ -147,6 +147,8 @@ export const DEFAULT_SETTINGS: Settings = {
     showRightMargin: true,
     rightMargin: 120,
     softWrap: false,
+    autoSave: 'afterDelay',
+    autoSaveDelay: 1000,
   },
   languageConfig: {},
   languagesOff: [],
@@ -740,6 +742,8 @@ interface State {
   setActiveFile(panelId: string, path: string): void;
   editBuffer(path: string, text: string): void;
   saveBuffer(path: string, options?: { force?: boolean }): Promise<boolean>;
+  /** Every edited file that can be written without a question (no conflict, not read-only); answers how many stay unsaved. */
+  saveAllBuffers(): Promise<number>;
   revertBuffer(path: string): void;
   sendSelectionTo(sessionId: string, path: string, text: string, from: number, to: number): void;
   minimizeSection(leafId: string): void;
@@ -993,6 +997,59 @@ const CI_NOTICES_MAX = 50;
 
 /** Sessions closed in this window, oldest first: what Reopen Closed Session works back through. */
 const closedLately: string[] = [];
+
+/** The write each file is waiting on, so saves of one file go one after another. */
+const savesInFlight = new Map<string, Promise<boolean>>();
+type StoreSet = (partial: Partial<State> | ((prev: State) => Partial<State> | State)) => void;
+
+async function writeBuffer(set: StoreSet, get: () => State, path: string, options: { force?: boolean }): Promise<boolean> {
+  const buffer = get().buffers[path];
+  if (!buffer || buffer.loading || buffer.readOnly) return false;
+  if (!options.force && buffer.text === buffer.savedText && !buffer.conflict) return true;
+
+  const text = buffer.text;
+  const result = await window.api.files.write(path, text, {
+    expectedMtimeMs: buffer.mtimeMs,
+    force: options.force === true,
+  });
+
+  // Writing takes a moment, and a tab can be closed in it. Every branch below
+  // spreads the buffer, and spreading one that is gone rebuilds it wrong.
+  if (!get().buffers[path]) return result.ok === true;
+  if (result.conflict) {
+    set((prev) => ({
+      buffers: {
+        ...prev.buffers,
+        [path]: {
+          ...prev.buffers[path],
+          conflict: { text: result.text ?? '', mtimeMs: result.mtimeMs ?? 0 },
+        },
+      },
+    }));
+    return false;
+  }
+  if (!result.ok) {
+    set((prev) => ({
+      buffers: { ...prev.buffers, [path]: { ...prev.buffers[path], error: result.error ?? 'Could not save.' } },
+    }));
+    return false;
+  }
+
+  set((prev) => ({
+    buffers: {
+      ...prev.buffers,
+      [path]: {
+        ...prev.buffers[path],
+        savedText: text,
+        mtimeMs: result.mtimeMs ?? 0,
+        conflict: null,
+        error: null,
+      },
+    },
+  }));
+  window.api.files.watch(path, result.mtimeMs ?? 0);
+  return true;
+}
 
 export const useStore = create<State>((set, get) => ({
   ready: false,
@@ -1506,14 +1563,18 @@ export const useStore = create<State>((set, get) => ({
      * standing over an app that was already gone. Knowing the count, the quit
      * asks first.
      */
-    let saidUnsaved = 0;
+    let saidUnsaved = '';
     useStore.subscribe((state) => {
       let count = 0;
       for (const buffer of Object.values(state.buffers)) if (buffer.text !== buffer.savedText) count += 1;
-      if (count === saidUnsaved) return;
-      saidUnsaved = count;
-      window.api.system.unsaved(count);
+      // With Auto save on, a quit saves them without asking.
+      const autoSave = (state.settings.codeStyle?.autoSave ?? 'afterDelay') !== 'off';
+      const said = `${count}:${autoSave}`;
+      if (said === saidUnsaved) return;
+      saidUnsaved = said;
+      window.api.system.unsaved(count, autoSave);
     });
+    window.api.system.onSaveAll(() => get().saveAllBuffers());
 
     /*
      * The limits on what the sessions take of the machine. The main process
@@ -3012,52 +3073,28 @@ export const useStore = create<State>((set, get) => ({
    * conflict the panel shows.
    */
   async saveBuffer(path, options = {}) {
-    const buffer = get().buffers[path];
-    if (!buffer || buffer.loading || buffer.readOnly) return false;
-    if (!options.force && buffer.text === buffer.savedText && !buffer.conflict) return true;
-
-    const text = buffer.text;
-    const result = await window.api.files.write(path, text, {
-      expectedMtimeMs: buffer.mtimeMs,
-      force: options.force === true,
-    });
-
-    // Writing takes a moment, and a tab can be closed in it. Every branch below
-    // spreads the buffer, and spreading one that is gone rebuilds it wrong.
-    if (!get().buffers[path]) return result.ok === true;
-    if (result.conflict) {
-      set((prev) => ({
-        buffers: {
-          ...prev.buffers,
-          [path]: {
-            ...prev.buffers[path],
-            conflict: { text: result.text ?? '', mtimeMs: result.mtimeMs ?? 0 },
-          },
-        },
-      }));
-      return false;
+    /*
+     * One write at a time per file. Two at once — a ⌘S landing while an
+     * automatic save is still on its way — both checked against the same
+     * modification time, and the second, finding the file moved on by the
+     * first, reported a conflict with the app's own write.
+     */
+    const before = savesInFlight.get(path) ?? Promise.resolve(true);
+    const run = before.catch(() => false).then(() => writeBuffer(set, get, path, options));
+    savesInFlight.set(path, run);
+    try {
+      return await run;
+    } finally {
+      if (savesInFlight.get(path) === run) savesInFlight.delete(path);
     }
-    if (!result.ok) {
-      set((prev) => ({
-        buffers: { ...prev.buffers, [path]: { ...prev.buffers[path], error: result.error ?? 'Could not save.' } },
-      }));
-      return false;
-    }
+  },
 
-    set((prev) => ({
-      buffers: {
-        ...prev.buffers,
-        [path]: {
-          ...prev.buffers[path],
-          savedText: text,
-          mtimeMs: result.mtimeMs ?? 0,
-          conflict: null,
-          error: null,
-        },
-      },
-    }));
-    window.api.files.watch(path, result.mtimeMs ?? 0);
-    return true;
+  async saveAllBuffers() {
+    const paths = Object.values(get().buffers)
+      .filter((buffer) => buffer.text !== buffer.savedText && !buffer.conflict && !buffer.readOnly && !buffer.loading)
+      .map((buffer) => buffer.path);
+    await Promise.all(paths.map((path) => get().saveBuffer(path)));
+    return Object.values(get().buffers).filter((buffer) => buffer.text !== buffer.savedText).length;
   },
 
   /** Throw the edit away and take what is on disk. */

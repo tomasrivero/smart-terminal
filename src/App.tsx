@@ -34,6 +34,7 @@ import { GroupsPalette } from './components/GroupsPalette';
 import { CloseConfirm } from './components/CloseConfirm';
 import { NameSession } from './components/NameSession';
 import { MinimizedDock } from './components/MinimizedDock';
+import { startAutoSave } from './lib/autoSave';
 
 export function App() {
   const ready = useStore((s) => s.ready);
@@ -49,6 +50,8 @@ export function App() {
 
   // Breakpoints reach the debugger, and a stop opens the Debug window.
   useEffect(() => listenToDebugger(), []);
+  // Edited files written on their own, as Settings → Code → Saving says.
+  useEffect(() => startAutoSave(), []);
   // ⌘; — Project Structure of the folder in front, as in IntelliJ.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {

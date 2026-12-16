@@ -570,5 +570,5 @@ export function Editor({ path, root = null, onSave, onSelection, onRun, onFindIn
   }, [text]);
 
   void editBuffer;
-  return <div className="editor-host" ref={hostRef} />;
+  return <div className="editor-host" ref={hostRef} data-editor-path={path} />;
 }

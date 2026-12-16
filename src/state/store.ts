@@ -12,7 +12,7 @@ import { forgetPanel, releasePanelHolds, whereEachPanelWas } from '../lib/panelH
 import { baseOf, movedPath, moveProblem, nameProblem, parentOf } from '../lib/fileOps';
 import { arrangeGroup, moveGroupTo } from './groups';
 import { placementOf, closePane, movePane, panePlace, restorePaneAt, splitEmpty, splitOffTabs, swapPanes } from './layout';
-import { GIT_TAB , RemoteStatus } from './types';
+import { DIFF_TAB, GIT_TAB, isDiffTab, type RemoteStatus } from './types';
 import type {
   Advice,
   MonitorPanel,
@@ -785,6 +785,8 @@ interface State {
   loadDir(path: string): Promise<void>;
   toggleDir(panelId: string, path: string): void;
   openFile(panelId: string, path: string): Promise<void>;
+  /** The file read into a buffer, if it is not already, without opening a tab for it. */
+  ensureBuffer(path: string): Promise<void>;
   closeFile(panelId: string, path: string): void;
   setActiveFile(panelId: string, path: string): void;
   editBuffer(path: string, text: string): void;
@@ -2909,6 +2911,8 @@ export const useStore = create<State>((set, get) => ({
       get().setActiveFile(panelId, path);
       return;
     }
+    // A diff tab: a tab of its own, reading the file it compares without opening that one as a tab too.
+    const real = isDiffTab(path) ? path.slice(DIFF_TAB.length) : path;
 
     set((prev) => {
       const current = filesPanel(prev, panelId);
@@ -2925,6 +2929,10 @@ export const useStore = create<State>((set, get) => ({
       };
     });
 
+    await get().ensureBuffer(real);
+  },
+
+  async ensureBuffer(path) {
     // Already loaded, and possibly edited — re-reading would throw that away.
     if (get().buffers[path]) return;
 

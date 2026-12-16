@@ -397,6 +397,10 @@ export interface RemoteStatus {
 
 export const GIT_TAB = '::git';
 
+/** A diff tab in the editor's row, IntelliJ's "Commit: file": this prefix, then the file's absolute path. */
+export const DIFF_TAB = '::diff:';
+export const isDiffTab = (entry: string | null | undefined): boolean => Boolean(entry && entry.startsWith(DIFF_TAB));
+
 export type GitView = 'changes' | 'history' | 'branches';
 export type GitGrouping = 'directory' | 'module' | 'both' | 'files';
 

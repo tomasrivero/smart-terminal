@@ -4,7 +4,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { asFilePanel, isDarkAppearance, useStore } from '../state/store';
 import { activeTheme, previewInkFor } from '../lib/looks';
 import type { DirEntry, SearchResult } from '../global';
-import { GIT_TAB } from '../state/types';
+import { DIFF_TAB, GIT_TAB, isDiffTab } from '../state/types';
+import { DiffTab } from './DiffTab';
 import { leafOfTab } from '../state/layout';
 import { Editor } from './Editor';
 import { revealLine } from '../lib/editorReveal';
@@ -286,7 +287,7 @@ export function FilesPanel({ panelId }: { panelId: string }) {
   const follow = useStore((s) => s.settings.codeStyle.explorerFollow);
   const activeFile = panel?.active ?? null;
   useEffect(() => {
-    if (!follow || !activeFile || activeFile === GIT_TAB) return;
+    if (!follow || !activeFile || activeFile === GIT_TAB || isDiffTab(activeFile)) return;
     void locateOpenFile(panelId, true);
   }, [follow, activeFile, panelId]);
   // Something changed under the folder: what the languages said about those files is stale.
@@ -391,7 +392,15 @@ export function FilesPanel({ panelId }: { panelId: string }) {
         {(panel.open.length > 0 || (panel.gitOpen && !stripe)) && (
           <div className="file-tabs">
             {panel.gitOpen && !stripe && <GitTab panelId={panelId} selected={active === GIT_TAB} />}
-            {panel.open.map((path) => (
+            {panel.open.map((path) => isDiffTab(path) ? (
+              <DiffFileTab
+                key={path}
+                path={path.slice(DIFF_TAB.length)}
+                selected={path === active}
+                onSelect={() => setActiveFile(panelId, path)}
+                onClose={() => closeFile(panelId, path)}
+              />
+            ) : (
               <FileTab
                 key={path}
                 path={path}
@@ -405,6 +414,8 @@ export function FilesPanel({ panelId }: { panelId: string }) {
 
         {active === GIT_TAB ? (
           <GitPanel panelId={panelId} />
+        ) : isDiffTab(active) ? (
+          <DiffTab key={active} panelId={panelId} path={(active ?? "").slice(DIFF_TAB.length)} />
         ) : active ? (
           <OpenFile
             key={active}
@@ -1883,7 +1894,7 @@ async function expandEverything(panelId: string) {
 async function locateOpenFile(panelId: string, quiet = false) {
   const panel = asFilePanel(useStore.getState().panels[panelId]);
   const active = panel?.active;
-  if (!panel?.root || !active || active === GIT_TAB) return;
+  if (!panel?.root || !active || active === GIT_TAB || isDiffTab(active)) return;
   if (panel.explorerView && panel.explorerView !== 'files') {
     explorerCommand(panelId, 'locate');
     return;
@@ -3113,6 +3124,29 @@ function FileTab({
           ×
         </button>
       )}
+    </div>
+  );
+}
+
+/** A diff's tab, IntelliJ's "Commit: file": the compare icon and the file's name. */
+function DiffFileTab({ path, selected, onSelect, onClose }: { path: string; selected: boolean; onSelect(): void; onClose(): void }) {
+  return (
+    <div className={`file-tab is-diff${selected ? ' is-selected' : ''}`} onMouseDown={onSelect} title={`Changes in ${path}`}>
+      <svg className="file-tab-icon" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M5.5 2.5v11M2.5 5.5 5.5 2.5l3 3M10.5 13.5v-11M7.5 10.5l3 3 3-3" />
+      </svg>
+      <span className="file-tab-name">Commit: {path.split('/').pop()}</span>
+      <button
+        className="tab-close"
+        onMouseDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          onClose();
+        }}
+        aria-label="Close diff"
+      >
+        ×
+      </button>
     </div>
   );
 }

@@ -629,6 +629,22 @@ async function diff(root, { sha = null, file = null, staged = false, untracked =
   return result.ok ? { ok: true, patch: result.stdout } : { ok: false, error: result.error };
 }
 
+/**
+ * A file as a revision has it (HEAD by default), for the diff tab's left side.
+ * A file the revision does not have comes back empty and `missing`: new since.
+ */
+async function showFile(root, { file = null, rev = 'HEAD' } = {}) {
+  if (!file) return { ok: false, error: 'No file.' };
+  if (badName(rev)) return { ok: false, error: refused(rev).error };
+  const relative = String(file).startsWith(`${root}/`) ? String(file).slice(root.length + 1) : String(file);
+  if (!inside(root, path.join(root, relative))) return { ok: false, error: 'That file is not in this repository.' };
+  const sha = await run(root, ['rev-parse', '--short=8', rev]);
+  if (!sha.ok) return { ok: true, text: '', missing: true, sha: null };
+  const read = await run(root, ['show', `${rev}:${relative}`]);
+  if (!read.ok) return { ok: true, text: '', missing: true, sha: sha.stdout.trim() };
+  return { ok: true, text: read.stdout, missing: false, sha: sha.stdout.trim() };
+}
+
 // --- the verbs -------------------------------------------------------------
 
 /**
@@ -865,6 +881,7 @@ module.exports = {
   commitFiles,
   head,
   diff,
+  showFile,
   stage,
   unstage,
   commit,

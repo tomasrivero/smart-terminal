@@ -143,13 +143,13 @@ export type MkIconName = keyof typeof PATHS;
 
 /** Colours IntelliJ gives a few of its icons, so the menu reads at a glance. */
 const TINT: Partial<Record<string, string>> = {
-  run: 'var(--mk-run, #59a869)',
-  debug: 'var(--mk-debug, #59a869)',
-  trash: 'var(--mk-danger, #e06c75)',
-  diagram: 'var(--mk-blue, #548af7)',
+  run: 'var(--ok)',
+  debug: 'var(--ok)',
+  trash: 'var(--danger)',
+  diagram: 'var(--accent)',
   claude: 'var(--mk-claude, #d97757)',
-  git: 'var(--mk-git, #e0884f)',
-  build: 'var(--mk-build, #8fb1f0)',
+  git: 'var(--warn)',
+  build: 'var(--info)',
 };
 
 export function MkIcon({ name, size = 15 }: { name: MkIconName; size?: number }) {

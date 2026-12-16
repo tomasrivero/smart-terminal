@@ -8,12 +8,18 @@ import { allLeaves, leafOfTab } from '../state/layout';
 import { openServices } from '../lib/languages/services';
 import { frontFilesPanel } from '../lib/fileActions';
 import { showDebugPanel, useDebug } from '../lib/debug';
-import { useUsages } from '../lib/usages';
+import { toolPanelOf, useUsages } from '../lib/usages';
+import { closeDocked, dockOwner, placeTool, showDocked, toggleDocked, undockTool } from '../lib/toolDock';
+import { ExtensionView } from './ExtensionView';
+import { UsagesPanel } from './UsagesPanel';
+import { DebugPanel } from './DebugPanel';
+import { panelLabel } from '../state/store';
 import type { Panel } from '../state/types';
 
 /*
- * IntelliJ's tool window stripe, in the activity bar: Services (Spring Boot),
- * Find and Debug. A click shows the window, a click on the one in front sets
+ * IntelliJ's tool window stripe, a column of its own left of the code:
+ * Project, Commit and Structure at the top; Find, Debug, Services, Terminal
+ * and Git at the foot. A click shows the window, a click on the one in front sets
  * it aside, and a window set aside stays here, marked, to be brought back —
  * rather than in the dock with the sessions.
  */
@@ -26,10 +32,11 @@ export function isToolPanel(panel: Panel | undefined): boolean {
   return Boolean(panel && (TOOL_KINDS.has(panel.kind) || (panel.kind === 'extension' && panel.viewId === 'spring-boot')));
 }
 
-function panelOf(tool: Tool): Panel | undefined {
-  const panels = Object.values(useStore.getState().panels);
-  if (tool === 'services') return panels.find((panel) => panel.kind === 'extension' && panel.viewId === 'spring-boot');
-  return panels.find((panel) => panel.kind === tool);
+/** The tool window of this folder: each project has its own Find, Debug and Services. */
+function panelOf(tool: Tool, files: string | null, state = useStore.getState()): Panel | undefined {
+  const root = files ? asFilePanel(state.panels[files])?.root ?? '' : '';
+  if (tool === 'services') return Object.values(state.panels).find((panel) => panel.kind === 'extension' && panel.viewId === 'spring-boot' && (panel.root ?? '') === root);
+  return toolPanelOf(state.panels, tool, root);
 }
 
 /**
@@ -37,10 +44,9 @@ function panelOf(tool: Tool): Panel | undefined {
  * back into the same section as the folder (beside the code, as a tab) is
  * moved down under it.
  */
-function placeBelow(panelId: string) {
+function placeBelow(panelId: string, files: string | null) {
   const state = useStore.getState();
   const leaf = leafOfTab(state.layout, panelId);
-  const files = frontFilesPanel();
   if (!leaf || !files) return;
   const filesLeaf = leafOfTab(state.layout, files);
   if (!filesLeaf) return;
@@ -49,9 +55,15 @@ function placeBelow(panelId: string) {
   if (besideCode) state.moveTab(panelId, filesLeaf.id, 'bottom');
 }
 
-function toggle(tool: Tool) {
+function toggle(tool: Tool, files: string | null = frontFilesPanel()) {
   const store = useStore.getState();
-  const panel = panelOf(tool);
+  const panel = panelOf(tool, files);
+  // Docked in a folder's strip: brought to its front, or the strip folded when it already is.
+  const owner = panel ? dockOwner(panel.id) : null;
+  if (panel && owner) {
+    toggleDocked(owner, panel.id);
+    return;
+  }
   if (panel) {
     const aside = store.minimized.find((entry) => entry.sessionId === panel.id);
     if (aside) {
@@ -60,7 +72,7 @@ function toggle(tool: Tool) {
       const anchor = aside.anchor && allLeaves(store.layout).some((leaf) => leaf.id === aside.anchor!.leafId) ? aside.anchor : null;
       store.restoreMinimized(panel.id);
       if (homeGone && anchor) useStore.getState().moveTab(panel.id, anchor.leafId, anchor.side);
-      else if (homeGone) placeBelow(panel.id);
+      else if (homeGone) placeBelow(panel.id, files);
       return;
     }
     const leaf = leafOfTab(store.layout, panel.id);
@@ -74,15 +86,16 @@ function toggle(tool: Tool) {
       return;
     }
   }
-  const files = frontFilesPanel();
   if (tool === 'services') {
     if (files) openServices(files);
   } else if (tool === 'debug') {
     showDebugPanel(files);
   } else {
-    store.openToolPanel('usages');
+    const root = files ? asFilePanel(store.panels[files])?.root ?? '' : '';
+    store.openToolPanel('usages', root || undefined);
     const after = useStore.getState();
-    const opened = Object.values(after.panels).find((one) => one.kind === 'usages');
+    const opened = toolPanelOf(after.panels, 'usages', root);
+    if (opened && placeTool(files, opened.id, true)) return;
     const filesLeaf = files ? leafOfTab(after.layout, files) : null;
     if (opened && filesLeaf) after.moveTab(opened.id, filesLeaf.id, 'bottom');
   }
@@ -109,29 +122,36 @@ const ICONS: Record<Tool, React.ReactElement> = {
   ),
 };
 
-export function ToolWindowButtons() {
-  const panels = useStore((s) => s.panels);
-  const layout = useStore((s) => s.layout);
-  const minimized = useStore((s) => s.minimized);
-  const hasSpring = useStore((s) => Boolean(s.extensions.workbench) && Object.values(s.panels).some((p) => p.kind === 'extension' && p.viewId === 'spring-boot'));
-  const searches = useUsages((s) => s.searches.length);
-  const paused = useDebug((s) => Boolean(s.paused));
-  const attached = useDebug((s) => Object.keys(s.sessions).length);
-  void panels;
-  const stateOf = (tool: Tool) => {
-    const panel = panelOf(tool);
-    if (!panel) return 'closed';
-    if (minimized.some((entry) => entry.sessionId === panel.id)) return 'aside';
-    const leaf = allLeaves(layout).find((one) => one.tabs.includes(panel.id));
-    return leaf?.active === panel.id ? 'front' : 'open';
-  };
+export function ToolWindowButtons({ panelId }: { panelId: string }) {
+  // One string for the three windows' states, so the stripe draws again only when one of them changes.
+  const states = useStore((s) =>
+    (['usages', 'debug', 'services'] as Tool[])
+      .map((tool) => {
+        const panel = panelOf(tool, panelId, s);
+        if (!panel) return 'closed';
+        const owner = dockOwner(panel.id, s);
+        if (owner) return asFilePanel(s.panels[owner])?.dockShown === panel.id ? 'front' : 'aside';
+        if (s.minimized.some((entry) => entry.sessionId === panel.id)) return 'aside';
+        const leaf = allLeaves(s.layout).find((one) => one.tabs.includes(panel.id));
+        return leaf?.active === panel.id ? 'front' : 'open';
+      })
+      .join('|'),
+  );
+  const ownRoot = useStore((s) => asFilePanel(s.panels[panelId])?.root ?? '');
+  const searches = useUsages((s) => s.searches.filter((one) => one.root === ownRoot).length);
+  // This project's programs only: a JVM of another folder is that folder's stripe's business.
+  const mine = (dir: string | null | undefined) => !dir || !ownRoot || dir === ownRoot || dir.startsWith(`${ownRoot}/`) || ownRoot.startsWith(`${dir}/`);
+  const paused = useDebug((s) => Boolean(s.paused && mine(s.sessions[s.paused.runId]?.dir)));
+  const attached = useDebug((s) => Object.values(s.sessions).filter((one) => mine(one.dir)).length);
+  const files = panelId;
+  const stateOf = (tool: Tool) => states.split('|')[(['usages', 'debug', 'services'] as Tool[]).indexOf(tool)];
   const items: Array<{ tool: Tool; label: string; show: boolean; badge?: string | null }> = [
     { tool: 'usages', label: 'Find', show: true, badge: searches ? String(searches) : null },
-    { tool: 'debug', label: 'Debug', show: true, badge: paused ? '❚❚' : attached ? '●' : null },
-    { tool: 'services', label: 'Services', show: hasSpring || Boolean(panelOf('services')) || true },
+    { tool: 'debug', label: 'Debug', show: true, badge: paused ? 'paused' : attached ? 'attached' : null },
+    { tool: 'services', label: 'Services', show: true },
   ];
   return (
-    <div className="tool-stripe" role="toolbar" aria-label="Tool windows">
+    <div className="tool-stripe" role="toolbar" aria-label="Bottom tool windows">
       {items
         .filter((item) => item.show)
         .map((item) => {
@@ -143,14 +163,30 @@ export function ToolWindowButtons() {
               data-tip={`${item.label}${state === 'aside' ? ' — set aside, click to bring back' : state === 'front' ? ' — click to set aside' : ''}`}
               aria-label={item.label}
               aria-pressed={state === 'front'}
-              onClick={() => toggle(item.tool)}
+              onClick={() => toggle(item.tool, panelId)}
             >
               {ICONS[item.tool]}
               <span className="tool-window-label">{item.label}</span>
-              {item.badge && <span className={`tool-window-badge${item.tool === 'debug' && paused ? ' is-paused' : ''}`}>{item.badge}</span>}
+              {item.badge && (item.tool === 'debug' ? <span className={`tool-window-badge${paused ? ' is-paused' : ''}`} aria-label={item.badge} /> : <span className="tool-window-badge is-count">{item.badge}</span>)}
             </button>
           );
         })}
+      <button className="activity tool-window is-closed" data-tip="Terminal — in the folder" aria-label="Terminal" disabled={!files} onClick={() => files && void useStore.getState().togglePanelTerminal(files)}>
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="2.5" y="3" width="13" height="12" rx="2.5" />
+          <path d="m5.5 7 2.2 2-2.2 2M9.5 11.5h3" />
+        </svg>
+        <span className="tool-window-label">Terminal</span>
+      </button>
+      <button className="activity tool-window is-closed" data-tip="Git — branches and history" aria-label="Git" disabled={!files} onClick={() => files && void useStore.getState().openGit(files)}>
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+          <circle cx="5" cy="4" r="1.6" />
+          <circle cx="5" cy="14" r="1.6" />
+          <circle cx="13" cy="7" r="1.6" />
+          <path d="M5 5.6v6.8M13 8.6c0 2.4-2 3.4-6.4 4.4" />
+        </svg>
+        <span className="tool-window-label">Git</span>
+      </button>
     </div>
   );
 }
@@ -160,10 +196,8 @@ export function ToolWindowButtons() {
 
 type Side = 'project' | 'commit' | 'structure';
 
-function sideToggle(which: Side) {
+function sideToggle(which: Side, id: string) {
   const store = useStore.getState();
-  const id = frontFilesPanel();
-  if (!id) return;
   const panel = asFilePanel(store.panels[id]);
   if (!panel) return;
   const view = panel.sideView ?? 'explorer';
@@ -199,15 +233,14 @@ const SIDE_ICONS: Record<Side, React.ReactElement> = {
   ),
 };
 
-export function ToolWindowTop() {
-  const panels = useStore((s) => s.panels);
-  const layout = useStore((s) => s.layout);
-  const activeLeafId = useStore((s) => s.activeLeafId);
-  void panels;
-  void layout;
-  void activeLeafId;
-  const id = frontFilesPanel();
-  const panel = id ? asFilePanel(useStore.getState().panels[id]) : null;
+export function ToolWindowTop({ panelId }: { panelId: string }) {
+  const id = panelId;
+  // Only what the buttons show: which side view, whether the tree is folded, Structure below.
+  useStore((s) => {
+    const own = asFilePanel(s.panels[id]);
+    return own ? `${own.sideView ?? 'explorer'}|${own.treeHidden ? 1 : 0}|${own.structureBelow ? 1 : 0}|${own.root ?? ''}` : '';
+  });
+  const panel = asFilePanel(useStore.getState().panels[id]);
   const view = panel?.sideView ?? 'explorer';
   const stateOf = (which: Side) => {
     if (!panel || panel.treeHidden) return 'closed';
@@ -234,7 +267,7 @@ export function ToolWindowTop() {
       {items.map(([which, label, tip]) => {
         const state = stateOf(which);
         return (
-          <button key={which} className={`activity tool-window is-${state}`} data-tip={tip} aria-label={label} aria-pressed={state === 'front'} disabled={!panel} onClick={() => sideToggle(which)}>
+          <button key={which} className={`activity tool-window is-${state}`} data-tip={tip} aria-label={label} aria-pressed={state === 'front'} disabled={!panel} onClick={() => sideToggle(which, id)}>
             {SIDE_ICONS[which]}
             <span className="tool-window-label">{label}</span>
           </button>
@@ -261,12 +294,12 @@ export function ToolWindowTop() {
             {id && panel?.root && <MkItem icon="build" label="Project Structure…" shortcut="⌘;" onClick={run(() => openProjectStructure(panel.root!))} />}
             <MkSep />
             <MkItem icon="search" label="Search in Files" shortcut="⇧⌘F" disabled={!id} onClick={run(() => id && useStore.getState().patchPanel(id, { sideView: 'search', treeHidden: false }))} />
-            <MkItem icon="usages" label="Find" onClick={run(() => toggle('usages'))} />
+            <MkItem icon="usages" label="Find" onClick={run(() => toggle('usages', id))} />
             <MkItem icon="git" label="Git" disabled={!id} onClick={run(() => id && void useStore.getState().openGit(id))} />
             <MkItem icon="terminal" label="Terminal" disabled={!id} onClick={run(() => id && void useStore.getState().togglePanelTerminal(id))} />
             <MkSep />
-            <MkItem icon="debug" label="Debug" onClick={run(() => toggle('debug'))} />
-            <MkItem icon="run" label="Services" onClick={run(() => toggle('services'))} />
+            <MkItem icon="debug" label="Debug" onClick={run(() => toggle('debug', id))} />
+            <MkItem icon="run" label="Services" onClick={run(() => toggle('services', id))} />
             <MkSep />
             <MkItem icon="build" label="Extensions" onClick={run(() => useStore.getState().openExtensions())} />
             <MkItem icon="trash" label="Housekeeping" onClick={run(() => useStore.getState().openHousekeeping())} />
@@ -277,33 +310,7 @@ export function ToolWindowTop() {
   );
 }
 
-/*
- * The stripe belongs to code: shown while the pane in front is a code project
- * (a folder a language recognises as its project) or one of its tool windows,
- * and gone over a terminal, a monitor or a plain folder.
- */
 const NO_FILES: never[] = [];
-const NO_FORCED: Record<string, 'on' | 'off'> = {};
-export function useCodeContext(): boolean {
-  const front = useStore((s) => {
-    const leaf = allLeaves(s.layout).find((one) => one.id === s.activeLeafId);
-    return leaf?.active ? s.panels[leaf.active] ?? null : null;
-  });
-  const lastRoot = useStore((s) => {
-    // A tool window in front still belongs to the project it was opened from.
-    const files = Object.values(s.panels).find((panel) => panel.kind === 'files' && asFilePanel(panel)?.root);
-    return files ? asFilePanel(files)?.root ?? '' : '';
-  });
-  const projectFiles = useStore((s) => s.extensions.workbench?.projectFiles ?? NO_FILES);
-  const root = front?.kind === 'files' ? asFilePanel(front)?.root ?? '' : '';
-  const forced = useStore((s) => s.settings.codeAssistance ?? NO_FORCED);
-  const isProject = useIsBuildProject(root, projectFiles);
-  const toolProject = useIsBuildProject(isToolPanel(front ?? undefined) ? lastRoot : '', projectFiles);
-  if (!front) return false;
-  const decide = (folder: string, detected: boolean) => (forced[folder] === 'on' ? true : forced[folder] === 'off' ? false : detected);
-  if (front.kind === 'files') return Boolean(root) && decide(root, isProject);
-  return isToolPanel(front) && decide(lastRoot, toolProject);
-}
 
 /** Code Assistance for one folder: Auto (what it is decides), On, or Off. */
 export function CodeAssistanceButton({ panelId }: { panelId: string }) {
@@ -352,15 +359,95 @@ export function CodeAssistanceButton({ panelId }: { panelId: string }) {
   );
 }
 
-/** The stripe on its own, for when the sidebar is folded away: there over code, absent otherwise. */
-export function CodeRail() {
-  const code = useCodeContext();
-  if (!code) return null;
+/**
+ * The stripe of one folder, left of its tree: there when that folder has Code
+ * Assistance (a code project, or switched on for it), absent for a plain folder.
+ */
+/** Whether this folder shows the stripe: Code Assistance on (a code project, or switched on for it). */
+export function useCodeStripe(panelId: string): boolean {
+  const root = useStore((s) => asFilePanel(s.panels[panelId])?.root ?? '');
+  const projectFiles = useStore((s) => s.extensions.workbench?.projectFiles ?? NO_FILES);
+  const forced = useStore((s) => (root ? s.settings.codeAssistance?.[root] ?? null : null));
+  const detected = useIsBuildProject(root, projectFiles);
+  return Boolean(root) && (forced === 'on' || (forced !== 'off' && detected));
+}
+
+export function CodeStripe({ panelId }: { panelId: string }) {
+  if (!useCodeStripe(panelId)) return null;
   return (
-    <nav className="tool-rail" aria-label="Tool windows">
-      <ToolWindowTop />
+    <nav className="tool-rail is-in-folder" aria-label="Tool windows" data-stripe-for={panelId}>
+      <ToolWindowTop panelId={panelId} />
       <span className="activity-spacer" />
-      <ToolWindowButtons />
+      <ToolWindowButtons panelId={panelId} />
     </nav>
+  );
+}
+
+/* --- the strip at the foot of the folder ------------------------------------------- */
+
+const NO_TOOLS: string[] = [];
+
+/**
+ * The folder's tool windows, docked as IntelliJ docks them: tabs in a strip
+ * under the tree and the editor, right of the stripe, its height dragged
+ * from the top edge. Each tab can be taken out into the workbench with the
+ * arrow, and put back from there with the arrow on its own tab.
+ */
+export function ToolDock({ panelId }: { panelId: string }) {
+  const tools = useStore((s) => asFilePanel(s.panels[panelId])?.dockTools ?? NO_TOOLS);
+  const shown = useStore((s) => asFilePanel(s.panels[panelId])?.dockShown ?? null);
+  const height = useStore((s) => asFilePanel(s.panels[panelId])?.dockHeight ?? 300);
+  const labels = useStore((s) => tools.map((id) => (s.panels[id] ? panelLabel(s.panels[id]) : '')).join('\u0000'));
+  const kinds = useStore((s) => tools.map((id) => s.panels[id]?.kind ?? '').join('|'));
+  const box = useRef<HTMLDivElement>(null);
+  const live = tools.filter((id) => useStore.getState().panels[id]);
+  if (!live.length || !shown || !live.includes(shown)) return null;
+  const names = labels.split('\u0000');
+  const kindOf = (id: string) => kinds.split('|')[tools.indexOf(id)];
+  const startResize = (event: React.PointerEvent) => {
+    event.preventDefault();
+    const startY = event.clientY;
+    const start = box.current?.getBoundingClientRect().height ?? height;
+    const parent = box.current?.parentElement?.getBoundingClientRect().height ?? 800;
+    const move = (e: PointerEvent) => {
+      const next = Math.round(Math.min(parent - 120, Math.max(120, start + (startY - e.clientY))));
+      if (box.current) box.current.style.height = `${next}px`;
+    };
+    const up = (e: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      const next = Math.round(Math.min(parent - 120, Math.max(120, start + (startY - e.clientY))));
+      useStore.getState().patchPanel(panelId, { dockHeight: next });
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  return (
+    <div className="tool-dock" ref={box} style={{ height }}>
+      <div className="tool-dock-resize" onPointerDown={startResize} role="separator" aria-orientation="horizontal" aria-label="Resize the tool windows" />
+      <div className="tool-dock-head" role="tablist" aria-label="Tool windows">
+        {live.map((id) => (
+          <div key={id} role="tab" tabIndex={0} aria-selected={id === shown} className={`tool-dock-tab${id === shown ? ' is-on' : ''}`} onClick={() => showDocked(panelId, id)} onKeyDown={(event) => event.key === 'Enter' && showDocked(panelId, id)}>
+            <span className="tool-dock-tab-name">{names[tools.indexOf(id)] || 'Tool'}</span>
+            <button className="tool-dock-x" aria-label={`Close ${names[tools.indexOf(id)]}`} title="Close" onClick={(event) => { event.stopPropagation(); closeDocked(panelId, id); }}>
+              <svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5" /></svg>
+            </button>
+          </div>
+        ))}
+        <span className="tool-dock-spacer" />
+        <button className="tool-dock-tool" title="Move out of the folder — a pane of its own, to put anywhere" aria-label="Move out of the folder" onClick={() => undockTool(panelId, shown)}>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3h4v4M13 3 7.5 8.5" /><path d="M11.5 9.5V12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1h2.5" /></svg>
+        </button>
+        <button className="tool-dock-tool" title="Hide (click its button in the stripe to bring it back)" aria-label="Hide" onClick={() => useStore.getState().patchPanel(panelId, { dockShown: null })}>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M3.5 8h9" /></svg>
+        </button>
+      </div>
+      <div className="tool-dock-body">
+        {/* An extension's frame stays mounted while docked, told when it is not being looked at — as in a pane. */}
+        {live.filter((id) => kindOf(id) === 'extension').map((id) => <ExtensionView key={id} panelId={id} showing={id === shown} />)}
+        {kindOf(shown) === 'usages' && <UsagesPanel key={shown} panelId={shown} />}
+        {kindOf(shown) === 'debug' && <DebugPanel key={shown} panelId={shown} />}
+      </div>
+    </div>
   );
 }

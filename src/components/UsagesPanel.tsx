@@ -419,9 +419,10 @@ function SearchView({ search }: { search: UsageSearch }) {
 }
 
 /** An empty Find window: a name to look for, and how else it fills. */
-function EmptyFind() {
+function EmptyFind({ root: own }: { root: string }) {
   const [name, setName] = useState('');
-  const files = frontFilesPanel();
+  // The folder this window belongs to; one opened from no folder searches the one in front.
+  const files = (own && Object.values(useStore.getState().panels).find((one) => one.kind === 'files' && asFilePanel(one)?.root === own)?.id) || frontFilesPanel();
   const root = files ? asFilePanel(useStore.getState().panels[files])?.root ?? null : null;
   const go = () => {
     const wanted = name.trim();
@@ -460,8 +461,11 @@ function EmptyFind() {
   );
 }
 
-export function UsagesPanel() {
-  const { searches, active, setActive, close } = useUsages();
+export function UsagesPanel({ panelId }: { panelId: string }) {
+  const { searches: all, active, setActive, close } = useUsages();
+  // This project's searches; a Find window opened from no folder shows them all.
+  const root = useStore((s) => (s.panels[panelId]?.kind === 'usages' ? (s.panels[panelId] as { root?: string }).root ?? '' : ''));
+  const searches = useMemo(() => (root ? all.filter((one) => one.root === root) : all), [all, root]);
   const current = searches.find((one) => one.id === active) ?? searches[searches.length - 1] ?? null;
   return (
     <div className="us-panel">
@@ -485,7 +489,7 @@ export function UsagesPanel() {
         ))}
         {current && <span className="us-total">{current.loading ? current.progress : `${current.hits.length} ${current.hits.length === 1 ? 'result' : 'results'}`}</span>}
       </div>
-      {current ? <SearchView key={current.id} search={current} /> : <EmptyFind />}
+      {current ? <SearchView key={current.id} search={current} /> : <EmptyFind root={root} />}
     </div>
   );
 }

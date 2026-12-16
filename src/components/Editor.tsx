@@ -25,7 +25,7 @@ import { foldGutter, codeFolding } from '@codemirror/language';
 import { closeBrackets } from '@codemirror/autocomplete';
 import { tokenHighlight } from '../lib/languages/lexical';
 import { languageFor as extensionLanguageFor, onLanguageRules } from '../lib/languages/host';
-import { languageSupport, indentGuides, flash } from '../lib/languages/editorSupport';
+import { languageSupport, indentGuides, flash, minimalChange } from '../lib/languages/editorSupport';
 import { editorChrome } from '../lib/languages/editorChrome';
 import { settingsFor } from '../lib/languages/config';
 
@@ -73,8 +73,8 @@ export const editorTheme = EditorView.theme(
       backgroundColor: 'color-mix(in srgb, var(--code-search, var(--warn)) 180%, transparent)',
     },
     '.cm-run-gutter .cm-gutterElement': { padding: '0 2px 0 4px', display: 'flex', alignItems: 'center' },
-    '.cm-run-marker': { color: '#4fa356', cursor: 'pointer', display: 'flex', alignItems: 'center', opacity: '0.9' },
-    '.cm-run-marker:hover': { color: '#6cc46f', opacity: '1' },
+    '.cm-run-marker': { color: 'var(--ok)', cursor: 'pointer', display: 'flex', alignItems: 'center', opacity: '0.9' },
+    '.cm-run-marker:hover': { color: 'color-mix(in srgb, var(--ok) 80%, white)', opacity: '1' },
     '.cm-symbol-ref': { backgroundColor: 'var(--code-symbol)', borderRadius: '2px' },
     '.cm-symbol-ref.is-write': { backgroundColor: 'var(--code-symbol-write)' },
     '.cm-lintRange-warning': {
@@ -137,19 +137,19 @@ export const editorTheme = EditorView.theme(
     '.cm-hover': { padding: '8px 12px', maxWidth: '560px' },
     '.cm-right-margin': { position: 'absolute', top: '0', width: '1px', background: 'color-mix(in srgb, var(--text) 10%, transparent)', pointerEvents: 'none', zIndex: '0' },
     '.cm-bookmark-gutter .cm-gutterElement': { width: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' },
-    '.cm-bookmark-mark': { color: '#d9a343', display: 'inline-flex' },
+    '.cm-bookmark-mark': { color: 'var(--warn)', display: 'inline-flex' },
     '.cm-blame-gutter': { borderRight: '1px solid var(--border)' },
     '.cm-blame-gutter .cm-gutterElement': { padding: '0 10px 0 8px', minWidth: '150px', textAlign: 'left' },
-    '.cm-blame-mark': { color: 'var(--text-dim)', fontSize: '0.88em', cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'var(--font-ui, inherit)' },
+    '.cm-blame-mark': { color: 'var(--text-dim)', fontSize: '0.88em', cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'inherit' },
     '.cm-blame-mark:hover': { color: 'var(--accent)', textDecoration: 'underline' },
     '.cm-menu-check': { color: 'var(--accent)', fontWeight: '700' },
     '.cm-breakpoint-gutter .cm-gutterElement': { width: '16px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' },
-    '.cm-breakpoint-gutter .cm-gutterElement:hover:empty::after': { content: '""', width: '10px', height: '10px', borderRadius: '50%', background: 'rgba(224,108,117,0.35)' },
-    '.cm-bp': { display: 'inline-block', width: '11px', height: '11px', borderRadius: '50%', background: '#e5534b', boxShadow: '0 0 0 1px rgba(0,0,0,0.25)' },
-    '.cm-bp.is-off': { background: 'transparent', border: '1.5px solid #e5534b', width: '9px', height: '9px' },
-    '.cm-bp-line': { background: 'rgba(229, 83, 75, 0.13)' },
-    '.cm-exec-line': { background: 'rgba(84, 138, 247, 0.28) !important' },
-    '.cm-exec-arrow': { color: '#7aa6ff', display: 'inline-flex' },
+    '.cm-breakpoint-gutter .cm-gutterElement:hover:empty::after': { content: '""', width: '10px', height: '10px', borderRadius: '50%', background: 'color-mix(in srgb, var(--danger) 35%, transparent)' },
+    '.cm-bp': { display: 'inline-block', width: '11px', height: '11px', borderRadius: '50%', background: 'var(--danger)', boxShadow: '0 0 0 1px rgba(0,0,0,0.25)' },
+    '.cm-bp.is-off': { background: 'transparent', border: '1.5px solid var(--danger)', width: '9px', height: '9px' },
+    '.cm-bp-line': { background: 'color-mix(in srgb, var(--danger) 12%, transparent)' },
+    '.cm-exec-line': { background: 'color-mix(in srgb, var(--accent) 22%, transparent) !important' },
+    '.cm-exec-arrow': { color: 'var(--accent)', display: 'inline-flex' },
     '.cm-lineNumbers .cm-gutterElement': { cursor: 'pointer' },
     '.cm-quick': {
       position: 'fixed', zIndex: '60', transform: 'translateY(-100%)', background: 'var(--bg-elevated)', border: '1px solid var(--border-strong)',
@@ -442,6 +442,8 @@ export function Editor({ path, root = null, onSave, onSelection, onRun, onFindIn
   runRef.current = onRun;
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  /** The text this editor last handed the store, so its echo is recognised without copying the document. */
+  const pushedRef = useRef<string | null>(null);
   // Held in refs so the extensions built once can still reach the latest handler
   // without rebuilding the editor — rebuilding costs the undo history.
   const saveRef = useRef(onSave);
@@ -513,7 +515,9 @@ export function Editor({ path, root = null, onSave, onSelection, onRun, onFindIn
             // every time — visible only on the preview-only view, where no
             // editor is mounted to erase it.
             if (update.docChanged && !update.transactions.some((one) => one.annotation(fromStore))) {
-              useStore.getState().editBuffer(path, update.state.doc.toString());
+              const typed = update.state.doc.toString();
+              pushedRef.current = typed;
+              useStore.getState().editBuffer(path, typed);
             }
             if (update.selectionSet) {
               const { from, to } = update.state.selection.main;
@@ -551,10 +555,18 @@ export function Editor({ path, root = null, onSave, onSelection, onRun, onFindIn
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
+    // The editor's own typing coming back from the store: nothing to write, and no copy of the document to make.
+    if (text === pushedRef.current) return;
     const current = view.state.doc.toString();
     if (current === text) return;
     view.dispatch({
-      changes: { from: 0, to: current.length, insert: text },
+      /*
+       * Only the part that differs. One replace of the whole document dropped
+       * every breakpoint and bookmark in it — they sit on positions, and a
+       * replaced range takes its markers along — and the debugger then kept
+       * the shorter list.
+       */
+      changes: minimalChange(current, text),
       // Keep the caret where it was when the new text is long enough to hold it.
       selection: { anchor: Math.min(view.state.selection.main.anchor, text.length) },
       /*
@@ -570,5 +582,5 @@ export function Editor({ path, root = null, onSave, onSelection, onRun, onFindIn
   }, [text]);
 
   void editBuffer;
-  return <div className="editor-host" ref={hostRef} />;
+  return <div className="editor-host" ref={hostRef} data-editor-path={path} />;
 }

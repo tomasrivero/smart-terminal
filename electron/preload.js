@@ -401,6 +401,20 @@ contextBridge.exposeInMainWorld('api', {
     openExternal: (url) => ipcRenderer.send('system:open-external', url),
     /** How many files this window holds edited and unsaved, said whenever it changes: a quit asks about them before it ends anything. */
     unsaved: (count) => ipcRenderer.send('system:unsaved', count),
+    /** A quit or a close asks this window to write what it can first; it answers how many files stay unsaved. */
+    onSaveAll: (handler) => {
+      const listener = async (_event, requestId) => {
+        let left = 0;
+        try {
+          left = await handler();
+        } catch {
+          left = -1;
+        }
+        ipcRenderer.send('system:saved-all', requestId, left);
+      };
+      ipcRenderer.on('system:save-all', listener);
+      return () => ipcRenderer.removeListener('system:save-all', listener);
+    },
     /** This window's groups and the sessions in each, for the Groups menu. */
     groups: (list) => ipcRenderer.send('system:groups', list),
     /** Save some text to a file the person picks. The dialog is the consent. */

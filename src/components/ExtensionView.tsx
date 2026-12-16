@@ -370,7 +370,9 @@ function Frame({
           if (wanted === root || wanted.startsWith(`${root}/`)) revealFile(root, wanted);
         } else if (message.name === 'openDebugger' && view.from === 'spring-boot') {
           // The Debug window, as a tab beside this panel: part of Services, and movable out of it.
-          void import('../lib/debug').then((m) => m.showDebugPanel(null));
+          // This folder's Debug window, the one its stripe opens too.
+          const owner = Object.values(useStore.getState().panels).find((one) => one.kind === 'files' && (one as { root?: string }).root === root);
+          void import('../lib/debug').then((m) => m.showDebugPanel(owner?.id ?? null));
         } else if (message.name === 'openLocal' && view.from === 'spring-boot') {
           // A running service in the browser: only ever http(s)://localhost:<port><path> —
           // the panel names a port and a path, never an address.

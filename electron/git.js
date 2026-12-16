@@ -211,24 +211,44 @@ function looksBinary(file) {
 async function discard(root, paths, { remove = (full) => fs.promises.rm(full, { recursive: true, force: true }) } = {}) {
   const list = (paths ?? []).filter((one) => typeof one === 'string' && one && !one.startsWith('-') && inside(root, one));
   if (!list.length) return { ok: false, error: 'Nothing to discard.' };
+  /*
+   * With no commit yet there is no "as it was" to go back to: every path
+   * looked new, and a rollback of a folder — or of the repository itself,
+   * `.git` and all — went to the Trash. There, only the staging is undone.
+   */
+  const hasHead = (await run(root, ['rev-parse', '--verify', '--quiet', 'HEAD'])).ok;
   const kept = [];
   const fresh = [];
   for (const one of list) {
-    ((await run(root, ['cat-file', '-e', `HEAD:${one}`])).ok ? kept : fresh).push(one);
+    if (!hasHead) fresh.push(one);
+    // The repository itself is always "as the last commit has it", never new.
+    else if (inside(root, one) === path.resolve(root)) kept.push('.');
+    else ((await run(root, ['cat-file', '-e', `HEAD:${one}`])).ok ? kept : fresh).push(one);
   }
   if (kept.length) {
     const back = await overPaths(root, ['restore', '--source=HEAD', '--staged', '--worktree', '--'], kept);
     if (!back.ok) return back;
   }
   if (fresh.length) {
+    // What was added since the last commit, file by file: a new folder's untracked and ignored contents are not git's to throw away.
+    const listed = await run(root, ['diff', '--cached', '--name-only', '--diff-filter=A', '-z', '--', ...fresh]);
+    const added = listed.ok ? String(listed.stdout).split('\0').filter(Boolean) : [];
     const out = await overPaths(root, ['rm', '--cached', '--quiet', '--ignore-unmatch', '-r', '--'], fresh);
     if (!out.ok) return out;
-    for (const one of fresh) {
-      const full = inside(root, one);
-      if (fs.existsSync(full)) await remove(full);
+    if (hasHead) {
+      const files = new Set(added);
+      // A single file git never had at all, asked for by name, goes too (to the Trash, so it can come back).
+      for (const one of fresh) {
+        const full = inside(root, one);
+        if (full && full !== path.resolve(root) && fs.existsSync(full) && fs.statSync(full).isFile()) files.add(one);
+      }
+      for (const one of files) {
+        const full = inside(root, one);
+        if (full && full !== path.resolve(root) && fs.existsSync(full)) await remove(full);
+      }
     }
   }
-  return { ok: true, stdout: '', stderr: '', discarded: list.length };
+  return { ok: true, stdout: '', stderr: '', discarded: list.length, unstagedOnly: !hasHead };
 }
 
 /**

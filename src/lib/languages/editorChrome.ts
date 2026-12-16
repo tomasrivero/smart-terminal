@@ -148,11 +148,44 @@ class BlameMarker extends GutterMarker {
   }
 }
 
+/*
+ * ⌘-wheel: a trackpad sends dozens of small steps a second. They are added up
+ * — half a point per 40px of scroll, the way a wheel's notch is — and the size
+ * is shown at once on the editors, then kept in the settings when the gesture
+ * rests, rather than the whole app redrawn for every step.
+ */
+let zoomDelta = 0;
+let zoomSize: number | null = null;
+let zoomCommit: ReturnType<typeof setTimeout> | null = null;
+function zoomBy(deltaY: number) {
+  zoomDelta += Math.abs(deltaY) < 8 ? deltaY * 4 : deltaY;
+  const steps = Math.trunc(zoomDelta / 40);
+  if (!steps) return;
+  zoomDelta -= steps * 40;
+  const current = zoomSize ?? useStore.getState().settings.editorFontSize;
+  const next = Math.round(Math.min(28, Math.max(8, current - steps * 0.5)) * 2) / 2;
+  if (next === current) return;
+  zoomSize = next;
+  document.documentElement.style.setProperty('--editor-size', `${next}px`);
+  if (zoomCommit) clearTimeout(zoomCommit);
+  zoomCommit = setTimeout(() => {
+    const size = zoomSize;
+    zoomSize = null;
+    zoomDelta = 0;
+    if (size != null) useStore.getState().updateSettings({ editorFontSize: size });
+  }, 180);
+}
+
 function blameGutter(rows: BlameLine[], repo: string): Extension {
   const byLine = new Map(rows.map((row) => [row.line, row]));
   const times = rows.filter((row) => row.time).map((row) => row.time);
-  const oldest = Math.min(...times);
-  const newest = Math.max(...times);
+  // A loop, not a spread: a file of a hundred thousand lines is more arguments than a call takes.
+  let oldest = Infinity;
+  let newest = -Infinity;
+  for (const time of times) {
+    if (time < oldest) oldest = time;
+    if (time > newest) newest = time;
+  }
   return gutter({
     class: 'cm-blame-gutter',
     lineMarker(view, line) {
@@ -268,11 +301,7 @@ function gutterMenu(path: string, flash: (view: EditorView, text: string) => voi
     wheel(event) {
       if (!(event.metaKey || event.ctrlKey)) return false;
       event.preventDefault();
-      const store = useStore.getState();
-      const size = store.settings.editorFontSize;
-      // A trackpad sends many small steps, a wheel a few large ones: both move half a point at a time.
-      const next = Math.round(Math.min(28, Math.max(8, size + (event.deltaY < 0 ? 0.5 : -0.5))) * 2) / 2;
-      if (next !== size) store.updateSettings({ editorFontSize: next });
+      zoomBy(event.deltaY);
       return true;
     },
   });
@@ -410,7 +439,10 @@ function breakpoints(path: string): Extension {
             if (effects.length) queueMicrotask(() => view.dispatch({ effects }));
           };
           apply();
-          this.stop = useDebug.subscribe(apply);
+          // Only this file's breakpoints and the stop matter here, not every line the debugger logs.
+          this.stop = useDebug.subscribe((state, prev) => {
+            if (state.breakpoints[path] !== prev.breakpoints[path] || state.paused !== prev.paused) apply();
+          });
         }
         update(update: ViewUpdate) {
           // An edit moves the breakpoints with their lines; the new lines are kept.

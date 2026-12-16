@@ -222,10 +222,64 @@ async function confirmDiscarding(parent, count, scope) {
     buttons: [scope === 'window' ? 'Close without saving' : 'Quit without saving', 'Keep working'],
     defaultId: 1,
     cancelId: 1,
-    message: `${count} file${count === 1 ? ' has' : 's have'} changes that were not saved.`,
-    detail: 'They are open in Files. What was typed and not saved is lost.',
+    message: `${count} file${count === 1 ? ' has' : 's have'} changes that could not be saved.`,
+    detail: 'They changed on disk under the edit, are read-only, or the write failed. What was typed and not saved is lost.',
   });
   return response === 0;
+}
+
+/** Save, don't save, or keep working: the question about edited files, with saving on offer. */
+async function askAboutUnsaved(parent, count, scope) {
+  const { response } = await dialog.showMessageBox(parent ?? undefined, {
+    type: 'warning',
+    buttons: ['Save', scope === 'window' ? "Don't Save" : "Quit Without Saving", 'Cancel'],
+    defaultId: 0,
+    cancelId: 2,
+    message: `${count} file${count === 1 ? ' has' : 's have'} changes that were not saved.`,
+    detail: 'They are open in Files. Settings → Code → Editor → Auto save writes them on its own.',
+  });
+  return response === 0 ? 'save' : response === 1 ? 'discard' : 'cancel';
+}
+
+/** Windows whose edits are saved on their own (Auto save on): a quit or a close saves them without asking. */
+const autoSaveByWindow = new Map();
+let saveRequestSeq = 0;
+const saveRequests = new Map();
+/** Ask one window to write what it can; answers how many files stay unsaved there (-1: no answer). */
+function saveAllIn(win) {
+  return new Promise((resolve) => {
+    if (!win || win.isDestroyed()) return resolve(0);
+    const id = ++saveRequestSeq;
+    const timer = setTimeout(() => {
+      saveRequests.delete(id);
+      resolve(-1);
+    }, 10_000);
+    saveRequests.set(id, (left) => {
+      clearTimeout(timer);
+      saveRequests.delete(id);
+      resolve(left);
+    });
+    win.webContents.send('system:save-all', id);
+  });
+}
+/**
+ * Before a window closes or the app quits: edits saved on their own where Auto
+ * save is on, the question asked where it is not (or where some would not
+ * save). True when it may go on.
+ */
+async function settleUnsaved(entries, scope) {
+  // entries: [windowId, BrowserWindow] pairs, the app's own ids.
+  const unsavedIn = ([id]) => unsavedByWindow.get(id) ?? 0;
+  const live = () => entries.filter((entry) => entry[1] && !entry[1].isDestroyed() && unsavedIn(entry) > 0);
+  const total = () => live().reduce((sum, entry) => sum + unsavedIn(entry), 0);
+  await Promise.all(live().filter(([id]) => autoSaveByWindow.get(id)).map(([, win]) => saveAllIn(win)));
+  if (!total()) return true;
+  const parent = BrowserWindow.getFocusedWindow() ?? live()[0]?.[1];
+  const choice = await askAboutUnsaved(parent, total(), scope);
+  if (choice === 'cancel') return false;
+  if (choice === 'discard') return true;
+  await Promise.all(live().map(([, win]) => saveAllIn(win)));
+  return !total() || confirmDiscarding(parent, total(), scope);
 }
 /** Windows allowed to close without asking again. */
 const closingWindows = new Set();
@@ -1329,7 +1383,7 @@ function createWindow(windowId = randomUUID(), bounds = null) {
     // preventDefault has to happen before the first await, or the window is gone.
     event.preventDefault();
     (async () => {
-      if (unsaved && !(await confirmDiscarding(win, unsaved, 'window'))) return;
+      if (unsaved && !(await settleUnsaved([[windowId, win]], 'window'))) return;
       if (unsaved) discardingWindows.add(windowId);
       if (running.total && !(await confirmClosing(win, running, 'window'))) return;
       closingWindows.add(windowId);
@@ -1391,6 +1445,7 @@ function createWindow(windowId = randomUUID(), bounds = null) {
     closingWindows.delete(windowId);
     discardingWindows.delete(windowId);
     unsavedByWindow.delete(windowId);
+    autoSaveByWindow.delete(windowId);
     for (const [streamId, owner] of [...kubeStreamOwners]) {
       if (owner !== windowId) continue;
       kubeStreams.stop(streamId);
@@ -3496,8 +3551,13 @@ function registerIpc() {
     drawMenuSoon();
   });
 
-  ipcMain.on('system:unsaved', (event, count) => {
+  ipcMain.on('system:saved-all', (_event, requestId, left) => {
+    saveRequests.get(Number(requestId))?.(Number(left));
+  });
+
+  ipcMain.on('system:unsaved', (event, count, autoSave) => {
     const windowId = windowIdOf(event);
+    autoSaveByWindow.set(windowId, autoSave === true);
     const n = Math.max(0, Math.floor(Number(count)) || 0);
     if (n) unsavedByWindow.set(windowId, n);
     else unsavedByWindow.delete(windowId);
@@ -4618,7 +4678,7 @@ app.on('before-quit', (event) => {
   const unsaved = discardAll ? 0 : [...unsavedByWindow.values()].reduce((sum, count) => sum + count, 0);
   if (unsaved) {
     event.preventDefault();
-    confirmDiscarding(BrowserWindow.getFocusedWindow(), unsaved, 'app').then((confirmed) => {
+    settleUnsaved([...windows.entries()], 'app').then((confirmed) => {
       if (!confirmed) { updates?.quitCancelled(); return; }
       discardAll = true;
       setImmediate(() => app.quit());

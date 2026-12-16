@@ -4,6 +4,8 @@ import { asFilePanel, useStore } from '../state/store';
 import { allLeaves, leafOfTab } from '../state/layout';
 import { clientFor, hasCapability, languageFor, languageRules } from './languages/host';
 import { revealLine } from './editorReveal';
+import { toolPanelOf } from './usages';
+import { placeTool } from './toolDock';
 
 /*
  * Breakpoints and the debugger, on the renderer's side.
@@ -38,7 +40,7 @@ export interface Variable {
 
 interface DebugState {
   breakpoints: Record<string, Breakpoint[]>;
-  sessions: Record<string, { name: string; port?: number }>;
+  sessions: Record<string, { name: string; port?: number; dir?: string | null }>;
   active: string | null;
   paused: { runId: string; thread: string; className: string; method: string; line: number; path: string | null; reason: string } | null;
   frames: Frame[];
@@ -144,14 +146,19 @@ useDebug.subscribe((state, before) => {
 
 /* --- where a class lives ------------------------------------------------------ */
 
-const located = new Map<string, string | null>();
-async function pathOf(className: string): Promise<string | null> {
+/** Found classes, per run folder and name. A miss is not kept: the folder may open, or the provider start, later. */
+const located = new Map<string, string>();
+async function pathOf(className: string, dir: string | null = null): Promise<string | null> {
   const outer = className.split('$')[0];
-  if (located.has(outer)) return located.get(outer)!;
+  const cacheKey = `${dir ?? ''}|${outer}`;
+  if (located.has(cacheKey)) return located.get(cacheKey)!;
   const rule = languageRules().find((one) => hasCapability(one, 'locate'));
   if (!rule) return null;
   const tails = await clientFor(rule).request<string[]>('locate', { names: [outer] }).catch(() => []);
-  const roots = [...new Set(Object.values(useStore.getState().panels).map((panel) => asFilePanel(panel)?.root).filter(Boolean) as string[])];
+  const all = [...new Set(Object.values(useStore.getState().panels).map((panel) => asFilePanel(panel)?.root).filter(Boolean) as string[])];
+  // The project the JVM was started from first, then the others.
+  const ownsRun = (root: string) => Boolean(dir && (dir === root || dir.startsWith(`${root}/`) || root.startsWith(`${dir}/`)));
+  const roots = [...all.filter(ownsRun), ...all.filter((root) => !ownsRun(root))];
   let found: string | null = null;
   for (const root of roots) {
     const answer = tails.length ? await window.api.lang.locate(root, tails) : null;
@@ -163,11 +170,11 @@ async function pathOf(className: string): Promise<string | null> {
     const library = await window.api.lang.librarySource([outer], null).catch(() => null);
     found = library?.ok ? library.path : null;
   }
-  located.set(outer, found);
+  if (found) located.set(cacheKey, found);
   return found;
 }
 
-function filesPanelFor(path: string): string | null {
+function filesPanelFor(path: string, dir: string | null = null): string | null {
   const state = useStore.getState();
   let best: { id: string; length: number } | null = null;
   for (const [id, panel] of Object.entries(state.panels)) {
@@ -175,24 +182,35 @@ function filesPanelFor(path: string): string | null {
     if (root && path.startsWith(`${root}/`) && (!best || root.length > best.length)) best = { id, length: root.length };
   }
   if (best) return best.id;
+  // A library's or the JDK's file: the folder of the run that stopped there, not whichever folder is first.
+  if (dir) {
+    const owner = Object.entries(state.panels).find(([, panel]) => {
+      const root = asFilePanel(panel)?.root;
+      return root && (dir === root || dir.startsWith(`${root}/`) || root.startsWith(`${dir}/`));
+    });
+    if (owner) return owner[0];
+  }
   return Object.values(state.panels).find((panel) => panel.kind === 'files')?.id ?? null;
 }
 
 /** Show the Debug window under the folder, opening it the first time. */
 export function showDebugPanel(filesPanelId: string | null) {
   const store = useStore.getState();
-  const existing = Object.values(store.panels).find((panel) => panel.kind === 'debug');
+  const root = filesPanelId ? asFilePanel(store.panels[filesPanelId])?.root ?? '' : '';
+  const existing = toolPanelOf(store.panels, 'debug', root);
+  if (existing && placeTool(filesPanelId, existing.id)) return;
   if (existing && allLeaves(store.layout).some((leaf) => leaf.tabs.includes(existing.id))) {
     const leaf = leafOfTab(store.layout, existing.id);
     if (leaf) store.focusPanel(leaf.id, existing.id);
     return;
   }
-  store.openToolPanel('debug');
+  store.openToolPanel('debug', root || undefined);
   const after = useStore.getState();
-  const opened = Object.values(after.panels).find((panel) => panel.kind === 'debug');
+  const opened = toolPanelOf(after.panels, 'debug', root);
+  if (opened && placeTool(filesPanelId, opened.id, true)) return;
   const filesLeaf = filesPanelId ? leafOfTab(after.layout, filesPanelId) : null;
   // Beside Services when it is open, the way IntelliJ stacks its bottom windows; under the folder otherwise.
-  const services = Object.values(after.panels).find((panel) => panel.kind === 'extension' && panel.viewId === 'spring-boot');
+  const services = Object.values(after.panels).find((panel) => panel.kind === 'extension' && panel.viewId === 'spring-boot' && (!root || panel.root === root));
   const servicesLeaf = services ? leafOfTab(after.layout, services.id) : null;
   if (opened && servicesLeaf) after.moveTab(opened.id, servicesLeaf.id, 'center');
   else if (opened && filesLeaf) after.moveTab(opened.id, filesLeaf.id, 'bottom');
@@ -213,7 +231,7 @@ export async function refreshStack() {
     window.api.debug.command({ runId: paused.runId, action: 'frames' }),
     window.api.debug.command({ runId: paused.runId, action: 'locals' }),
   ]);
-  const withPaths = await Promise.all((frames.frames ?? []).map(async (frame) => ({ ...frame, path: frame.className.startsWith('java.') || frame.className.startsWith('jdk.') || frame.className.startsWith('sun.') ? null : await pathOf(frame.className) })));
+  const withPaths = await Promise.all((frames.frames ?? []).map(async (frame) => ({ ...frame, path: frame.className.startsWith('java.') || frame.className.startsWith('jdk.') || frame.className.startsWith('sun.') ? null : await pathOf(frame.className, runDir(paused.runId)) })));
   useDebug.setState({ frames: withPaths, frame: 1, variables: locals.variables ?? [], note: locals.note ?? null });
 }
 
@@ -243,8 +261,12 @@ export async function evaluate(expr: string) {
   useDebug.setState({ evaluations: [{ expr, value: answer.value ?? answer.error ?? '' }, ...useDebug.getState().evaluations].slice(0, 30) });
 }
 
+function runDir(runId: string | undefined): string | null {
+  return (runId && useDebug.getState().sessions[runId]?.dir) || null;
+}
+
 function openAt(path: string, line: number) {
-  const panelId = filesPanelFor(path);
+  const panelId = filesPanelFor(path, runDir(useDebug.getState().paused?.runId));
   if (!panelId) return;
   void useStore.getState().openFile(panelId, path).then(() => revealLine(path, line));
 }
@@ -252,12 +274,29 @@ function openAt(path: string, line: number) {
 /* --- what the debugger says ------------------------------------------------------- */
 
 let listening = false;
+/*
+ * F9 resume, F8 step over, ⇧F8 step out, F7 step into — once for the app,
+ * while a program is paused. Kept here rather than in each Debug window: with
+ * one per project, two on screen stepped twice per key.
+ */
+function onDebugKey(event: KeyboardEvent) {
+  if (!useDebug.getState().paused) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest?.('input, textarea, .xterm')) return;
+  const map: Record<string, Parameters<typeof debugAction>[0]> = { F9: 'resume', F8: event.shiftKey ? 'out' : 'over', F7: 'into' };
+  const action = map[event.key];
+  if (!action) return;
+  event.preventDefault();
+  void debugAction(action);
+}
+
 export function listenToDebugger() {
   if (listening) return;
   listening = true;
+  window.addEventListener('keydown', onDebugKey, true);
   void window.api.debug.sessions().then((answer) => {
     const sessions: DebugState['sessions'] = {};
-    for (const one of answer.sessions ?? []) sessions[one.runId] = { name: one.name, port: one.port };
+    for (const one of answer.sessions ?? []) sessions[one.runId] = { name: one.name, port: one.port, dir: one.dir ?? null };
     useDebug.setState({ sessions, active: answer.sessions?.[0]?.runId ?? null });
   });
   // Breakpoints made before this launch reach whatever is attached.
@@ -265,7 +304,7 @@ export function listenToDebugger() {
   window.api.debug.onEvent((event: DebugEvent) => {
     const state = useDebug.getState();
     if (event.type === 'attached') {
-      useDebug.setState({ sessions: { ...state.sessions, [event.runId]: { name: event.name ?? 'JVM', port: event.port } }, active: event.runId, log: [...state.log, `Connected to ${event.name ?? 'the JVM'} on :${event.port}`].slice(-200) });
+      useDebug.setState({ sessions: { ...state.sessions, [event.runId]: { name: event.name ?? 'JVM', port: event.port, dir: event.dir ?? null } }, active: event.runId, log: [...state.log, `Connected to ${event.name ?? 'the JVM'} on :${event.port}`].slice(-200) });
       void syncNow();
     } else if (event.type === 'detached') {
       const sessions = { ...state.sessions };
@@ -278,12 +317,12 @@ export function listenToDebugger() {
       });
     } else if (event.type === 'paused' && event.className && event.line) {
       void (async () => {
-        const path = await pathOf(event.className!);
+        const path = await pathOf(event.className!, event.dir ?? null);
         useDebug.setState({
           active: event.runId,
           paused: { runId: event.runId, thread: event.thread ?? '', className: event.className!, method: event.method ?? '', line: event.line!, path, reason: event.reason ?? '' },
         });
-        const panelId = path ? filesPanelFor(path) : null;
+        const panelId = path ? filesPanelFor(path, event.dir ?? null) : null;
         showDebugPanel(panelId);
         if (path) openAt(path, event.line!);
         window.focus();

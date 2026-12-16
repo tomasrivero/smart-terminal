@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { DEFAULT_SETTINGS, useStore } from '../state/store';
+import { DEFAULT_SETTINGS, cleanCodeStyle, sameKind, useStore } from '../state/store';
 import { formatBytes } from '../lib/labels';
 import { currentTerminalTheme } from '../state/store';
 import { FOLLOW_APP, OVERRIDABLE, allPalettes, paletteById, type OverridableKey } from '../terminals/themes';
@@ -234,12 +234,12 @@ export function settingsFromFile(text: string): { patch: Partial<Settings>; coun
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { error: 'No settings in that file.' };
   const patch: Record<string, unknown> = {};
   const defaults = DEFAULT_SETTINGS as unknown as Record<string, unknown>;
+  // Only what the Settings window shows and can revert: the rest is this machine's, or the app's own bookkeeping.
+  const editableKeys = new Set<string>(Object.values(SECTION_KEYS).flat());
   for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
-    if (!(key in defaults) || MACHINE_KEYS.has(key as keyof Settings)) continue;
-    const want = defaults[key];
-    const same = want === null || value === null ? true : Array.isArray(want) ? Array.isArray(value) : typeof want === typeof value;
-    if (!same) continue;
-    patch[key] = key === 'codeStyle' && value && typeof value === 'object' ? { ...(defaults.codeStyle as object), ...(value as object) } : value;
+    if (!(key in defaults) || MACHINE_KEYS.has(key as keyof Settings) || !editableKeys.has(key)) continue;
+    if (!sameKind(defaults[key], value)) continue;
+    patch[key] = key === 'codeStyle' ? cleanCodeStyle(value) : value;
   }
   const count = Object.keys(patch).length;
   if (!count) return { error: 'Nothing in that file is a Smart Terminal setting.' };
@@ -956,7 +956,12 @@ function TerminalSection() {
               placeholder="Any installed font"
               onKeyDown={(event) => {
                 if (event.key === 'Enter') (event.target as HTMLInputElement).blur();
-                if (event.key === 'Escape') setCustom(false);
+                if (event.key === 'Escape') {
+                  // This box's Escape, not the Settings window's.
+                  event.stopPropagation();
+                  event.nativeEvent.stopImmediatePropagation();
+                  setCustom(false);
+                }
               }}
               onBlur={(event) => {
                 setFont(event.target.value);

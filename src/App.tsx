@@ -15,7 +15,6 @@ import { ProjectStructureDialog } from './components/ProjectStructureDialog';
 import { openProjectStructure } from './lib/projectStructure';
 import { frontFilesPanel } from './lib/fileActions';
 import { asFilePanel as asFiles } from './state/store';
-import { CodeRail } from './components/ToolWindows';
 import { goToDeclarationInFocusedEditor } from './lib/languages/editorSupport';
 import { findLeaf } from './state/layout';
 import { GIT_TAB } from './state/types';
@@ -35,6 +34,7 @@ import { GroupsPalette } from './components/GroupsPalette';
 import { CloseConfirm } from './components/CloseConfirm';
 import { NameSession } from './components/NameSession';
 import { MinimizedDock } from './components/MinimizedDock';
+import { startAutoSave } from './lib/autoSave';
 
 export function App() {
   const ready = useStore((s) => s.ready);
@@ -50,6 +50,8 @@ export function App() {
 
   // Breakpoints reach the debugger, and a stop opens the Debug window.
   useEffect(() => listenToDebugger(), []);
+  // Edited files written on their own, as Settings → Code → Saving says.
+  useEffect(() => startAutoSave(), []);
   // ⌘; — Project Structure of the folder in front, as in IntelliJ.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -186,14 +188,11 @@ export function App() {
       <DiffDialog />
       <ProjectStructureDialog />
       <div className="workbench">
-        {settings.sidebarVisible ? (
+        {settings.sidebarVisible && (
           <>
             <Sidebar />
             <SidebarResizer />
           </>
-        ) : (
-          // The sidebar folded away still leaves the tool windows' stripe — over code only.
-          <CodeRail />
         )}
         <main className="grid">
           {ready ? (

@@ -507,6 +507,8 @@ export interface DebugEvent {
   runId: string;
   name?: string;
   port?: number;
+  /** The folder the debugged run was started in. */
+  dir?: string | null;
   thread?: string;
   className?: string;
   method?: string;
@@ -1322,7 +1324,7 @@ declare global {
           variables?: Array<{ name: string; value: string; kind: string }>;
           fields?: Array<{ name: string; value: string }>;
         }>;
-        sessions(): Promise<{ ok: boolean; sessions: Array<{ runId: string; name: string; port: number; paused: unknown }> }>;
+        sessions(): Promise<{ ok: boolean; sessions: Array<{ runId: string; name: string; port: number; paused: unknown; dir?: string | null }> }>;
         onEvent(fn: (payload: DebugEvent) => void): () => void;
       };
       lang: {
@@ -1507,7 +1509,8 @@ declare global {
         paths(): Promise<{ home: string; accountsRoot: string }>;
         openExternal(url: string): void;
         /** How many files this window holds edited and unsaved. */
-        unsaved(count: number): void;
+        unsaved(count: number, autoSave?: boolean): void;
+        onSaveAll(handler: () => Promise<number>): () => void;
         /** This window's groups and the sessions in each, for the Groups menu. */
         groups(list: { id: string; name: string; sessions: { id: string; name: string; front: boolean }[] }[]): void;
         /** Save some text to a file the person picks. The dialog is the consent. */

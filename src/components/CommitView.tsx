@@ -207,6 +207,15 @@ export function CommitView({ panelId }: { panelId: string }) {
     }
     setBusy(push ? 'Committing and pushing…' : 'Committing…');
     setNote(null);
+    // What is typed and not saved is what you mean to commit: written first, or the commit would take the old file.
+    const unsaved = Object.values(useStore.getState().buffers).filter((buffer) => buffer.text !== buffer.savedText && plan.some(({ repo, files }) => files.some((file) => buffer.path === `${repo}/${file.path}`)));
+    for (const buffer of unsaved) await useStore.getState().saveBuffer(buffer.path);
+    const left = unsaved.filter((buffer) => { const now = useStore.getState().buffers[buffer.path]; return now && now.text !== now.savedText; });
+    if (left.length) {
+      setBusy(null);
+      setNote({ text: `${left[0].path.split('/').pop()} could not be saved, so nothing was committed.`, good: false });
+      return;
+    }
     const done: string[] = [];
     try {
       for (const { repo, files } of plan) {

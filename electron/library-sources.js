@@ -39,6 +39,19 @@ class LibrarySources {
     this.zipIndex = new Map(); // zip/jar → Set of entries
     this.classpaths = new Map(); // module dir → { at, jars }
     this.origins = new Map(); // a written file → the module it was opened from
+    this.opened = new Map(); // module|names → the answer, so hovering the same name does not read the archive again
+    this.pending = new Map(); // what is being worked out now: asked twice, done once
+    this.byTail = new Map(); // src.zip → Map of "java/util/Map.java" and its tail → entry
+  }
+
+  /** The same work asked for at once is done once. */
+  once(key, work) {
+    if (this.pending.has(key)) return this.pending.get(key);
+    const promise = Promise.resolve()
+      .then(work)
+      .finally(() => this.pending.delete(key));
+    this.pending.set(key, promise);
+    return promise;
   }
 
   async javaHome() {
@@ -55,10 +68,29 @@ class LibrarySources {
 
   async entries(archive) {
     if (this.zipIndex.has(archive)) return this.zipIndex.get(archive);
-    const answer = await run('unzip', ['-Z1', archive], { timeout: 20000 });
-    const set = new Set(answer.ok ? answer.stdout.split('\n').filter(Boolean) : []);
-    this.zipIndex.set(archive, set);
-    return set;
+    return this.once(`entries:${archive}`, async () => {
+      const answer = await run('unzip', ['-Z1', archive], { timeout: 20000 });
+      const set = new Set(answer.ok ? answer.stdout.split('\n').filter(Boolean) : []);
+      // A failure (a timeout, no unzip) is not remembered: the next look tries again.
+      if (answer.ok) this.zipIndex.set(archive, set);
+      return set;
+    });
+  }
+
+  /** src.zip's entries by their package path (`java/util/Map.java`), its modules' folders left out. */
+  async tails(archive) {
+    if (this.byTail.has(archive)) return this.byTail.get(archive);
+    const entries = await this.entries(archive);
+    const map = new Map();
+    for (const entry of entries) {
+      if (!entry.endsWith('.java')) continue;
+      map.set(entry, entry);
+      // `java.base/java/util/Map.java` is found by `java/util/Map.java`.
+      const slash = entry.indexOf('/');
+      if (slash > 0 && entry.slice(0, slash).includes('.')) map.set(entry.slice(slash + 1), entry);
+    }
+    if (entries.size) this.byTail.set(archive, map);
+    return map;
   }
 
   /** The module a file belongs to: the nearest folder above it with a pom.xml. */
@@ -74,12 +106,18 @@ class LibrarySources {
 
   async classpath(moduleDir) {
     if (!moduleDir) return [];
+    return this.once(`classpath:${moduleDir}`, () => this.readClasspath(moduleDir));
+  }
+
+  async readClasspath(moduleDir) {
     const pom = path.join(moduleDir, 'pom.xml');
     const stamp = fs.existsSync(pom) ? fs.statSync(pom).mtimeMs : 0;
-    const held = this.classpaths.get(moduleDir);
-    if (held && held.stamp === stamp) return held.jars;
-    let text = '';
     const written = path.join(moduleDir, 'target', 'smart-terminal.classpath');
+    const writtenAt = fs.existsSync(written) ? fs.statSync(written).mtimeMs : 0;
+    const held = this.classpaths.get(moduleDir);
+    // Kept while neither the pom nor the classpath a build leaves changed — and an empty answer not at all, so building once is enough.
+    if (held && held.stamp === stamp && held.writtenAt === writtenAt && held.jars.length) return held.jars;
+    let text = '';
     if (fs.existsSync(written) && fs.statSync(written).mtimeMs >= stamp) text = fs.readFileSync(written, 'utf8');
     if (!text) {
       const out = path.join(os.tmpdir(), `st-classpath-${process.pid}-${Date.now()}.txt`);
@@ -100,12 +138,23 @@ class LibrarySources {
       .split(path.delimiter)
       .map((one) => one.trim())
       .filter((one) => one.endsWith('.jar') && fs.existsSync(one));
-    this.classpaths.set(moduleDir, { stamp, jars });
+    this.classpaths.set(moduleDir, { stamp, writtenAt, jars });
     return jars;
   }
 
   write(parts, text, origin) {
     const file = path.join(this.outDir, ...parts);
+    // Already written with this very text: left as it is.
+    if (fs.existsSync(file)) {
+      try {
+        if (fs.readFileSync(file, 'utf8') === text) {
+          if (origin) this.origins.set(file, origin);
+          return file;
+        }
+      } catch {
+        // Unreadable: written again below.
+      }
+    }
     fs.mkdirSync(path.dirname(file), { recursive: true });
     if (fs.existsSync(file)) fs.chmodSync(file, 0o644);
     fs.writeFileSync(file, text);
@@ -117,7 +166,8 @@ class LibrarySources {
 
   /** The outermost class of a name: `java.util.Map.Entry` lives in `java/util/Map.java`. */
   static topLevel(name) {
-    const parts = name.split('.');
+    // `java.lang.Thread$State` is in Thread.java.
+    const parts = name.split('$')[0].split('.');
     const at = parts.findIndex((part) => /^[A-Z]/.test(part));
     return at < 0 ? name : parts.slice(0, at + 1).join('.');
   }
@@ -129,19 +179,34 @@ class LibrarySources {
   async open({ names, from }) {
     const wanted = [...new Set((names || []).filter((name) => typeof name === 'string' && NAME.test(name)).map(LibrarySources.topLevel))];
     if (!wanted.length) return { ok: false, error: 'No class name to look for.' };
+    const moduleKey = from ? this.moduleOf(from) ?? '' : '';
+    const key = `${moduleKey}|${wanted.join(',')}`;
+    const kept = this.opened.get(key);
+    if (kept && fs.existsSync(kept.path)) return kept;
+    const answer = await this.once(`open:${key}`, () => this.find(wanted, from));
+    if (answer.ok) {
+      this.opened.set(key, answer);
+      // A few hundred names at most: the oldest goes first.
+      if (this.opened.size > 400) this.opened.delete(this.opened.keys().next().value);
+    }
+    return answer;
+  }
+
+  async find(wanted, from) {
 
     // 1. The JDK.
     const home = await this.javaHome();
     const srcZip = home ? path.join(home, 'lib', 'src.zip') : null;
     if (srcZip && fs.existsSync(srcZip)) {
-      const entries = await this.entries(srcZip);
+      const tails = await this.tails(srcZip);
       for (const name of wanted) {
         const tail = `${name.replace(/\./g, '/')}.java`;
-        const entry = [...entries].find((one) => one === tail || one.endsWith(`/${tail}`));
+        const entry = tails.get(tail);
         if (!entry) continue;
         const answer = await run('unzip', ['-p', srcZip, entry], { timeout: 20000 });
         if (!answer.ok) continue;
-        const jdk = path.basename(path.resolve(home, '..', '..')) || 'jdk';
+        // macOS keeps a JDK in …/<name>/Contents/Home; elsewhere the home folder is the name.
+        const jdk = (/[\\/]Contents[\\/]Home[\\/]?$/.test(home) ? path.basename(path.resolve(home, '..', '..')) : path.basename(home)) || 'jdk';
         const file = this.write(['jdk', jdk, ...entry.split('/')], answer.stdout, null);
         return { ok: true, path: file, kind: 'source', origin: `JDK · ${jdk}`, name };
       }

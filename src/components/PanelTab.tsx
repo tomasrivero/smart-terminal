@@ -7,6 +7,7 @@ import { folderGit } from '../lib/folderGit';
 import { CloseGlyph, MinusGlyph } from './icons';
 import { cutName, nameTip } from '../lib/labels';
 import { useNameMax } from '../lib/useNameMax';
+import { dockTool } from '../lib/toolDock';
 
 /**
  * The tab a file panel wears.
@@ -57,6 +58,14 @@ export function PanelTab({
 
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const nameMax = useNameMax();
+  // A tool window out in the workbench, with its folder open: the arrow puts it back in the folder's strip.
+  const home = useStore((s) => {
+    const own = s.panels[panelId];
+    const tool = own && (own.kind === 'usages' || own.kind === 'debug' || (own.kind === 'extension' && own.viewId === 'spring-boot'));
+    const toolRoot = tool ? ((own as { root?: string }).root ?? '') : '';
+    if (!toolRoot) return null;
+    return Object.values(s.panels).find((one) => one.kind === 'files' && one.root === toolRoot)?.id ?? null;
+  });
 
   if (!panel) return null;
   const monitor = panel.kind === 'monitor';
@@ -193,6 +202,23 @@ export function PanelTab({
         <span className="tab-git-up" title={git.title} aria-label={git.title}>
           ↑{git.count}
         </span>
+      )}
+      {home && (
+        <button
+          className="tab-min tab-dock"
+          onMouseDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            dockTool(home, panelId);
+          }}
+          title="Back into the folder — docked at its foot, beside its stripe"
+          aria-label="Back into the folder"
+        >
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M8.5 7.5V3.5M8.5 7.5h4M8.5 7.5 13 3" />
+            <path d="M11.5 9.5V12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1h2.5" />
+          </svg>
+        </button>
       )}
       {/* A folder can be put down without being closed, the same as a session:
           the tree it is showing takes real work to get back to. */}

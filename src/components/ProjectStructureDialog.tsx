@@ -266,18 +266,29 @@ function SdksPage({ sdks, reload }: { sdks: Sdk[]; reload(): void }) {
 
 export function ProjectStructureDialog() {
   const open = useProjectStructure((s) => s.open);
-  const [modules, setModules] = useState<ProjectModule[]>([]);
+  // null while the build is being read: "no pom.xml" is said only once it is known.
+  const [modules, setModules] = useState<ProjectModule[] | null>(null);
   const { sdks, reload } = useSdks();
   const section = open?.section ?? 'project';
   useEffect(() => {
     if (!open) return;
-    void window.api.project.modules(open.root).then((answer) => setModules(answer.modules ?? []));
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && useProjectStructure.setState({ open: null });
+    let alive = true;
+    setModules(null);
+    void window.api.project.modules(open.root).then((answer) => alive && setModules(answer.modules ?? []));
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      // A field being typed in keeps what was typed: blurred first, so it saves, then the window goes.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      useProjectStructure.setState({ open: null });
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      alive = false;
+      window.removeEventListener('keydown', onKey);
+    };
   }, [open?.root]);
   const go = (next: 'project' | 'modules' | 'sdks') => useProjectStructure.setState({ open: open ? { ...open, section: next } : null });
-  const ordered = useMemo(() => [...modules].sort((a, b) => a.relative.localeCompare(b.relative)), [modules]);
+  const ordered = useMemo(() => [...(modules ?? [])].sort((a, b) => a.relative.localeCompare(b.relative)), [modules]);
   if (!open) return null;
   const close = () => useProjectStructure.setState({ open: null });
   return (
@@ -306,7 +317,7 @@ export function ProjectStructureDialog() {
           </nav>
           <div className="ps-content">
             {section === 'project' && <ProjectPage root={open.root} modules={ordered} sdks={sdks} />}
-            {section === 'modules' && <ModulesPage root={open.root} modules={ordered} sdks={sdks} />}
+            {section === 'modules' && (modules === null ? <div className="ps-page ps-hint">Reading the build…</div> : <ModulesPage root={open.root} modules={ordered} sdks={sdks} />)}
             {section === 'sdks' && <SdksPage sdks={sdks} reload={reload} />}
           </div>
         </div>

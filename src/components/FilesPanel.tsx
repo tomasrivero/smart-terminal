@@ -24,7 +24,7 @@ import { CodeIcon } from './CodeIcon';
 import { MkHeading, MkItem, MkMenu, MkSep, MkSub } from './MenuKit';
 import { findUsages } from '../lib/usages';
 import { MARK_COLOR, MARK_LABEL, excludedGlobs, isBuildFile, markFolder, openAsProject, openProjectInPanel, openProjectStructure, pickAndOpenProject, useFolderMark } from '../lib/projectStructure';
-import { CodeAssistanceButton } from './ToolWindows';
+import { CodeAssistanceButton, CodeStripe, ToolDock, useCodeStripe } from './ToolWindows';
 import { canDiagram } from './ClassDiagram';
 import {
   canReference,
@@ -155,6 +155,8 @@ function pasteDir(path: string | null, root: string): string {
 
 async function copyNow(panelId: string, paths: string[]) {
   if (!paths.length) return;
+  // A copy after a cut is a copy: the next paste must not move what was cut before.
+  cutPaths = null;
   const problem = await useStore.getState().copyEntries(paths);
   if (problem) tell(panelId, problem);
   else tell(panelId, paths.length === 1 ? `Copied ${paths[0].split('/').pop()}.` : `Copied ${paths.length} items.`, true);
@@ -174,6 +176,12 @@ async function cutNow(panelId: string, paths: string[]) {
 }
 
 async function pasteNow(panelId: string, dir: string) {
+  if (cutPaths) {
+    // Moved only if the clipboard still holds what was cut — not after a copy in Finder or anywhere else.
+    const now = (await window.api.files.clipboard()).paths ?? [];
+    const same = now.length === cutPaths.length && cutPaths.every((one) => now.includes(one));
+    if (!same) cutPaths = null;
+  }
   if (cutPaths) {
     const moving = cutPaths.filter((path) => parentOf(path) !== dir && !isInside(dir, path));
     cutPaths = null;
@@ -300,6 +308,10 @@ export function FilesPanel({ panelId }: { panelId: string }) {
 
   return (
     <div className="files-panel">
+      {/* IntelliJ's tool window stripe, this folder's own: left of its tree, when it is code. */}
+      <CodeStripe panelId={panelId} />
+      <div className="files-main">
+      <div className="files-body">
       {/* The tree never moves, whatever is open on the right. */}
       {!panel.treeHidden && (
       <div
@@ -397,7 +409,12 @@ export function FilesPanel({ panelId }: { panelId: string }) {
             root={panel.root}
             onSave={() => saveBuffer(active)}
             selection={selection?.path === active ? selection : null}
-            onSelection={(from, to, text) => setSelection({ from, to, text, path: active })}
+            onSelection={(from, to, text) =>
+              // Typing moves the caret on every key; with nothing selected there is nothing to show, so the panel is left alone.
+              setSelection((prev) =>
+                !text ? null : prev && prev.path === active && prev.from === from && prev.to === to && prev.text === text ? prev : { from, to, text, path: active },
+              )
+            }
           />
         ) : (
           <div className="files-empty">
@@ -431,6 +448,10 @@ export function FilesPanel({ panelId }: { panelId: string }) {
             </div>
           </>
         )}
+      </div>
+      </div>
+      {/* Its tool windows, docked at its foot: Services, Find, Debug. */}
+      <ToolDock panelId={panelId} />
       </div>
     </div>
   );
@@ -785,6 +806,7 @@ function ChooseFolder({ panelId }: { panelId: string }) {
 
 /** The top of the side column: which view it shows, and the folder's tools. */
 function SideHeader({ panelId }: { panelId: string }) {
+  const stripe = useCodeStripe(panelId);
   const view = useStore((s) => asFilePanel(s.panels[panelId])?.sideView ?? 'explorer');
   const patch = useStore((s) => s.patchPanel);
 
@@ -808,8 +830,9 @@ function SideHeader({ panelId }: { panelId: string }) {
   }, [panelId, patch]);
 
   return (
-    <div className="files-side-head">
+    <div className={`files-side-head${stripe ? ' has-stripe' : ''}`}>
       <div className="files-side-views" role="tablist" aria-label="Side view">
+        {!stripe && (
         <button
           role="tab"
           aria-selected={view === 'explorer'}
@@ -823,6 +846,7 @@ function SideHeader({ panelId }: { panelId: string }) {
             <path d="M1.75 4.5v9a1 1 0 0 0 1 1h7" />
           </svg>
         </button>
+        )}
         <button
           role="tab"
           aria-selected={view === 'search'}
@@ -835,6 +859,7 @@ function SideHeader({ panelId }: { panelId: string }) {
             <path d="M10.4 10.4L14 14" />
           </svg>
         </button>
+        {!stripe && (
         <button
           role="tab"
           aria-selected={view === 'outline'}
@@ -848,6 +873,8 @@ function SideHeader({ panelId }: { panelId: string }) {
             <circle cx="11.5" cy="12.5" r="1.4" />
           </svg>
         </button>
+        )}
+        {!stripe && (
         <button
           role="tab"
           aria-selected={view === 'commit'}
@@ -860,14 +887,16 @@ function SideHeader({ panelId }: { panelId: string }) {
             <path d="M1.5 8h3.9M10.6 8h3.9" />
           </svg>
         </button>
+        )}
         {/* The tab icons say where you are; a word beside them only got cut in half. */}
-        <span className="files-side-title is-compact">{view === 'search' ? 'Search' : view === 'outline' ? 'Structure' : view === 'commit' ? 'Commit' : 'Explorer'}</span>
+        <span className={`files-side-title${stripe ? '' : ' is-compact'}`}>{view === 'search' ? 'Search' : view === 'outline' ? 'Structure' : view === 'commit' ? 'Commit' : 'Explorer'}</span>
       </div>
       <div className="files-head-tools">
         <CodeAssistanceButton panelId={panelId} />
-        <ServicesButton panelId={panelId} />
-        <GitButton panelId={panelId} />
-        <TerminalButton panelId={panelId} />
+        {/* With the stripe, Services, Git and Terminal are there, at its foot. */}
+        {!stripe && <ServicesButton panelId={panelId} />}
+        {!stripe && <GitButton panelId={panelId} />}
+        {!stripe && <TerminalButton panelId={panelId} />}
         <ExtensionButtons panelId={panelId} />
       </div>
     </div>

@@ -242,6 +242,30 @@ export function CodeStyleSection() {
         <Toggle label="Ligatures" hint="For fonts that have them: -> and != drawn as one glyph." checked={style.ligatures} onChange={(ligatures) => set({ ligatures })} />
       </Group>
 
+      <Group title="Saving">
+        <Row label="Auto save">
+          <Segmented
+            value={style.autoSave ?? 'afterDelay'}
+            options={[
+              ['off', 'Off'],
+              ['afterDelay', 'After a pause'],
+              ['onFocusChange', 'On focus change'],
+            ]}
+            onChange={(autoSave) => set({ autoSave })}
+          />
+        </Row>
+        {(style.autoSave ?? 'afterDelay') === 'afterDelay' && (
+          <Row label="Save after">
+            <Slider value={style.autoSaveDelay || 1000} min={200} max={10000} step={100} format={(v) => (v < 1000 ? `${v} ms` : `${(v / 1000).toFixed(1)} s`)} onChange={(autoSaveDelay) => set({ autoSaveDelay })} />
+          </Row>
+        )}
+        <p className="settings-hint">
+          {(style.autoSave ?? 'afterDelay') === 'off'
+            ? 'Files are written only with ⌘S; closing or quitting asks about the edited ones.'
+            : 'Also when the editor loses the focus, when you leave the window, and on quit. A file that changed on disk under your edit is never written over: you are asked.'}
+        </p>
+      </Group>
+
       <Group title="Editor">
         <Toggle label="Line numbers" checked={style.lineNumbers !== false} onChange={(lineNumbers) => set({ lineNumbers })} />
         <Toggle label="Right margin" hint="A line down the editor at the column below, as IntelliJ draws at 120." checked={style.showRightMargin !== false} onChange={(showRightMargin) => set({ showRightMargin })} />

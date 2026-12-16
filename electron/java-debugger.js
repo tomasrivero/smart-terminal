@@ -20,7 +20,8 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
-const PROMPT = /(?:^|\n)(> |[^\n\[\]]+\[\d+\] )$/;
+// `main[1] `, `worker [pool-1][1] `, an unnamed virtual thread's `[1] `, or a bare `> `.
+const PROMPT = /(?:^|\n)(> |[^\n]*\[\d+\] )$/;
 const STOP = /(Breakpoint hit|Step completed|Method entered|Method exited): "thread=([^"]+)", ([\w$.<>]+)\.([\w$<>]+)\(\), line=(\d+)/;
 
 class Session {
@@ -34,23 +35,40 @@ class Session {
     this.waiting = null;
     this.set = new Set(); // "Class:line" set in jdb
     this.paused = null;
-    const jdb = jdkHome && fs.existsSync(path.join(jdkHome, 'bin', 'jdb')) ? path.join(jdkHome, 'bin', 'jdb') : 'jdb';
+    const exe = process.platform === 'win32' ? 'jdb.exe' : 'jdb';
+    const jdb = jdkHome && fs.existsSync(path.join(jdkHome, 'bin', exe)) ? path.join(jdkHome, 'bin', exe) : 'jdb';
+    this.syncing = Promise.resolve();
     this.child = spawn(jdb, ['-attach', `localhost:${port}`], { stdio: ['pipe', 'pipe', 'pipe'] });
     this.child.stdout.on('data', (chunk) => this.read(String(chunk)));
     this.child.stderr.on('data', (chunk) => this.onEvent({ type: 'output', runId, text: String(chunk) }));
-    this.child.on('exit', () => {
+    /*
+     * Gone, however it went: an exit, or a jdb that never started (no JDK on
+     * the machine sends `error` and `close`, never `exit`). Whatever was
+     * waiting is answered, so nothing hangs on a debugger that is not there.
+     */
+    const gone = () => {
+      if (this.closed) return;
       this.closed = true;
       for (const one of [this.waiting, ...this.queue]) one?.resolve({ ok: false, text: 'The debugger has detached.' });
       this.waiting = null;
       this.queue = [];
       this.onEvent({ type: 'detached', runId });
+    };
+    this.child.on('exit', gone);
+    this.child.on('close', gone);
+    this.child.on('error', (error) => {
+      this.onEvent({ type: 'error', runId, message: error.code === 'ENOENT' ? 'jdb was not found: the run\'s JDK has none, and there is none on PATH.' : String(error.message) });
+      gone();
     });
-    this.child.on('error', (error) => this.onEvent({ type: 'error', runId, message: String(error.message) }));
   }
 
   read(text) {
     this.buffer += text.replace(/\r/g, '');
-    const prompt = PROMPT.exec(this.buffer);
+    // Only the last line can be a prompt: looking at it alone keeps a long answer, arriving in many pieces, from being scanned again and again.
+    const lastBreak = this.buffer.lastIndexOf('\n');
+    if (!/^(> |[^\n]*\[\d+\] )$/.test(this.buffer.slice(lastBreak + 1))) return;
+    const prompt = PROMPT.exec(this.buffer.slice(Math.max(0, lastBreak)));
+    if (prompt) prompt.index += Math.max(0, lastBreak);
     if (!prompt) return;
     const block = this.buffer.slice(0, prompt.index).replace(/^\n+/, '');
     this.buffer = '';
@@ -65,11 +83,14 @@ class Session {
     }
     if (!this.ready) {
       this.ready = true;
+      // Started with "suspend until a debugger attaches": let go once the breakpoints are in, as IntelliJ does.
+      this.startedSuspended = /VM Started/.test(block);
       this.onEvent({ type: 'attached', runId: this.runId, name: this.name, port: this.port });
     }
     if (this.waiting) {
       const done = this.waiting;
       this.waiting = null;
+      clearTimeout(done.timer);
       done.resolve({ ok: true, text: block });
     } else if (block.trim() && !stop) {
       this.onEvent({ type: 'output', runId: this.runId, text: block });
@@ -79,8 +100,16 @@ class Session {
 
   next() {
     if (this.waiting || !this.queue.length || !this.ready || this.closed) return;
-    this.waiting = this.queue.shift();
-    this.child.stdin.write(`${this.waiting.command}\n`);
+    const one = this.queue.shift();
+    this.waiting = one;
+    // An answer that never comes (a jdb wedged on something) frees the queue rather than holding every later command.
+    one.timer = setTimeout(() => {
+      if (this.waiting !== one) return;
+      this.waiting = null;
+      one.resolve({ ok: false, text: 'The debugger did not answer.' });
+      this.next();
+    }, 15_000);
+    this.child.stdin.write(`${one.command}\n`);
   }
 
   /** Send a command and wait for what it prints before the next prompt. */
@@ -97,11 +126,19 @@ class Session {
     if (this.closed) return { ok: false };
     this.paused = null;
     this.onEvent({ type: 'resumed', runId: this.runId });
-    this.child.stdin.write(`${command}\n`);
+    // In the queue like any other: written while frames or locals were still being read, its answer was taken for theirs.
+    void this.ask(command);
     return { ok: true };
   }
 
-  async breakpoints(list) {
+  /** One sync at a time, each against the latest list: two at once could leave a removed breakpoint set. */
+  breakpoints(list) {
+    this.latest = list;
+    this.syncing = this.syncing.then(() => this.syncBreakpoints(this.latest)).catch(() => {});
+    return this.syncing;
+  }
+
+  async syncBreakpoints(list) {
     const wanted = new Set(list.map((bp) => `${bp.className}:${bp.line}`));
     for (const one of [...this.set]) {
       if (wanted.has(one)) continue;
@@ -111,7 +148,8 @@ class Session {
     for (const one of wanted) {
       if (this.set.has(one)) continue;
       const answer = await this.ask(`stop at ${one}`);
-      if (answer.ok) this.set.add(one);
+      // jdb answers "Set breakpoint …" or "Deferring breakpoint …"; anything else ("Unable to set …") is tried again next time.
+      if (answer.ok && /(^|\n)\s*(Set|Deferring) breakpoint/.test(answer.text)) this.set.add(one);
     }
   }
 
@@ -189,7 +227,11 @@ class Debuggers {
       port,
       jdkHome,
       onEvent: (payload) => {
-        if (payload.type === 'attached') void session.breakpoints(this.breakpointList);
+        if (payload.type === 'attached') {
+          void session.breakpoints(this.breakpointList).then(() => {
+            if (session.startedSuspended) session.go('resume');
+          });
+        }
         if (payload.type === 'detached') this.sessions.delete(runId);
         this.event({ ...payload, name });
       },
@@ -211,7 +253,8 @@ class Debuggers {
   }
 
   async command({ runId, action, expr, count }) {
-    const session = this.sessions.get(runId) ?? [...this.sessions.values()][0];
+    // A run named and not found is an error, not the first JVM at hand: resume or evaluate must not reach another program.
+    const session = runId ? this.sessions.get(runId) : [...this.sessions.values()][0];
     if (!session) return { ok: false, error: 'No debugger is attached. Run a service with Debug.' };
     const safe = (value) => String(value ?? '').replace(/[\n\r]/g, ' ').slice(0, 500);
     switch (action) {

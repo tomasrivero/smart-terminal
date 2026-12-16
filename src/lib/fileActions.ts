@@ -137,20 +137,32 @@ export async function rollback(path: string, isDirectory = false): Promise<{ tex
   const repo = await repoOf(path, isDirectory);
   if (!repo) return { text: 'This is not in a git repository.', good: false };
   const relative = path === repo ? '.' : path.slice(repo.length + 1);
-  const answer = (await window.api.git.call('discard', repo, { paths: [relative] })) as { ok: boolean; error?: string };
+  const answer = (await window.api.git.call('discard', repo, { paths: [relative] })) as { ok: boolean; error?: string; unstagedOnly?: boolean };
   if (!answer.ok) return { text: answer.error ?? 'git could not roll it back.', good: false };
-  if (!isDirectory && useStore.getState().buffers[path]) useStore.getState().revertBuffer(path);
+  // Every open file it covered takes what is on disk now, a folder's as well as a file's.
+  const store = useStore.getState();
+  for (const open of Object.keys(store.buffers)) {
+    if (open === path || (isDirectory && (open.startsWith(`${path}/`) || open.startsWith(`${path}\\`)))) void store.revertBuffer(open);
+  }
+  if (answer.unstagedOnly) return { text: `Unstaged ${nameOf(path)}: the repository has no commit yet, so the files were left as they are.`, good: true };
   return { text: `Rolled back ${nameOf(path)}.`, good: true };
 }
 
-/** Read the file again, dropping what the editor had not saved. */
+/** Read the file again. Unsaved edits are dropped only when asked twice: the first time says what would be lost. */
+let reloadAsked: { path: string; at: number } | null = null;
 export function reloadFromDisk(path: string, isDirectory = false): string {
   const store = useStore.getState();
   if (isDirectory) {
     void store.loadDir(path);
     return `Reloaded ${nameOf(path)}.`;
   }
-  if (store.buffers[path]) store.revertBuffer(path);
+  const buffer = store.buffers[path];
+  if (buffer && buffer.text !== buffer.savedText && !(reloadAsked && reloadAsked.path === path && Date.now() - reloadAsked.at < 5000)) {
+    reloadAsked = { path, at: Date.now() };
+    return `${nameOf(path)} has unsaved changes — Reload from Disk again within 5 s to drop them.`;
+  }
+  reloadAsked = null;
+  if (buffer) store.revertBuffer(path);
   return `Reloaded ${nameOf(path)} from disk.`;
 }
 

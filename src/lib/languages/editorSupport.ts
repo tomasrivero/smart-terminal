@@ -936,7 +936,7 @@ function select(view: EditorView, from: number, to: number) {
 }
 
 /** One change covering only what differs, so the caret and the undo stay sensible. */
-function minimalChange(before: string, after: string) {
+export function minimalChange(before: string, after: string) {
   let start = 0;
   while (start < before.length && start < after.length && before[start] === after[start]) start += 1;
   let endA = before.length;

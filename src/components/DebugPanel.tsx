@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { debugAction, evaluate, expandVariable, selectFrame, useDebug } from '../lib/debug';
 import { useStore } from '../state/store';
 import { revealLine } from '../lib/editorReveal';
@@ -31,20 +31,6 @@ export function DebugPanel(_props: { panelId: string }) {
   const attached = Object.entries(sessions);
   const count = Object.values(breakpoints).reduce((sum, list) => sum + list.length, 0);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (!useDebug.getState().paused) return;
-      const target = event.target as HTMLElement;
-      if (target.closest('input, textarea')) return;
-      const map: Record<string, Parameters<typeof debugAction>[0]> = { F9: 'resume', F8: event.shiftKey ? 'out' : 'over', F7: 'into' };
-      const action = map[event.key];
-      if (!action) return;
-      event.preventDefault();
-      void debugAction(action);
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, []);
 
   return (
     <div className="dbg-panel">

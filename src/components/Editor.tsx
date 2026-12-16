@@ -25,7 +25,7 @@ import { foldGutter, codeFolding } from '@codemirror/language';
 import { closeBrackets } from '@codemirror/autocomplete';
 import { tokenHighlight } from '../lib/languages/lexical';
 import { languageFor as extensionLanguageFor, onLanguageRules } from '../lib/languages/host';
-import { languageSupport, indentGuides, flash } from '../lib/languages/editorSupport';
+import { languageSupport, indentGuides, flash, minimalChange } from '../lib/languages/editorSupport';
 import { editorChrome } from '../lib/languages/editorChrome';
 import { settingsFor } from '../lib/languages/config';
 
@@ -442,6 +442,8 @@ export function Editor({ path, root = null, onSave, onSelection, onRun, onFindIn
   runRef.current = onRun;
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  /** The text this editor last handed the store, so its echo is recognised without copying the document. */
+  const pushedRef = useRef<string | null>(null);
   // Held in refs so the extensions built once can still reach the latest handler
   // without rebuilding the editor — rebuilding costs the undo history.
   const saveRef = useRef(onSave);
@@ -513,7 +515,9 @@ export function Editor({ path, root = null, onSave, onSelection, onRun, onFindIn
             // every time — visible only on the preview-only view, where no
             // editor is mounted to erase it.
             if (update.docChanged && !update.transactions.some((one) => one.annotation(fromStore))) {
-              useStore.getState().editBuffer(path, update.state.doc.toString());
+              const typed = update.state.doc.toString();
+              pushedRef.current = typed;
+              useStore.getState().editBuffer(path, typed);
             }
             if (update.selectionSet) {
               const { from, to } = update.state.selection.main;
@@ -551,10 +555,18 @@ export function Editor({ path, root = null, onSave, onSelection, onRun, onFindIn
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
+    // The editor's own typing coming back from the store: nothing to write, and no copy of the document to make.
+    if (text === pushedRef.current) return;
     const current = view.state.doc.toString();
     if (current === text) return;
     view.dispatch({
-      changes: { from: 0, to: current.length, insert: text },
+      /*
+       * Only the part that differs. One replace of the whole document dropped
+       * every breakpoint and bookmark in it — they sit on positions, and a
+       * replaced range takes its markers along — and the debugger then kept
+       * the shorter list.
+       */
+      changes: minimalChange(current, text),
       // Keep the caret where it was when the new text is long enough to hold it.
       selection: { anchor: Math.min(view.state.selection.main.anchor, text.length) },
       /*

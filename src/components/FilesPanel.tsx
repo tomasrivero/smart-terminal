@@ -155,6 +155,8 @@ function pasteDir(path: string | null, root: string): string {
 
 async function copyNow(panelId: string, paths: string[]) {
   if (!paths.length) return;
+  // A copy after a cut is a copy: the next paste must not move what was cut before.
+  cutPaths = null;
   const problem = await useStore.getState().copyEntries(paths);
   if (problem) tell(panelId, problem);
   else tell(panelId, paths.length === 1 ? `Copied ${paths[0].split('/').pop()}.` : `Copied ${paths.length} items.`, true);
@@ -174,6 +176,12 @@ async function cutNow(panelId: string, paths: string[]) {
 }
 
 async function pasteNow(panelId: string, dir: string) {
+  if (cutPaths) {
+    // Moved only if the clipboard still holds what was cut — not after a copy in Finder or anywhere else.
+    const now = (await window.api.files.clipboard()).paths ?? [];
+    const same = now.length === cutPaths.length && cutPaths.every((one) => now.includes(one));
+    if (!same) cutPaths = null;
+  }
   if (cutPaths) {
     const moving = cutPaths.filter((path) => parentOf(path) !== dir && !isInside(dir, path));
     cutPaths = null;
@@ -399,7 +407,12 @@ export function FilesPanel({ panelId }: { panelId: string }) {
             root={panel.root}
             onSave={() => saveBuffer(active)}
             selection={selection?.path === active ? selection : null}
-            onSelection={(from, to, text) => setSelection({ from, to, text, path: active })}
+            onSelection={(from, to, text) =>
+              // Typing moves the caret on every key; with nothing selected there is nothing to show, so the panel is left alone.
+              setSelection((prev) =>
+                !text ? null : prev && prev.path === active && prev.from === from && prev.to === to && prev.text === text ? prev : { from, to, text, path: active },
+              )
+            }
           />
         ) : (
           <div className="files-empty">

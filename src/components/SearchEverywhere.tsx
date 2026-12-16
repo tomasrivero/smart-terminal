@@ -126,8 +126,14 @@ export function SearchEverywhere() {
   // The keys: double Shift, ⌘O, ⇧⌘O, ⌥⌘O.
   useEffect(() => {
     let lastShift = 0;
+    const mac = navigator.platform.toLowerCase().includes('mac');
     const onKey = (event: KeyboardEvent) => {
-      const mod = event.metaKey || event.ctrlKey;
+      // A terminal keeps its keys: Ctrl+O and a double Shift mean something to the program running there.
+      if (event.target instanceof Element && event.target.closest('.xterm')) {
+        lastShift = 0;
+        return;
+      }
+      const mod = mac ? event.metaKey : event.ctrlKey;
       let tab: Tab | null = null;
       if (event.key === 'Shift' && !event.repeat && !mod && !event.altKey) {
         const now = Date.now();

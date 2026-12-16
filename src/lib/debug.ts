@@ -254,9 +254,26 @@ function openAt(path: string, line: number) {
 /* --- what the debugger says ------------------------------------------------------- */
 
 let listening = false;
+/*
+ * F9 resume, F8 step over, ⇧F8 step out, F7 step into — once for the app,
+ * while a program is paused. Kept here rather than in each Debug window: with
+ * one per project, two on screen stepped twice per key.
+ */
+function onDebugKey(event: KeyboardEvent) {
+  if (!useDebug.getState().paused) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest?.('input, textarea, .xterm')) return;
+  const map: Record<string, Parameters<typeof debugAction>[0]> = { F9: 'resume', F8: event.shiftKey ? 'out' : 'over', F7: 'into' };
+  const action = map[event.key];
+  if (!action) return;
+  event.preventDefault();
+  void debugAction(action);
+}
+
 export function listenToDebugger() {
   if (listening) return;
   listening = true;
+  window.addEventListener('keydown', onDebugKey, true);
   void window.api.debug.sessions().then((answer) => {
     const sessions: DebugState['sessions'] = {};
     for (const one of answer.sessions ?? []) sessions[one.runId] = { name: one.name, port: one.port };

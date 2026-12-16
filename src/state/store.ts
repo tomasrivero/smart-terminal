@@ -177,6 +177,47 @@ export const DEFAULT_SETTINGS: Settings = {
   tellSessions: false,
 };
 
+/** A value of the kind its default is: what a saved or imported file may set. */
+export function sameKind(want: unknown, value: unknown): boolean {
+  if (value === undefined) return false;
+  if (want === null) return value === null || typeof value === 'string' || typeof value === 'number';
+  if (value === null) return false;
+  if (Array.isArray(want)) return Array.isArray(value);
+  if (typeof want === 'object') return typeof value === 'object' && !Array.isArray(value);
+  if (typeof want === 'number') return typeof value === 'number' && Number.isFinite(value);
+  return typeof want === typeof value;
+}
+
+/**
+ * The code style from a file — saved, or imported from a teammate — field by
+ * field against the defaults, and custom themes only when they have what a
+ * theme needs. A theme without an id, taken as it was, broke the window on
+ * every launch after.
+ */
+export function cleanCodeStyle(raw: unknown): Settings['codeStyle'] {
+  const base = DEFAULT_SETTINGS.codeStyle as unknown as Record<string, unknown>;
+  const out: Record<string, unknown> = { ...base };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out as unknown as Settings['codeStyle'];
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!(key in base)) {
+      out[key] = value;
+      continue;
+    }
+    if (!sameKind(base[key], value)) continue;
+    if (key === 'custom') {
+      out.custom = (value as unknown[]).filter(
+        (theme): theme is Record<string, unknown> =>
+          Boolean(theme) && typeof theme === 'object' && typeof (theme as { id?: unknown }).id === 'string' && typeof (theme as { name?: unknown }).name === 'string' &&
+          (theme as { tokens?: unknown }).tokens !== null && typeof ((theme as { tokens?: unknown }).tokens ?? {}) === 'object' &&
+          (theme as { editor?: unknown }).editor !== null && typeof ((theme as { editor?: unknown }).editor ?? {}) === 'object',
+      );
+      continue;
+    }
+    out[key] = value;
+  }
+  return out as unknown as Settings['codeStyle'];
+}
+
 /**
  * The file panel with this id, or null.
  *
@@ -1119,7 +1160,7 @@ export const useStore = create<State>((set, get) => ({
 
     const settings = { ...DEFAULT_SETTINGS, ...(saved.settings || {}) };
     // Nested, so a field added after the settings were saved still gets its default.
-    settings.codeStyle = { ...DEFAULT_SETTINGS.codeStyle, ...(saved.settings?.codeStyle || {}) };
+    settings.codeStyle = cleanCodeStyle(saved.settings?.codeStyle);
     const baseLayout = saved.layout ?? makeLeaf();
     const baseMinimized = (saved.minimized ?? []).filter((entry) => entry?.sessionId);
     // A panel is a tab with no session behind it, so it has to be put back before

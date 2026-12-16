@@ -1014,6 +1014,8 @@
     if ((el = $('clear'))) el.disabled = !(run && !live);
 
     wireHead(app, run);
+    // The head is drawn again with every change of the run: the window's own controls go back on it each time.
+    addDock();
   }
 
   function tab(id, label) {

@@ -59,6 +59,7 @@ import {
   useDeletedIn,
   useRowLook,
   useIsBuildProject,
+  useProjectMarker,
   runInFilesTerminal,
   registerEntryMenu,
 } from './LanguageViews';
@@ -961,6 +962,7 @@ function RootSection({ panelId, root, homedir }: { panelId: string; root: string
   const patch = useStore((s) => s.patchPanel);
   const short = root.startsWith(homedir) ? `~${root.slice(homedir.length)}` : root;
   const name = root.split('/').filter(Boolean).pop() ?? root;
+  const kind = useProjectMarker(root);
   const parent = (() => {
     const cut = root.replace(/\/+$/, '').lastIndexOf('/');
     if (cut <= 0) return root === '/' ? null : '/';
@@ -974,7 +976,7 @@ function RootSection({ panelId, root, homedir }: { panelId: string; root: string
       </div>
       <div
         className={`files-root-section${collapsed ? ' is-collapsed' : ''}`}
-        title={short}
+        title={kind ? `${short}\n${kind.label} project` : short}
         role="button"
         aria-expanded={!collapsed}
         tabIndex={0}
@@ -989,7 +991,9 @@ function RootSection({ panelId, root, homedir }: { panelId: string; root: string
         <svg className={`files-chevron${collapsed ? '' : ' is-open'}`} width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
           <path d="M4.5 2.5L8 6l-3.5 3.5" />
         </svg>
+        {kind?.icon && <CodeIcon spec={kind.icon} size={13} />}
         <span className="files-root-section-name">{name}</span>
+        {kind && <span className="files-root-kind" title={`${kind.label} project`}>{kind.label}</span>}
         <span className="files-root-section-actions" onClick={(event) => event.stopPropagation()}>
           <button
             className="files-root-action"

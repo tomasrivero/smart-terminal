@@ -8,6 +8,8 @@ import { CloseGlyph, MinusGlyph } from './icons';
 import { cutName, nameTip } from '../lib/labels';
 import { useNameMax } from '../lib/useNameMax';
 import { dockTool } from '../lib/toolDock';
+import { CodeIcon } from './CodeIcon';
+import { useProjectMarker } from './LanguageViews';
 
 /**
  * The tab a file panel wears.
@@ -40,6 +42,8 @@ export function PanelTab({
    * a dot on a tab is for.
    */
   const folder = panel?.kind === 'files' ? panel.root : '';
+  // What kind of project the folder is (Angular, Maven...), as its extensions recognise it.
+  const kind = useProjectMarker(folder);
   const unsaved = useStore((s) =>
     Object.entries(s.buffers).some(
       ([file, buffer]) =>
@@ -116,7 +120,7 @@ export function PanelTab({
             : view
               ? nameTip(view.title, view.root)
               : root
-                ? nameTip(name, root)
+                ? `${nameTip(name, root)}${kind ? `\n${kind.label} project` : ''}`
                 : 'No folder chosen yet'
       }
       // A folder tab moves like a session tab: the panes already know how to
@@ -139,6 +143,7 @@ export function PanelTab({
         setMenuAt({ x: event.clientX, y: event.clientY });
       }}
     >
+      {kind?.icon ? <CodeIcon spec={kind.icon} size={13} /> : (
       <svg width="13" height="13" viewBox="0 0 14 14" fill="none" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" style={{ stroke: 'var(--accent)' }}>
         {view ? (
           // The helm, when it is a cluster; the extension's blocks otherwise.
@@ -182,6 +187,7 @@ export function PanelTab({
           <path d="M1.6 3.4h3.4l1.1 1.4h6.3v6.2H1.6z" />
         )}
       </svg>
+      )}
       <span className="tab-title">{cutName(name, nameMax)}</span>
       {project && (
         <span className="tab-project" title={`Opened as a project from ${project.split('/').pop()}`}>

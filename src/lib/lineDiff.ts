@@ -222,3 +222,89 @@ export function revertChange(right: string, left: string, chunk: Chunk): { from:
   }
   return { from: length, to: length, insert: `\n${text}` };
 }
+
+/** Where each line starts in a text, plus the text's length at the end. */
+function lineStarts(text: string) {
+  const starts = [0];
+  for (let i = 0; i < text.length; i += 1) if (text.charCodeAt(i) === 10) starts.push(i + 1);
+  return starts;
+}
+
+export interface CharChange {
+  fromA: number;
+  toA: number;
+  fromB: number;
+  toB: number;
+}
+
+/**
+ * The differences as character ranges, for the editor's merge view: whole lines
+ * for lines added or removed, and inside a changed line only the words that
+ * changed — so "Highlight words" marks those and the line around them. Built
+ * from the same line chunks as everything else here, so what the view shows,
+ * what ignoring whitespace hides and what a checkbox leaves out of a commit are
+ * one and the same set of changes.
+ */
+export function charChanges(left: string, right: string, ignore: Ignore = 'none'): CharChange[] {
+  const a = left.split('\n');
+  const b = right.split('\n');
+  const sa = lineStarts(left);
+  const sb = lineStarts(right);
+  const startA = (i: number) => (i < sa.length ? sa[i] : left.length);
+  const startB = (i: number) => (i < sb.length ? sb[i] : right.length);
+  const out: CharChange[] = [];
+  for (const chunk of chunksOf(left, right, ignore)) {
+    const pairs = Math.min(chunk.aTo - chunk.aFrom, chunk.bTo - chunk.bFrom);
+    for (let i = 0; i < pairs; i += 1) {
+      const la = startA(chunk.aFrom + i);
+      const lb = startB(chunk.bFrom + i);
+      const { del, add } = wordChanges(a[chunk.aFrom + i], b[chunk.bFrom + i]);
+      // Word by word, matched up in order: a removal and an addition at the same place are one change.
+      const n = Math.max(del.length, add.length);
+      for (let k = 0; k < n; k += 1) {
+        const d = del[k];
+        const p = add[k];
+        const fromA = d ? la + d[0] : la + (del[k - 1]?.[1] ?? 0);
+        const toA = d ? la + d[1] : fromA;
+        const fromB = p ? lb + p[0] : lb + (add[k - 1]?.[1] ?? 0);
+        const toB = p ? lb + p[1] : fromB;
+        out.push({ fromA, toA, fromB, toB });
+      }
+      // Lines that differ only where the comparison ignores it still count as changed: the whole line.
+      if (!n) out.push({ fromA: la, toA: la + a[chunk.aFrom + i].length, fromB: lb, toB: lb + b[chunk.bFrom + i].length });
+    }
+    // The lines one side has more of, whole.
+    if (chunk.aTo - chunk.aFrom > pairs || chunk.bTo - chunk.bFrom > pairs) {
+      const fromA = startA(chunk.aFrom + pairs);
+      const fromB = startB(chunk.bFrom + pairs);
+      out.push({ fromA, toA: startA(chunk.aTo), fromB, toB: startB(chunk.bTo) });
+    }
+  }
+  // In order, and never overlapping, as the merge view wants them.
+  return out.sort((x, y) => x.fromA - y.fromA || x.fromB - y.fromB);
+}
+
+/**
+ * A change's name, kept while the file is edited elsewhere: where it is in
+ * HEAD (which does not move) and what the current version has there.
+ */
+export function chunkKey(chunk: Chunk, right: string): string {
+  return `${chunk.aFrom}-${chunk.aTo}|${right.split('\n').slice(chunk.bFrom, chunk.bTo).join('\n')}`;
+}
+
+/**
+ * What goes into a commit when some changes are left out: the current version
+ * with each change whose key is in `excluded` put back as HEAD has it.
+ */
+export function partialText(left: string, right: string, excluded: readonly string[]): string {
+  if (!excluded.length) return right;
+  const skip = new Set(excluded);
+  let text = right;
+  // Last first, so the earlier changes' places do not move.
+  for (const chunk of [...chunksOf(left, right)].reverse()) {
+    if (!skip.has(chunkKey(chunk, right))) continue;
+    const change = revertChange(text, left, chunk);
+    text = text.slice(0, change.from) + change.insert + text.slice(change.to);
+  }
+  return text;
+}

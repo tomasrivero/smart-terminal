@@ -2815,6 +2815,7 @@ function registerIpc() {
     head: (root) => git.head(root),
     diff: (root, options) => git.diff(root, options ?? {}),
     'show-file': (root, options) => git.showFile(root, options ?? {}),
+    'stage-content': (root, options) => git.stageContent(root, options ?? {}),
     stage: (root, { paths }) => git.stage(root, paths),
     unstage: (root, { paths }) => git.unstage(root, paths),
     commit: (root, { message, amend, expect }) => git.commit(root, message, { amend, expect: typeof expect === 'string' ? expect : null }),

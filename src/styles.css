@@ -5629,44 +5629,46 @@ body.is-row-resizing { cursor: row-resize; user-select: none; }
 .dt-choice select { appearance: none; height: 24px; padding: 0 24px 0 9px; border-radius: 5px; border: 1px solid var(--border-strong, var(--border)); background: var(--bg-panel); color: var(--text); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .dt-choice select:hover { border-color: var(--text-faint); }
 .dt-choice svg { position: absolute; right: 8px; pointer-events: none; color: var(--text-dim); }
-.dt-titles { display: grid; grid-template-columns: 1fr 112px 1fr; align-items: center; height: 26px; border-bottom: 1px solid var(--border); flex: none; font-size: var(--fs-sm); }
+.dt-titles { display: grid; grid-template-columns: calc(var(--dt-split, 50%) - 15px) 30px 1fr; align-items: center; height: 26px; border-bottom: 1px solid var(--border); flex: none; font-size: var(--fs-sm); }
 .dt-title { display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; color: var(--text-dim); min-width: 0; white-space: nowrap; overflow: hidden; }
 .dt-title b { color: var(--text); font-weight: 600; }
 .dt-title.is-right { grid-column: 3; color: var(--text); }
-.dt-body { position: relative; display: grid; grid-template-columns: 1fr 112px 1fr; flex: 1; min-height: 0; }
-.dt.is-unified .dt-body { grid-template-columns: 52px 1fr; }
-.dt-side { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
-.dt-side .cm-editor { height: 100%; }
-.dt-side .cm-gutters { display: none; }
-.dt-middle, .dt-numbers { position: relative; overflow: hidden; background: var(--code-gutter, var(--code-bg, var(--bg))); border-left: 1px solid var(--border); border-right: 1px solid var(--border); font-family: var(--editor-font, ui-monospace, monospace); font-size: calc(var(--editor-size, 12.5px) * 0.92); }
-.dt-bands { position: absolute; inset: 0; pointer-events: none; }
-.dt-band.is-add { fill: var(--dt-add-band); stroke: var(--dt-add-edge); stroke-width: 0.8; }
-.dt-band.is-change { fill: var(--dt-change-band); stroke: var(--dt-change-edge); stroke-width: 0.8; }
-.dt-band.is-del { fill: var(--dt-del-band); stroke: var(--dt-del-edge); stroke-width: 0.8; }
-.dt-band.is-current { stroke-width: 1.4; }
-.dt-n { position: absolute; width: 34px; text-align: right; color: var(--code-line-number, var(--text-faint)); pointer-events: none; }
-.dt-n.is-left { left: 8px; }
-.dt-n.is-right { right: 8px; }
-.dt-numbers .dt-n { right: 10px; }
-.dt-n.is-on { color: var(--text-dim); }
-.dt-take { position: absolute; left: 2px; width: 20px; height: 20px; transform: translateY(-1px); display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; color: var(--text-dim); z-index: 1; }
-.dt-take:hover { color: var(--text); background: var(--bg-hover); }
+.dt-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.dt-body[hidden] { display: none; }
+.dt-body > .cm-mergeView, .dt-body > .cm-editor { flex: 1; min-height: 0; height: 100%; }
+.dt-body .cm-mergeView { overflow-y: auto; }
+.dt-body .cm-mergeViewEditor { min-width: 0; }
+/* The merge view's own tints give way to IntelliJ's colours, painted per kind of change. */
+.dt-body .cm-changedLine, .dt-body .cm-inlineChangedLine, .dt-body .cm-merge-a .cm-changedLine { background: transparent !important; }
+.dt.hl-words .cm-merge-a .cm-changedText, .dt.hl-words .cm-deletedChunk .cm-deletedText { background: var(--dt-del-strong) !important; text-decoration: none; }
+.dt.hl-words .cm-merge-b .cm-changedText, .dt.hl-words .cm-merge-b .cm-insertedText { background: var(--dt-change-strong) !important; text-decoration: none; }
+.dt-body .cm-merge-revert { width: 30px; background: var(--code-gutter, var(--code-bg, var(--bg))); border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+.dt-body .cm-merge-revert button, .dt-take { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 20px; padding: 0; border: none; border-radius: 4px; background: transparent; color: var(--text-dim); cursor: pointer; }
+.dt-body .cm-merge-revert button:hover, .dt-take:hover { color: var(--text); background: var(--bg-hover); }
+.dt-body .cm-deletedChunk { background: var(--dt-del); }
+.dt-body .cm-collapsedLines { color: var(--text-faint); background: color-mix(in srgb, var(--text) 5%, transparent); font-family: var(--font-ui, inherit); font-size: var(--fs-sm); padding: 2px 12px; }
+.dt-body .cm-collapsedLines:hover { color: var(--text); }
+.dt-body .cm-chunkButtons button { font: inherit; font-size: 11px; border-radius: 4px; padding: 0 6px; }
+/* The checkboxes: a change in the next commit, or left out of it. */
+.dt-ticks .cm-gutterElement { width: 20px; display: flex; align-items: center; justify-content: center; }
+.dt-tick { width: 12px; height: 12px; border-radius: 3px; border: 1.5px solid var(--text-dim); cursor: pointer; box-sizing: border-box; }
+.dt-tick:hover { border-color: var(--text); }
+.dt-tick.is-on { background: var(--accent); border-color: var(--accent); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-4.8' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-size: 100%; }
 .dt-line.is-add { background: var(--dt-add); }
 .dt-line.is-change { background: var(--dt-change); }
 .dt-line.is-del { background: var(--dt-del); }
-.dt-line-quiet { box-shadow: inset 3px 0 0 var(--dt-change-edge); }
-.dt-line-quiet.is-add { box-shadow: inset 3px 0 0 var(--dt-add-edge); }
-.dt-line-quiet.is-del { box-shadow: inset 3px 0 0 var(--dt-del-edge); }
-.dt-word.is-add { background: var(--dt-add-strong); border-radius: 2px; }
-.dt-word.is-del { background: var(--dt-del-strong); border-radius: 2px; }
-.dt-gap-above { box-shadow: inset 0 1px 0 var(--dt-change-edge); }
-.dt-gap-above.is-add { box-shadow: inset 0 1px 0 var(--dt-add-edge); }
-.dt-gap-above.is-del { box-shadow: inset 0 1px 0 var(--dt-del-edge); }
-.dt-gap-below { box-shadow: inset 0 -1px 0 var(--dt-change-edge); }
-.dt-gap-below.is-add { box-shadow: inset 0 -1px 0 var(--dt-add-edge); }
-.dt-gap-below.is-del { box-shadow: inset 0 -1px 0 var(--dt-del-edge); }
-.dt-fold { padding: 2px 12px; color: var(--text-faint); font-family: var(--font-ui, inherit); font-size: var(--fs-sm); background: color-mix(in srgb, var(--text) 4%, transparent); border-top: 1px dashed var(--border); border-bottom: 1px dashed var(--border); cursor: pointer; }
-.dt-fold:hover { color: var(--text); }
-.dt-gone { background: var(--dt-del); }
-.dt-gone-line { padding: 0 2px 0 6px; color: var(--text-dim); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--text) 30%, transparent); white-space: pre; }
 .file-tab.is-diff .file-tab-icon { flex: none; color: var(--accent); margin-right: 5px; }
+
+.cv-partial { margin-left: 6px; padding: 0 5px; border-radius: 4px; font-size: 10.5px; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); flex: none; }
+/* A line added or removed whole is its line's colour alone; the word marks are for lines that changed. */
+.dt-body .dt-line.is-add .cm-changedText, .dt-body .dt-line.is-del .cm-changedText { background: transparent !important; }
+.dt-body .cm-line.dt-line.is-add { background: var(--dt-add) !important; }
+.dt-body .cm-line.dt-line.is-change { background: var(--dt-change) !important; }
+.dt-body .cm-line.dt-line.is-del { background: var(--dt-del) !important; }
+/* The two sides share the width as the middle was dragged. */
+.dt-body .cm-mergeViewEditors { display: flex; }
+.dt-body .cm-mergeViewEditor:first-child { flex: 0 0 calc(var(--dt-split, 50%) - 15px); max-width: calc(var(--dt-split, 50%) - 15px); }
+.dt-body .cm-mergeViewEditor:last-child { flex: 1 1 0; }
+.dt-body .cm-merge-revert { cursor: col-resize; flex: none; }
+.dt-body .cm-merge-revert:hover { background: color-mix(in srgb, var(--accent) 10%, var(--code-gutter, var(--bg))); }
+body.is-col-resizing { cursor: col-resize; user-select: none; }

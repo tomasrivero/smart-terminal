@@ -249,6 +249,33 @@
   .card .top b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .card .at { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .card.add { align-items: center; justify-content: center; border-style: dashed; color: var(--text-dim); min-height: 70px; }
+  .home-head { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 18px; }
+  .home-logo { display: grid; place-items: center; width: 42px; height: 42px; flex: none; border-radius: 10px; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border)); }
+  .home-head .lead { margin-bottom: 0; }
+  .home-label { margin: 20px 0 8px; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-faint); }
+  .url-box { display: flex; flex-direction: column; gap: 6px; max-width: 640px; }
+  .url-row { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; border: 1px solid var(--border-strong); border-radius: calc(var(--radius, 8px) + 2px); background: var(--bg-input, var(--bg-panel)); }
+  .url-row:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+  .url-ico { flex: none; color: var(--text-faint); }
+  .url-input { flex: 1; min-width: 0; border: 0 !important; background: transparent !important; box-shadow: none !important; outline: none; font-family: ui-monospace, Menlo, monospace; }
+  .url-note { font-size: 0.875rem; padding-left: 2px; }
+  .card.engine-card { font: inherit; color: inherit; text-align: left; gap: 7px; transition: border-color 120ms, transform 120ms, background 120ms; }
+  .card.engine-card:hover { transform: translateY(-1px); background: var(--bg-elevated); }
+  .card.engine-card.is-postgres:hover { border-color: color-mix(in srgb, var(--info, #5aa2e0) 60%, var(--border)); }
+  .card.engine-card.is-mysql:hover { border-color: color-mix(in srgb, var(--warn, #d9a441) 60%, var(--border)); }
+  .card.engine-card.is-sqlite:hover { border-color: color-mix(in srgb, var(--violet, #a78bfa) 60%, var(--border)); }
+  .card .hint { line-height: 1.5; font-size: 0.9rem; }
+  .eng.big { font-size: 10.5px; line-height: 20px; padding: 0 6px; border-radius: 5px; }
+  .card.conn-card:hover { background: var(--bg-elevated); }
+  .card-foot { display: flex; justify-content: space-between; align-items: center; }
+  .side-logo { color: var(--accent); flex: none; }
+  .icon-only { display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--text-dim); cursor: pointer; }
+  .icon-only:hover { color: var(--text); background: var(--bg-elevated); border-color: var(--border); }
+  .side-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 32px 16px; }
+  .side-empty .db-glyph { color: var(--text-faint); margin-bottom: 2px; }
+  .side-empty b { color: var(--text-dim); font-weight: 600; }
+  .side-empty span { font-size: 0.9rem; }
+  .side-empty .btn { margin-top: 6px; }
   .menu { position: fixed; z-index: 40; min-width: 190px; padding: 4px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--bg-elevated); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.4); max-height: 80vh; overflow: auto; }
   .menu button { display: block; width: 100%; text-align: left; padding: 4px 10px; border-radius: calc(var(--radius, 8px) - 3px); white-space: nowrap; }
   .menu button:hover { background: var(--accent-soft); }
@@ -275,7 +302,7 @@
 
 <div id="app">
   <aside id="side">
-    <div class="side-head"><b>Databases</b><span class="spacer"></span><button class="btn" id="add" title="Add a connection">+ Connection</button></div>
+    <div class="side-head"><svg class="side-logo" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><ellipse cx="8" cy="3.8" rx="5.2" ry="2"/><path d="M2.8 3.8v8.4c0 1.1 2.3 2 5.2 2s5.2-.9 5.2-2V3.8M2.8 8c0 1.1 2.3 2 5.2 2s5.2-.9 5.2-2"/></svg><b>Databases</b><span class="spacer"></span><button class="icon-only" id="add" title="Add a connection" aria-label="Add a connection"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg></button></div>
     <div class="side-filter"><input type="text" id="filter" placeholder="Filter what is listed" spellcheck="false"></div>
     <div id="tree"></div>
   </aside>
@@ -2019,7 +2046,11 @@
   function drawTree() {
     var box = clear($('tree'));
     if (!state.connections.length) {
-      box.appendChild(h('div', { class: 'empty', text: 'No connections yet. Add one to see its tables here.' }));
+      box.appendChild(h('div', { class: 'empty side-empty' },
+        dbGlyph(28),
+        h('b', { text: 'No connections yet' }),
+        h('span', { text: 'Add one and its databases, schemas and tables are listed here.' }),
+        h('button', { class: 'btn primary', text: 'Add a connection', onclick: function () { openForm(null); } })));
       return;
     }
     state.connections.forEach(function (conn) {
@@ -2478,24 +2509,67 @@
     show(tab.id);
   }
 
+  /** The drawing a database is: a cylinder, in the panel's ink. */
+  function dbGlyph(size) {
+    return sv('svg', { class: 'db-glyph', width: size, height: size, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.2, 'stroke-linecap': 'round' },
+      sv('ellipse', { cx: 8, cy: 3.8, rx: 5.2, ry: 2 }),
+      sv('path', { d: 'M2.8 3.8v8.4c0 1.1 2.3 2 5.2 2s5.2-.9 5.2-2V3.8M2.8 8c0 1.1 2.3 2 5.2 2s5.2-.9 5.2-2' }));
+  }
+
+  /** What each engine card says under its name. */
+  var ENGINE_HINTS = {
+    postgres: 'Host, port 5432, a user and a database. SSH tunnel and SSL if it needs them.',
+    mysql: 'MySQL or MariaDB on port 3306: a host, a user and a database.',
+    sqlite: 'A .sqlite or .db file on this computer. Nothing to log into.'
+  };
+
   function drawHome(tab) {
     var box = clear(tab.el);
     var page = h('div', { class: 'home' });
-    page.appendChild(h('h2', { text: 'Databases' }));
-    page.appendChild(h('p', { class: 'lead', text: state.connections.length
-      ? 'Open a connection to browse it, or start a query. Passwords are kept by the app, encrypted, and never reach this panel.'
-      : 'Connect to PostgreSQL, MySQL or MariaDB, or open a SQLite file. Paste a URL like postgres://user:password@host:5432/database and the form fills itself in.' }));
-    var cards = h('div', { class: 'cards' });
-    state.connections.forEach(function (conn) {
-      cards.appendChild(h('div', { class: 'card', onclick: function () { state.open['c:' + conn.id] = true; drawTree(); openQuery(conn, conn.engine === 'sqlite' ? 'main' : conn.database, ''); } },
-        h('div', { class: 'top' }, h('span', { class: 'eng ' + conn.engine, text: ENGINES[conn.engine].short }), h('b', { text: conn.name }), h('span', { class: 'spacer' }),
-          conn.production ? h('span', { class: 'tag prod', text: 'PROD' }) : null, conn.readOnly ? h('span', { class: 'tag ro', text: 'read-only' }) : null),
-        h('div', { class: 'at mono', text: conn.engine === 'sqlite' ? conn.file : (conn.user ? conn.user + '@' : '') + conn.host + ':' + conn.port + (conn.database ? '/' + conn.database : '') }),
-        h('div', {}, h('span', { class: 'link', text: 'Edit', onclick: function (event) { event.stopPropagation(); openForm(conn); } }))
-      ));
+    var none = !state.connections.length;
+    page.appendChild(h('div', { class: 'home-head' }, h('span', { class: 'home-logo' }, dbGlyph(22)),
+      h('div', {}, h('h2', { text: none ? 'Connect a database' : 'Databases' }),
+        h('p', { class: 'lead', text: none
+          ? 'PostgreSQL, MySQL, MariaDB or SQLite: browse its tables, edit rows, run SQL and see what the server is doing.'
+          : 'Open a connection to browse it, or start a query.' }))));
+
+    // A URL is the quickest way in: pasted here, it opens the form already filled.
+    var url = h('input', { type: 'text', class: 'url-input', spellcheck: 'false', placeholder: 'postgres://user:password@host:5432/database' });
+    var urlNote = h('span', { class: 'url-note faint', text: 'A mysql:// URL works too. The password goes to the app, encrypted, never to this panel.' });
+    var fromUrl = function () {
+      var text = url.value.trim();
+      if (!text) { url.focus(); return; }
+      call('parseUrl', { text: text }).then(function (data) { openForm(null, false, data.connection); }, function (error) { urlNote.textContent = error.message; urlNote.className = 'url-note bad'; });
+    };
+    url.addEventListener('keydown', function (event) { if (event.key === 'Enter') fromUrl(); });
+    page.appendChild(h('div', { class: 'url-box' },
+      h('div', { class: 'url-row' }, sv('svg', { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.4, 'stroke-linecap': 'round', class: 'url-ico' }, sv('path', { d: 'M6.8 9.2a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8M9.2 6.8a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8' })), url,
+        h('button', { class: 'btn primary', text: 'Continue', onclick: fromUrl })),
+      urlNote));
+
+    if (!none) {
+      page.appendChild(h('div', { class: 'home-label', text: 'Your connections' }));
+      var cards = h('div', { class: 'cards' });
+      state.connections.forEach(function (conn) {
+        cards.appendChild(h('div', { class: 'card conn-card', title: 'Open a query on ' + conn.name, onclick: function () { state.open['c:' + conn.id] = true; drawTree(); openQuery(conn, conn.engine === 'sqlite' ? 'main' : conn.database, ''); } },
+          h('div', { class: 'top' }, h('span', { class: 'eng ' + conn.engine, text: ENGINES[conn.engine].short }), h('b', { text: conn.name }), h('span', { class: 'spacer' }),
+            conn.production ? h('span', { class: 'tag prod', text: 'PROD' }) : null, conn.readOnly ? h('span', { class: 'tag ro', text: 'read-only' }) : null),
+          h('div', { class: 'at mono', text: conn.engine === 'sqlite' ? conn.file : (conn.user ? conn.user + '@' : '') + conn.host + ':' + conn.port + (conn.database ? '/' + conn.database : '') }),
+          h('div', { class: 'card-foot' }, h('span', { class: 'link', text: 'Edit', onclick: function (event) { event.stopPropagation(); openForm(conn); } }), h('span', { class: 'faint', text: 'Open query →' }))
+        ));
+      });
+      page.appendChild(cards);
+    }
+
+    page.appendChild(h('div', { class: 'home-label', text: none ? 'Or pick what it is' : 'Add another' }));
+    var engines = h('div', { class: 'cards engines' });
+    Object.keys(ENGINES).forEach(function (engine) {
+      engines.appendChild(h('button', { class: 'card engine-card is-' + engine, onclick: function () { openForm(null, false, { engine: engine }); } },
+        h('div', { class: 'top' }, h('span', { class: 'eng big ' + engine, text: ENGINES[engine].short }), h('b', { text: ENGINES[engine].label }), h('span', { class: 'spacer' }),
+          ENGINES[engine].port ? h('span', { class: 'faint mono', text: ':' + ENGINES[engine].port }) : null),
+        h('div', { class: 'dim hint', text: ENGINE_HINTS[engine] })));
     });
-    cards.appendChild(h('div', { class: 'card add', text: '+ Add a connection', onclick: function () { openForm(null); } }));
-    page.appendChild(cards);
+    page.appendChild(engines);
     box.appendChild(h('div', { class: 'scroll' }, page));
   }
 
@@ -5284,10 +5358,10 @@
 
   // ───────────────────────────────────────────────────── the connection form ──
 
-  function openForm(conn, copying) {
+  function openForm(conn, copying, preset) {
     var form = conn
       ? { copyOf: conn.copyOf, id: conn.id || undefined, engine: conn.engine, name: conn.name, host: conn.host, port: conn.port, user: conn.user, database: conn.database, file: conn.file, ssl: conn.ssl, sshHost: conn.sshHost || '', sshPort: conn.sshPort || '', sshUser: conn.sshUser || '', sshKey: conn.sshKey || '', readOnly: conn.readOnly, production: conn.production, password: '', hasPassword: conn.hasPassword }
-      : { engine: 'postgres', name: '', host: 'localhost', port: '', user: '', database: '', file: '', ssl: 'off', sshHost: '', sshPort: '', sshUser: '', sshKey: '', readOnly: false, production: false, password: '', hasPassword: false };
+      : Object.assign({ engine: 'postgres', name: '', host: 'localhost', port: '', user: '', database: '', file: '', ssl: 'off', sshHost: '', sshPort: '', sshUser: '', sshKey: '', readOnly: false, production: false, password: '', hasPassword: false }, preset || {});
     var veil = h('div', { id: 'veil', onmousedown: function (event) { if (event.target === veil) veil.remove(); } });
     var result = { text: '', bad: false };
     var busy = false;

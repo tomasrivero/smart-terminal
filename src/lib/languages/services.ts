@@ -20,13 +20,55 @@ export function servicesAvailable(): boolean {
   return Boolean(servicesView());
 }
 
-/** Open the folder's Services under the files panel, or bring it forward. Null on success, else why not. */
+/** The Databases extension's view, when it is installed and on. */
+function databasesView() {
+  return useStore.getState().extensions.panels.find((panel) => panel.from === 'databases' && !panel.error) ?? null;
+}
+
+export function databasesAvailable(): boolean {
+  return Boolean(databasesView());
+}
+
+/** Open the Services window under the files panel, or bring it forward. Null on success, else why not. */
 export function openServices(filesPanelId: string): string | null {
+  const view = servicesView();
+  if (!view) return 'Install the Spring Boot extension to run services from here.';
+  return openFolderView(filesPanelId, view.id);
+}
+
+/**
+ * The folder's Database window, as IntelliJ's: the Databases extension docked
+ * at the foot of the folder. Its button in the activity bar still opens it
+ * anywhere else; this one belongs to the folder.
+ */
+export function openDatabases(filesPanelId: string): string | null {
+  const view = databasesView();
+  if (!view) return 'Install the Databases extension to browse databases from here.';
+  return openFolderView(filesPanelId, view.id);
+}
+
+/** The JavaScript extension's view: Angular, npm and Node applications, the frontend's Services. */
+function javascriptView() {
+  return useStore.getState().extensions.panels.find((panel) => panel.from === 'javascript' && !panel.error) ?? null;
+}
+
+export function javascriptAvailable(): boolean {
+  return Boolean(javascriptView());
+}
+
+/** The folder's JavaScript window: its Angular, npm and Node applications, docked at its foot. */
+export function openJavaScript(filesPanelId: string): string | null {
+  const view = javascriptView();
+  if (!view) return 'Install the JavaScript extension to run Angular, npm and Node applications from here.';
+  return openFolderView(filesPanelId, view.id);
+}
+
+/** An extension's view opened for a folder, docked under it, or brought forward where it already is. */
+function openFolderView(filesPanelId: string, viewId: string): string | null {
   const store = useStore.getState();
   const files = asFilePanel(store.panels[filesPanelId]);
   const root = files?.root ?? null;
-  const view = servicesView();
-  if (!view) return 'Install the Spring Boot extension to run services from here.';
+  const view = { id: viewId };
   if (!root) return 'Open a folder first.';
   const existing = Object.values(store.panels).find((panel) => panel.kind === 'extension' && panel.viewId === view.id && panel.root === root);
   // Docked in the folder: brought to the front of its strip.

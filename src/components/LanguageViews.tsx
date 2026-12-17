@@ -1,6 +1,7 @@
 import { showBuild } from '../lib/toolDock';
 import { rememberBuild, useModuleBuild } from '../lib/buildStatus';
 import { BuildMark } from './BuildMark';
+import { treeMetrics } from '../lib/looks';
 import { FileIcon } from '../lib/fileIcons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Popover } from './Popover';
@@ -397,7 +398,10 @@ interface ViewNode {
   children: ViewNode[] | null;
 }
 
-const ROW_HEIGHT = 22;
+/** A row's height, in pixels: the one the tree's density and size settings give (see treeMetrics). */
+function useRowHeight() {
+  return useStore((s) => treeMetrics(s.settings).rowPx);
+}
 
 /** `/ws/build` and `../api` as `/ws/api`. */
 function joinPath(root: string, rel: string): string {
@@ -417,6 +421,7 @@ function joinPath(root: string, rel: string): string {
  * from a bounded walk the main process did; nothing here knows what a package is.
  */
 export function ContributedView({ panelId, viewId }: { panelId: string; viewId: string }) {
+  const ROW_HEIGHT = useRowHeight();
   const root = useStore((s) => asFilePanel(s.panels[panelId])?.root ?? '');
   const workbench = useStore((s) => s.extensions.workbench);
   const languageConfig = useStore((s) => s.settings.languageConfig);
@@ -605,6 +610,7 @@ export function ContributedView({ panelId, viewId }: { panelId: string; viewId: 
             node={node}
             depth={depth}
             top={(first + i) * ROW_HEIGHT}
+            rowHeight={ROW_HEIGHT}
             open={open.has(node.id)}
             selected={Boolean(node.path && node.path === activePath)}
             workbench={workbench}
@@ -622,6 +628,7 @@ function ViewRow({
   node,
   depth,
   top,
+  rowHeight,
   open,
   selected,
   workbench,
@@ -632,6 +639,7 @@ function ViewRow({
   node: ViewNode;
   depth: number;
   top: number;
+  rowHeight: number;
   open: boolean;
   selected: boolean;
   workbench: WorkbenchContributions | undefined;
@@ -651,10 +659,15 @@ function ViewRow({
   const hasChildren = Boolean(node.children && node.children.length);
   // The module's newest build, beside its name: as IntelliJ's Build window tells it, without having to look there.
   const moduleBuild = useModuleBuild(node.isDirectory || node.children ? node.path : null);
+  // A module, as IntelliJ's Project view shows one: in bold when asked, and its folder beside it when asked.
+  const isModule = node.id.startsWith('module:');
+  const showPath = useStore((s) => s.settings.tree?.showPath ?? false);
+  const home = useStore((s) => s.homedir);
+  const where = isModule && showPath && node.path ? (home && node.path.startsWith(home) ? `~${node.path.slice(home.length)}` : node.path) : null;
   return (
     <div
-      className={`files-row is-view-row${selected ? ' is-open' : ''}`}
-      style={{ position: 'absolute', top, left: 0, right: 0, height: ROW_HEIGHT, paddingLeft: 6 + depth * 12 }}
+      className={`files-row is-view-row${selected ? ' is-open' : ''}${isModule ? ' is-module' : ''}`}
+      style={{ position: 'absolute', top, left: 0, right: 0, height: rowHeight, paddingLeft: 6 + depth * 12 }}
       title={look?.tooltip ?? node.path ?? node.label}
       onClick={() => (node.children ? onToggle() : onOpen())}
       onContextMenu={(event) => {
@@ -680,6 +693,7 @@ function ViewRow({
       <span className={`files-name${!node.children && node.path ? ' is-file' : ''}`}>{look?.label ?? node.label}</span>
       {(node.isDirectory || node.children) && <BuildMark task={moduleBuild} />}
       {node.detail && <span className="files-hint">{node.detail}</span>}
+      {where && <span className="files-hint files-where">{where}</span>}
       {look && (look.errors ?? 0) > 0 && <span className="files-errors" title="Errors in this file">{look.errors}</span>}
     </div>
   );

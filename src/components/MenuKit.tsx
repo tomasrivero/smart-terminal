@@ -13,6 +13,12 @@ import { createPortal } from 'react-dom';
 
 /** Outline icons, 16×16, stroked in the row's colour unless they carry their own. */
 const PATHS: Record<string, ReactNode> = {
+  database: (
+    <>
+      <ellipse cx="8" cy="3.8" rx="5" ry="1.9" />
+      <path d="M3 3.8v8.4c0 1 2.2 1.9 5 1.9s5-.9 5-1.9V3.8M3 8c0 1 2.2 1.9 5 1.9S13 9 13 8" />
+    </>
+  ),
   new: <path d="M8 3v10M3 8h10" />,
   file: <path d="M4 1.8h5.2L12.5 5v9.2h-8.5zM9 2v3.3h3.3" />,
   folder: <path d="M1.8 4.2h4.4l1.4 1.5h6.6v7.6H1.8z" />,

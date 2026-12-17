@@ -406,6 +406,32 @@ const PF_WRITE = [
 ] as const;
 /** A terminal with the cloud's own sign-in in it, for a forward whose session ran out. The app writes the line. */
 const PF_APP = ['signIn'] as const;
+/**
+ * Docker, for the Services window. Reading is the containers, the compose
+ * projects, images, networks, volumes and a container's log. Changing is
+ * starting, stopping and removing them, which the panel asks about first
+ * where it cannot be taken back (remove, down, prune). `shell` is the app's
+ * door: a terminal running `docker exec`, the line written by the app.
+ */
+/**
+ * JavaScript and TypeScript applications of the panel's folder: Angular apps,
+ * npm scripts, Node servers. Starting and stopping are the person's own
+ * processes, like Spring Boot's Run, and do not stop to ask.
+ */
+const JS_READ = ['discover', 'configs', 'runs', 'output'] as const;
+const JS_WRITE = ['saveConfig', 'start', 'stop', 'forget'] as const;
+const JS_VERBS = new Map<string, Channel>([
+  ...[...JS_READ, ...JS_WRITE].map((name) => [name, 'js'] as [string, Channel]),
+  ['shell', 'app'],
+]);
+
+const DOCKER_READ = ['overview', 'images', 'networks', 'volumes', 'inspect', 'logs'] as const;
+const DOCKER_WRITE = ['containerAction', 'composeAction', 'removeImage', 'removeVolume', 'removeNetwork', 'prune'] as const;
+const DOCKER_VERBS = new Map<string, Channel>([
+  ...[...DOCKER_READ, ...DOCKER_WRITE].map((name) => [name, 'docker'] as [string, Channel]),
+  ['shell', 'app'],
+]);
+
 const PF_VERBS = new Map<string, Channel>([
   ...[...PF_READ, ...PF_WRITE].map((name) => [name, 'pf'] as [string, Channel]),
   ...PF_APP.map((name) => [name, 'app'] as [string, Channel]),
@@ -434,7 +460,7 @@ const ORG_VERBS = new Map<string, Channel>(
   ['overview', 'providers', 'loginPassword', 'loginProvider', 'cancelSignIn', 'logout', 'pause', 'sendNow', 'stats', 'openWeb', 'addPrivateFolder', 'removePrivateFolder', 'allowWeb', 'disconnectWeb', 'acceptNotice', 'activity', 'team', 'chatHistory', 'chat', 'decideAgentMessage', 'trustPeer', 'reviewWeek', 'resolveWeek', 'loadWeek'].map((name) => [name, 'org'] as [string, Channel]),
 );
 
-export type Channel = 'git' | 'kube' | 'kube-stream' | 'app' | 'helm' | 'spring' | 'build' | 'review' | 'teams' | 'jenkins' | 'remote' | 'timelogbook' | 'kubrik' | 'db' | 'pf' | 'org';
+export type Channel = 'git' | 'kube' | 'kube-stream' | 'app' | 'helm' | 'spring' | 'build' | 'review' | 'teams' | 'jenkins' | 'remote' | 'timelogbook' | 'kubrik' | 'db' | 'pf' | 'docker' | 'js' | 'org';
 
 /**
  * Which door a call goes through, or none.
@@ -459,6 +485,8 @@ export function route(name: string): Channel | null {
   if (name.startsWith('kubrik.')) return KUBRIK_VERBS.get(name.slice(7)) ?? null;
   if (name.startsWith('db.')) return DB_VERBS.get(name.slice(3)) ?? null;
   if (name.startsWith('pf.')) return PF_VERBS.get(name.slice(3)) ?? null;
+  if (name.startsWith('docker.')) return DOCKER_VERBS.get(name.slice(7)) ?? null;
+  if (name.startsWith('js.')) return JS_VERBS.get(name.slice(3)) ?? null;
   if (name.startsWith('org.')) return ORG_VERBS.get(name.slice(4)) ?? null;
   return null;
 }
@@ -490,6 +518,9 @@ export const PERMISSIONS: Record<string, string> = {
   'db.write': 'Run SQL on your databases, change rows, and change the connections this app knows',
   'pf.read': 'See the port forwards you saved, and which are running',
   'pf.write': 'Start, stop, add and remove port forwards into your clusters',
+  'docker.read': 'See your Docker containers, compose projects, images, networks and volumes, and read container logs',
+  'docker.write': 'Start, stop, restart and remove containers and compose projects, and remove images, networks and volumes',
+  js: 'Run and stop the JavaScript and TypeScript applications in its folder',
   terminal: 'Open terminals and Claude sessions about what it shows',
 };
 
@@ -517,6 +548,8 @@ export function permissionFor(name: string): string | null {
   if (channel === 'remote') return null;
   if (channel === 'db') return (DB_READ as readonly string[]).includes(name.slice(3)) ? 'db.read' : 'db.write';
   if (channel === 'pf') return (PF_READ as readonly string[]).includes(name.slice(3)) ? 'pf.read' : 'pf.write';
+  if (channel === 'js') return 'js';
+  if (channel === 'docker') return (DOCKER_READ as readonly string[]).includes(name.slice(7)) ? 'docker.read' : 'docker.write';
   return channel;
 }
 

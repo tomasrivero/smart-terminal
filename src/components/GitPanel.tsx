@@ -78,6 +78,9 @@ export function GitPanel({ panelId, actions }: { panelId: string; actions?: Reac
         {actions && <span className="tool-head-actions">{actions}</span>}
       </div>
 
+      {/* Everything under the tabs scrolls as one when it does not fit: a merge's proposal and its
+          buttons can be taller than a docked panel, and nothing in them may end up out of reach. */}
+      <div className="git-scroll">
       {repo?.notice && <UpdateNotice notice={repo.notice} root={root} panelId={panelId} />}
       {repo?.busy && (
         <div className="git-notice is-busy">
@@ -90,7 +93,7 @@ export function GitPanel({ panelId, actions }: { panelId: string; actions?: Reac
           <span className="file-bar-dot" />
           {/* Whole, and selectable: a rejected push or a conflict is several lines
               that say what to do, and one cut-off line said nothing. */}
-          <span className="file-bar-text">{repo.error}</span>
+          <span className="file-bar-text git-error-text">{tidyGitError(repo.error)}</span>
           <button
             className="link-btn"
             onClick={() =>
@@ -107,6 +110,7 @@ export function GitPanel({ panelId, actions }: { panelId: string; actions?: Reac
       {panel.gitView === 'changes' && <Changes panelId={panelId} />}
       {panel.gitView === 'history' && <History panelId={panelId} />}
       {panel.gitView === 'branches' && <Branches panelId={panelId} />}
+      </div>
     </div>
   );
 }
@@ -230,6 +234,30 @@ function BranchMenu({
   anchorEl: HTMLElement | null;
   onClose(): void;
 }) {
+  return (
+    <Popover anchorEl={anchorEl} onClose={onClose}>
+      <BranchMenuBody panelId={panelId} root={root} onClose={onClose} />
+    </Popover>
+  );
+}
+
+/**
+ * One repository's branches and what can be done to them: the Git panel's
+ * branch chip, and a repository of a project picked in the project's branch
+ * widget. There, `elsewhere` leaves out what opens this panel's own Branches
+ * page — that page is about another repository.
+ */
+export function BranchMenuBody({
+  panelId,
+  root,
+  onClose,
+  elsewhere = false,
+}: {
+  panelId: string;
+  root: string;
+  onClose(): void;
+  elsewhere?: boolean;
+}) {
   const repo = useStore((s) => s.repos[root]);
   const gitDo = useStore((s) => s.gitDo);
   const setGitView = useStore((s) => s.setGitView);
@@ -243,7 +271,7 @@ function BranchMenu({
   };
 
   return (
-    <Popover anchorEl={anchorEl} onClose={onClose}>
+    <>
       <div className="popover-header">
         <span>On {current ?? 'HEAD'}</span>
         {((repo?.ahead ?? 0) > 0 || (repo?.behind ?? 0) > 0) && (
@@ -336,7 +364,7 @@ function BranchMenu({
                   <span>Rebase <em>{current}</em> onto it</span>
                 </button>
               )}
-              <button
+              {!elsewhere && <button
                 className="menu-item"
                 onClick={() => {
                   // Electron has no window.prompt — it answered null, so this
@@ -348,8 +376,8 @@ function BranchMenu({
                 }}
               >
                 <span>Rename…</span>
-              </button>
-              <button
+              </button>}
+              {!elsewhere && <button
                 className="menu-item"
                 onClick={() => {
                   onClose();
@@ -358,7 +386,7 @@ function BranchMenu({
                 }}
               >
                 <span>Compare with this one</span>
-              </button>
+              </button>}
               {branch.name !== current && (
                 <button
                   className="menu-item is-danger"
@@ -408,7 +436,7 @@ function BranchMenu({
           <kbd>put it back</kbd>
         </button>
       ))}
-    </Popover>
+    </>
   );
 }
 
@@ -1150,7 +1178,7 @@ function MergeConflicts({ root, compact }: { root: string; compact: boolean }) {
         </ul>
       )}
 
-      {(error || job?.error) && <div className="git-merge-error">{error || job?.error}</div>}
+      {(error || job?.error) && <div className="git-merge-error git-error-text">{tidyGitError(error || job?.error || '')}</div>}
 
       {working ? (
         <div className="git-merge-busy">
@@ -2182,4 +2210,22 @@ function Branches({ panelId }: { panelId: string }) {
       </div>
     </div>
   );
+}
+
+/**
+ * What git said, without its progress: a rebase writes "Rebasing (78/198)" for
+ * every commit, joined by carriage returns, and a hundred of them in front of
+ * "Could not apply dd0702f…" buried the one line that says what happened.
+ */
+export function tidyGitError(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .map((line) => {
+      // A carriage return redraws the line: only what came last was ever on screen.
+      const shown = line.split('\r').filter((part) => part.trim()).pop() ?? '';
+      return shown.replace(/(?:Rebasing \(\d+\/\d+\)\s*)+/g, '').trimEnd();
+    })
+    .filter((line, index, all) => line || (index > 0 && all[index - 1]))
+    .join('\n')
+    .trim();
 }

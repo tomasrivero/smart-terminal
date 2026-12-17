@@ -2282,8 +2282,8 @@ input[type='range'] { width: 100%; accent-color: var(--accent); padding: 0; bord
   align-items: center;
   gap: 6px;
   padding-right: 8px;
-  height: calc(var(--fs-md) + 9.5px);
-  font-size: var(--fs-md);
+  height: var(--tree-row-h, calc(var(--fs-md) + 9.5px));
+  font-size: var(--tree-fs, var(--fs-md));
   color: var(--text-dim);
   cursor: default;
   /* The name is the only part that may shrink; the chevron and icon are fixed. */
@@ -5729,6 +5729,56 @@ body.is-col-resizing { cursor: col-resize; user-select: none; }
 .tool-dock-tab.is-build-failed .tool-dock-tab-icon { color: #e5534b; }
 .tool-dock-tab.is-build-running .tool-dock-tab-icon { color: var(--accent); }
 /* A file in a project view reads as plainly as in IntelliJ: full text colour, not the dim of a folder's detail. */
-.files-row.is-view-row .files-name.is-file { color: var(--text); }
+.files-row.is-view-row .files-name.is-file { color: var(--tree-name, var(--text)); }
 /* A file in a project view reads as plainly as in IntelliJ: full text colour, not the dim of a folder's detail. */
 .files-row.is-view-row .files-name.is-file { color: var(--text); }
+
+/* The Git panel under its tabs: one scroll when the merge, the notices and the list do not all fit. */
+.git-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.git-scroll > .git-changes-body { flex: 1 0 auto; min-height: 220px; }
+.git-scroll > * { flex-shrink: 0; }
+.git-scroll > .git-changes-body, .git-scroll > .git-history, .git-scroll > .git-branches { flex-shrink: 1; }
+/* What git said: whole, but a long one scrolls in its own box instead of pushing everything down. */
+.git-error-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 7.5em; overflow: auto; flex: 1; min-width: 0; }
+
+/* A project's branch widget, beside its name in the tab: IntelliJ's in the title bar. */
+.project-branch { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; padding: 1px 6px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-dim); font: inherit; font-size: var(--fs-xs); cursor: pointer; max-width: 160px; }
+.project-branch:hover, .project-branch.is-open { background: var(--bg-hover); color: var(--text); }
+.project-branch-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.popover:has(> .pb-popup) { --popover-w: 400px; }
+.pb-popup { display: flex; flex-direction: column; min-width: 0; }
+.pb-search { margin: 0 0 8px; padding: 6px 9px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-input); color: var(--text); font: inherit; font-size: var(--fs-sm); outline: none; }
+.pb-search:focus { border-color: var(--accent); }
+.pb-busy { display: flex; align-items: center; gap: 8px; padding: 4px 12px 8px; color: var(--text-dim); font-size: var(--fs-sm); }
+.pb-repos { display: flex; flex-direction: column; }
+.pb-repo-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.pb-swatch { width: 11px; height: 11px; border-radius: 3px; flex: none; }
+.pb-repo kbd { display: inline-flex; align-items: center; gap: 5px; }
+.pb-dirty { color: var(--git-new); font-style: normal; font-size: 9px; }
+.pb-section { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: transparent; cursor: pointer; text-align: left; }
+.pb-caret { display: inline-block; transition: transform 120ms; }
+.pb-caret.is-open { transform: rotate(90deg); }
+.pb-none { padding: 4px 14px 8px; color: var(--text-faint); font-size: var(--fs-sm); }
+.pb-back span { color: var(--accent); }
+.pb-popup .menu-item > span:first-child { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.pb-ico { flex: none; color: var(--text-dim); }
+.pb-popup .menu-item:hover .pb-ico { color: var(--accent); }
+.pb-star { width: 15px; text-align: center; color: var(--warn); flex: none; }
+.pb-heading em { font-style: normal; margin-left: 6px; padding: 0 6px; border-radius: var(--r-pill); background: var(--bg-hover); color: var(--text-dim); }
+.pb-repo .pb-swatch { margin: 0 2px; }
+.pb-popup .branch-actions .menu-item { padding-left: 26px; }
+
+/* The project tree's look from Settings → Files: names, details, modules in bold, icon size. */
+.files-row .files-name:not([data-git]) { color: var(--tree-name, inherit); }
+.files-row .files-hint { color: var(--tree-detail, var(--text-faint)); font-size: calc(var(--tree-fs, var(--fs-md)) - 2px); }
+:root[data-tree-bold] .files-row.is-module > .files-name { font-weight: 600; }
+:root[data-tree-no-detail] .files-row .files-hint:not(.files-where) { display: none; }
+.files-row .files-where { font-family: inherit; opacity: 0.85; }
+.files-row > svg:not(.files-chevron):not(.files-repo) { width: var(--tree-icon, 14px); height: var(--tree-icon, 14px); }
+.tree-preview { margin-top: 10px; padding: 6px 0; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-panel); max-width: 460px; }
+.tree-preview .files-chevron { display: inline-flex; justify-content: center; color: var(--text-faint); }
+.tree-preview .files-chevron.is-open { transform: rotate(90deg); }
+.swatch-custom { position: relative; width: 20px; height: 20px; border-radius: 50%; overflow: hidden; border: 1px dashed var(--border-strong); cursor: pointer; background: conic-gradient(#f7768e, #e0af68, #9ece6a, #7dcfff, #7aa2f7, #bb9af7, #f7768e); }
+.swatch-custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.files-row .files-hint:has(+ .files-where) { flex: 0 1 auto; }
+.files-row .files-where { flex: 1 1 auto; margin-left: 6px; }

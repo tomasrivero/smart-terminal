@@ -34,6 +34,9 @@ const PERMISSIONS = {
   'db.write': 'Run SQL on your databases, change rows, and change the connections this app knows',
   'pf.read': 'See the port forwards you saved, and which are running',
   'pf.write': 'Start, stop, add and remove port forwards into your clusters',
+  'docker.read': 'See your Docker containers, compose projects, images, networks and volumes, and read container logs',
+  'docker.write': 'Start, stop, restart and remove containers and compose projects, and remove images, networks and volumes',
+  js: 'Run and stop the JavaScript and TypeScript applications in its folder',
   terminal: 'Open terminals and Claude sessions about what it shows',
 };
 

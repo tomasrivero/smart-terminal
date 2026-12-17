@@ -1,4 +1,5 @@
 import type React from 'react';
+import { Ico } from './gitIcons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { startDrag } from '../lib/resize';
 import { asFilePanel, useStore } from '../state/store';
@@ -136,30 +137,37 @@ function BranchBar({ panelId, root }: { panelId: string; root: string }) {
         <span>{repo?.detached ? 'detached HEAD' : (repo?.branch ?? '…')}</span>
         <span className="git-branch-caret">⌄</span>
       </button>
-      {(repo?.ahead ?? 0) > 0 && <span className="git-ahead">↑{repo?.ahead}</span>}
-      {(repo?.behind ?? 0) > 0 && <span className="git-behind">↓{repo?.behind}</span>}
+      {/* How far ahead and behind is on Push and Update themselves now, as a count on each. */}
       <span style={{ flex: 1 }} />
-      <button className="ghost-btn" onClick={() => gitDo(root, 'fetch', {}, 'Fetching')}>
-        Fetch
-      </button>
-      <button className="ghost-btn" onClick={() => gitDo(root, 'pull', {}, 'Updating')}>
-        Update
-      </button>
-      <button
-        className="ghost-btn"
-        onClick={() =>
-          gitDo(
-            root,
-            'push',
-            // A branch with no upstream needs one, and saying so is better than
-            // failing with git's advice text and making someone read it.
-            repo?.upstream ? {} : { setUpstream: repo?.branch },
-            'Pushing',
-          )
-        }
-      >
-        Push
-      </button>
+      <div className="git-actions" role="group" aria-label="Remote">
+        <button className="git-action" onClick={() => gitDo(root, 'fetch', {}, 'Fetching')} title="Fetch every remote — nothing in your branch changes">
+          <Ico name="fetch" />
+          <span>Fetch</span>
+        </button>
+        <button className="git-action" onClick={() => gitDo(root, 'pull', {}, 'Updating')} title={(repo?.behind ?? 0) > 0 ? `Update from origin: ${repo?.behind} commit(s) to bring in` : 'Update from origin'}>
+          <Ico name="update" />
+          <span>Update</span>
+          {(repo?.behind ?? 0) > 0 && <em className="git-action-count is-in">{repo?.behind}</em>}
+        </button>
+        <button
+          className="git-action"
+          title={repo?.upstream ? ((repo?.ahead ?? 0) > 0 ? `Push ${repo?.ahead} commit(s)` : 'Push') : 'Push, and set the upstream'}
+          onClick={() =>
+            gitDo(
+              root,
+              'push',
+              // A branch with no upstream needs one, and saying so is better than
+              // failing with git's advice text and making someone read it.
+              repo?.upstream ? {} : { setUpstream: repo?.branch },
+              'Pushing',
+            )
+          }
+        >
+          <Ico name="push" />
+          <span>Push</span>
+          {(repo?.ahead ?? 0) > 0 && <em className="git-action-count is-out">{repo?.ahead}</em>}
+        </button>
+      </div>
     </div>
   );
 }

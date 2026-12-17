@@ -431,7 +431,7 @@ const KUBE_VERBS = new Map<string, Channel>([
  * downloaded extension can ask for names this channel.
  */
 const ORG_VERBS = new Map<string, Channel>(
-  ['overview', 'providers', 'loginPassword', 'loginProvider', 'cancelSignIn', 'logout', 'pause', 'sendNow', 'stats', 'openWeb', 'addPrivateFolder', 'removePrivateFolder', 'allowWeb', 'disconnectWeb', 'acceptNotice', 'activity'].map((name) => [name, 'org'] as [string, Channel]),
+  ['overview', 'providers', 'loginPassword', 'loginProvider', 'cancelSignIn', 'logout', 'pause', 'sendNow', 'stats', 'openWeb', 'addPrivateFolder', 'removePrivateFolder', 'allowWeb', 'disconnectWeb', 'acceptNotice', 'activity', 'team', 'chatHistory', 'chat', 'decideAgentMessage', 'trustPeer'].map((name) => [name, 'org'] as [string, Channel]),
 );
 
 export type Channel = 'git' | 'kube' | 'kube-stream' | 'app' | 'helm' | 'spring' | 'build' | 'review' | 'teams' | 'jenkins' | 'remote' | 'timelogbook' | 'kubrik' | 'db' | 'pf' | 'org';

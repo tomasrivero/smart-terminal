@@ -12,6 +12,7 @@ const { PtyManager, claudeLaunchLine, quoteArg } = require('./pty-manager');
 const { OrgRelay } = require('./org-relay');
 const { PtySizer } = require('./pty-sizer');
 const { presenceState } = require('./presence');
+const { TeamService } = require('./team-service');
 /** Whether the screen is locked: away, whatever the idle time says. */
 let screenLocked = false;
 const { isPrivate, repoName } = require('./org-report');
@@ -384,6 +385,8 @@ const sessionSecrets = new SessionSecrets();
 /** Signed in to a company's Smart Terminal server, and reporting to it. */
 let orgService = null;
 let orgRelay = null;
+/** The team through the company's server: who is there, the chat, agents' messages. */
+let teamService = null;
 /** The Code Reviewer's bot: reads what Teams said from the Azure queue, and answers as the bot. */
 let teamsBot = null;
 /** Where the bus's MCP server lives and the socket it talks to, once messaging has opened it. */
@@ -624,6 +627,8 @@ function createOrgRelay() {
     },
     isPrivate: (cwd) => isPrivate(cwd, orgService?.state.privateFolders ?? []),
     allowed: () => Boolean(orgService?.state.allowWeb),
+    onPush: (m) => teamService?.onPush(m),
+    onWelcome: () => teamService?.refreshInbox(),
     presence: () => presenceState({
       idleSeconds: powerMonitor.getSystemIdleTime(),
       focused: Boolean(BrowserWindow.getFocusedWindow()),
@@ -792,6 +797,11 @@ const ORG_VERBS = {
   pause: (s, args) => s.setPaused(args.paused !== false),
   acceptNotice: (s) => s.acceptNotice(),
   activity: () => myActivity(),
+  team: async () => (teamService ? teamService.team() : { ok: false, error: 'Sign in to your company first.' }),
+  chatHistory: (_s, args) => teamService.history(args.with ? String(args.with) : null),
+  chat: (_s, args) => teamService.chat(args.to ? String(args.to) : null, String(args.body ?? '')),
+  decideAgentMessage: (_s, args) => teamService.decide(String(args.id ?? ''), args.decision === 'approve' ? 'approve' : 'reject'),
+  trustPeer: (_s, args) => teamService.setTrust(String(args.user ?? ''), args.trust === true),
   allowWeb: (s, args) => s.setAllowWeb(args.allow === true),
   disconnectWeb: (s, args) => {
     orgRelay?.disconnect(args.ch ? String(args.ch) : null);
@@ -3942,6 +3952,22 @@ if (isPrimaryInstance) app.whenReady().then(() => {
   // Only once signed in: a machine that never joined a company says nothing to anybody.
   orgService?.start();
   startActivity();
+  if (orgService) {
+    teamService = new TeamService({
+      org: orgService,
+      // Into the session the way the sessions' own messages go: when it is free, never over its typing.
+      deliver: (sessionId, { fromName, text }) => {
+        if (!messages || !liveRoster().some((r) => r.id === sessionId)) return false;
+        messages.store.queue({ from: 'team', to: sessionId, fromName, body: text });
+        messages.flush();
+        return true;
+      },
+      exists: (sessionId) => liveRoster().some((r) => r.id === sessionId),
+      notify: (title, body) => { if (Notification.isSupported()) new Notification({ title, body }).show(); },
+      changed: () => send('org:changed', orgService?.overview()),
+      log: (line) => console.log(`[team] ${line}`),
+    });
+  }
   // Asleep is away: the company sees it now rather than minutes later, and sees the person back on waking.
   const { powerMonitor } = require('electron');
   powerMonitor.on('suspend', () => {
@@ -4410,6 +4436,7 @@ function startMessaging() {
     onForge: (request) => forgeMcp.handle(request),
     onTimelogbook: (request) => (timelogbookService ? timelogbookService.handleSession(request) : { ok: false, error: 'Timelogbook is not running.' }),
     onKubrik: (request) => (kubrikService ? kubrikService.handleSession(request) : { ok: false, error: 'Kubrik OS is not running.' }),
+    onTeam: (request) => (teamService ? teamService.handleSession(request) : { ok: false, error: 'This app is not signed in to a company\'s team server.' }),
     verifySession: (id, secret) => sessionSecrets.verify(id, secret),
     // Sessions the app knows but is not running. Without this, a message to a
     // session that has ended comes back as "no such session", which is false and

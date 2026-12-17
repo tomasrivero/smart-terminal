@@ -1,0 +1,145 @@
+<style>
+  body { overflow: hidden; }
+  .wrap { display: grid; grid-template-columns: 250px 1fr; height: 100vh; }
+  .side { border-right: 1px solid var(--border); overflow: auto; padding: 12px 8px; display: grid; align-content: start; gap: 2px; }
+  .main { display: grid; grid-template-rows: auto 1fr auto; min-height: 0; }
+  h2 { font-size: 11px; margin: 10px 8px 4px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-dim); font-weight: 600; }
+  .dim { color: var(--text-dim); } .faint { color: var(--text-faint); } .small { font-size: 11px; } .bad { color: var(--danger); }
+  .who { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+  .who:hover, .who.on { background: var(--bg-elevated); }
+  .who .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .count { font-size: 10px; border-radius: 99px; padding: 0 6px; background: var(--accent); color: var(--bg); font-weight: 600; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint); flex: none; }
+  .dot.active { background: var(--ok); } .dot.elsewhere { background: var(--accent); } .dot.idle, .dot.paused { background: var(--git-new); } .dot.away { background: var(--text-dim); }
+  .head { padding: 12px 16px; border-bottom: 1px solid var(--border); display: grid; gap: 8px; }
+  .sessions { display: grid; gap: 4px; }
+  .sess { font-size: 12px; display: flex; gap: 8px; align-items: baseline; }
+  .chip { display: inline-block; padding: 0 6px; border: 1px solid var(--border); border-radius: 99px; font-size: 11px; }
+  .feed { overflow: auto; padding: 12px 16px; display: grid; align-content: start; gap: 10px; }
+  .msg { display: grid; gap: 2px; } .msg .meta { font-size: 11px; color: var(--text-dim); } .msg .body { white-space: pre-wrap; word-break: break-word; }
+  .card { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: var(--bg-panel); display: grid; gap: 8px; }
+  .agent { border-color: var(--accent); }
+  .agent pre { margin: 0; white-space: pre-wrap; font: inherit; font-size: 12px; max-height: 160px; overflow: auto; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .btn { font: inherit; font-size: 12px; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; background: var(--bg-elevated); cursor: pointer; }
+  .btn:hover { border-color: var(--accent); } .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
+  .btn[disabled] { opacity: .5; cursor: default; }
+  .compose { border-top: 1px solid var(--border); padding: 10px 16px; display: flex; gap: 8px; }
+  .compose textarea { flex: 1; font: inherit; font-size: 13px; color: var(--text); background: var(--bg-input); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; resize: none; height: 38px; }
+  .empty { padding: 40px 20px; text-align: center; }
+</style>
+<div id="page"><p class="dim empty">Loading…</p></div>
+<script>
+  var state = { team: null, error: '', chatWith: null, messages: [], busy: false };
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+  function call(name, args) {
+    return host.call('org.' + name, args || {}).then(function (r) {
+      if (r && r.ok === false) throw new Error(r.error || 'it did not say why');
+      return r;
+    });
+  }
+  function time(at) { return new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+  var WORDS = { active: 'Active', elsewhere: 'In another app', idle: 'Idle', away: 'Away', paused: 'Sharing paused' };
+  function stateOf(p) { return p.online ? (p.presence && p.presence.state) || 'active' : 'offline'; }
+  function person(id) { return ((state.team && state.team.people) || []).find(function (p) { return p.id === id; }); }
+
+  function drawSide() {
+    var t = state.team;
+    var unread = t.unread || {};
+    var html = '<h2>Chat</h2><div class="who' + (state.chatWith === null ? ' on' : '') + '" data-with=""><span class="name">Everybody</span>' + (unread[''] ? '<span class="count">' + unread[''] + '</span>' : '') + '</div>';
+    html += '<h2>People</h2>';
+    var others = t.people.filter(function (p) { return p.id !== t.me; });
+    if (!others.length) html += '<p class="dim small" style="padding:0 8px">Nobody else from your company is here yet.</p>';
+    var rank = { active: 0, elsewhere: 1, idle: 2, paused: 3, away: 4, offline: 5 };
+    others.sort(function (a, b) { return rank[stateOf(a)] - rank[stateOf(b)] || a.name.localeCompare(b.name); }).forEach(function (p) {
+      var st = stateOf(p);
+      html += '<div class="who' + (state.chatWith === p.id ? ' on' : '') + '" data-with="' + esc(p.id) + '" title="' + esc(WORDS[st] || 'Offline') + '"><span class="dot ' + esc(st) + '"></span><span class="name">' + esc(p.name) +
+        (p.sessions.length ? ' <span class="faint small">' + p.sessions.length + '</span>' : '') + '</span>' + (unread[p.id] ? '<span class="count">' + unread[p.id] + '</span>' : '') + '</div>';
+    });
+    return html;
+  }
+
+  function drawHead() {
+    if (state.chatWith === null) return '<div class="head"><strong>Everybody</strong><span class="dim small">What you write here reaches everyone in your company who is on the team server.</span></div>';
+    var p = person(state.chatWith);
+    if (!p) return '<div class="head"><strong>Gone</strong></div>';
+    var st = stateOf(p);
+    var trusted = (state.team.trusted || []).indexOf(p.id) >= 0;
+    var html = '<div class="head"><div class="row"><span class="dot ' + esc(st) + '"></span><strong>' + esc(p.name) + '</strong><span class="dim small">' + esc(p.email) + (p.team ? ' · ' + esc(p.team) : '') + ' · ' + esc(WORDS[st] || 'Offline') + '</span><span style="flex:1"></span>' +
+      '<button class="btn" data-trust="' + (trusted ? '0' : '1') + '">' + (trusted ? 'Stop trusting their agents' : 'Trust their agents') + '</button></div>';
+    html += p.sessions.length ? '<div class="sessions">' + p.sessions.map(function (s) {
+      return '<div class="sess"><span class="chip">' + esc(s.kind) + '</span><strong>' + esc(s.title || s.folder || 'Untitled') + '</strong><span class="dim">' + esc(s.repo || s.folder || '') + (s.branch ? ' @ ' + esc(s.branch) : '') + '</span>' + (s.busy ? '<span class="faint small">working</span>' : '') + '</div>';
+    }).join('') + '</div>' : '<span class="dim small">No sessions shown right now.</span>';
+    if (trusted) html += '<span class="faint small">Messages from ' + esc(p.name) + '\'s agents go into your sessions without asking. You can stop that any time.</span>';
+    return html + '</div>';
+  }
+
+  function drawFeed() {
+    var html = '';
+    var pending = state.team.pending || [];
+    pending.forEach(function (m) {
+      html += '<div class="card agent"><div class="row"><strong>' + esc(m.from.name) + '\'s agent</strong><span class="dim small">' + (m.from.title ? 'from "' + esc(m.from.title) + '"' : '') + ' to your session "' + esc(m.to.title || m.to.session) + '" · ' + time(m.at) + '</span></div>' +
+        '<pre>' + esc(m.body) + '</pre>' +
+        '<div class="row"><button class="btn primary" data-decide="approve" data-id="' + esc(m.id) + '">Let it in</button><button class="btn" data-decide="reject" data-id="' + esc(m.id) + '">Turn it down</button>' +
+        '<button class="btn" data-decide="trust" data-id="' + esc(m.id) + '" data-user="' + esc(m.from.user) + '">Let it in, and trust ' + esc(m.from.name) + '\'s agents</button></div>' +
+        '<span class="faint small">It goes into that session marked as a message from another agent, not from you. Unanswered, it expires 24 hours after it was sent.</span></div>';
+    });
+    if (!state.messages.length) html += '<p class="dim empty">No messages yet.</p>';
+    state.messages.forEach(function (m) {
+      html += '<div class="msg"><span class="meta"><strong>' + esc(m.from === state.team.me ? 'You' : m.fromName) + '</strong> · ' + time(m.at) + '</span><span class="body">' + esc(m.body) + '</span></div>';
+    });
+    return html;
+  }
+
+  function draw() {
+    if (state.error && !state.team) { $('page').innerHTML = '<p class="bad empty">' + esc(state.error) + '</p>'; return; }
+    if (!state.team) return;
+    var typed = $('text') ? $('text').value : '';
+    $('page').innerHTML = '<div class="wrap"><div class="side">' + drawSide() + '</div><div class="main">' + drawHead() +
+      '<div class="feed" id="feed">' + drawFeed() + '</div>' +
+      '<div class="compose"><textarea id="text" placeholder="' + (state.chatWith === null ? 'Write to everybody' : 'Write to ' + esc((person(state.chatWith) || {}).name || '')) + '">' + esc(typed) + '</textarea><button class="btn primary" data-send="1"' + (state.busy ? ' disabled' : '') + '>Send</button></div>' +
+      (state.error ? '<p class="bad small" style="padding:0 16px 8px">' + esc(state.error) + '</p>' : '') + '</div></div>';
+    var feed = $('feed'); if (feed) feed.scrollTop = feed.scrollHeight;
+  }
+
+  function loadTeam() {
+    return call('team').then(function (t) { state.team = t; state.error = ''; }, function (e) { state.error = e.message; });
+  }
+  function loadChat() {
+    return call('chatHistory', state.chatWith ? { with: state.chatWith } : {}).then(function (r) { state.messages = r.messages; }, function (e) { state.error = e.message; });
+  }
+  function refresh() { return Promise.all([loadTeam(), loadChat()]).then(draw); }
+
+  document.addEventListener('click', function (event) {
+    var w = event.target.closest('[data-with]');
+    if (w) { state.chatWith = w.getAttribute('data-with') || null; state.messages = []; draw(); loadChat().then(loadTeam).then(draw); return; }
+    var d = event.target.closest('[data-decide]');
+    if (d) {
+      var what = d.getAttribute('data-decide');
+      var id = d.getAttribute('data-id');
+      var first = what === 'trust' ? call('trustPeer', { user: d.getAttribute('data-user'), trust: true }) : Promise.resolve();
+      state.busy = true; draw();
+      first.then(function () { return call('decideAgentMessage', { id: id, decision: what === 'reject' ? 'reject' : 'approve' }); })
+        .catch(function (e) { state.error = e.message; }).then(function () { state.busy = false; return refresh(); });
+      return;
+    }
+    var t = event.target.closest('[data-trust]');
+    if (t) { call('trustPeer', { user: state.chatWith, trust: t.getAttribute('data-trust') === '1' }).then(refresh, function (e) { state.error = e.message; draw(); }); return; }
+    if (event.target.closest('[data-send]')) send();
+  });
+  document.addEventListener('keydown', function (event) {
+    if (event.target.id === 'text' && event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(); }
+  });
+  function send() {
+    var text = $('text').value.trim();
+    if (!text || state.busy) return;
+    state.busy = true; state.error = '';
+    call('chat', { to: state.chatWith, body: text }).then(function () { $('text').value = ''; }, function (e) { state.error = e.message; })
+      .then(function () { state.busy = false; return refresh(); });
+  }
+
+  host.on('context', refresh);
+  setInterval(function () { if (!state.busy && document.activeElement && document.activeElement.id !== 'text') refresh(); else if (!state.busy) loadTeam().then(function () {}); }, 5000);
+  host.ready();
+</script>

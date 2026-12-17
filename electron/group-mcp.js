@@ -24,6 +24,8 @@ const net = require('node:net');
 const readline = require('node:readline');
 
 const SESSION_ID = process.env.SMART_TERMINAL_SESSION_ID || '';
+/** Proves to the app that this is that session: the team's tools act for it only with this. */
+const SECRET = process.env.SMART_TERMINAL_SESSION_SECRET || '';
 const BRIDGE = process.env.SMART_TERMINAL_BRIDGE || '';
 /** The app is local and answering from memory; a request that hangs is a bug, not slow. */
 const TIMEOUT_MS = 10000;
@@ -32,6 +34,44 @@ const PROTOCOL_VERSION = '2025-06-18';
 const SUPPORTED_PROTOCOLS = new Set(['2024-11-05', '2025-03-26', '2025-06-18']);
 
 const TOOLS = [
+  {
+    name: 'list_peers',
+    description:
+      'List the other people of your company on its Smart Terminal team server: whether each is at their computer ' +
+      '(active, in another app, idle, away, offline) and how many sessions they show. These are other people\'s ' +
+      'machines, not sessions of this app: for those, use list_sessions.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'list_peer_sessions',
+    description:
+      'List the sessions one person of your company shows right now: title, repository, branch, whether it is working, ' +
+      'and the id to send to. Sessions in folders they never share are not shown, and cannot be reached.',
+    inputSchema: {
+      type: 'object',
+      properties: { peer: { type: 'string', description: 'Their name or e-mail, as list_peers shows it.' } },
+      required: ['peer'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'send_to_peer_session',
+    description:
+      'Send a short message (8 KB at most) to one session of another person of your company, through its team server. ' +
+      'It does not go in at once: it waits until that person lets it in, and expires after 24 hours; you are told what ' +
+      'became of it. At most 20 an hour to the same person. Use it for a notice or a request to a colleague\'s agent ' +
+      '("the totals endpoint now returns cents"), never for files or long output. Only when your user asked you to.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        peer: { type: 'string', description: 'Their name or e-mail.' },
+        session: { type: 'string', description: 'The session id from list_peer_sessions, or its exact title.' },
+        message: { type: 'string', description: 'What to tell it.' },
+      },
+      required: ['peer', 'session', 'message'],
+      additionalProperties: false,
+    },
+  },
   {
     name: 'list_sessions',
     description:
@@ -216,6 +256,13 @@ async function callTool(name, args = {}) {
       );
     }
     return text(parts.join('\n'));
+  }
+
+  if (name === 'list_peers' || name === 'list_peer_sessions' || name === 'send_to_peer_session') {
+    const action = name === 'list_peers' ? 'peers' : name === 'list_peer_sessions' ? 'sessions' : 'send';
+    const reply = await ask('team', { secret: SECRET, action, peer: args.peer, target: args.session, message: args.message });
+    if (!reply.ok) return text(reply.error, true);
+    return text(reply.detail);
   }
 
   if (name === 'send_message') {

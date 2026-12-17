@@ -40,8 +40,8 @@ class OrgRelay {
    * @param allowed   () => boolean — whether the person lets their browser open this machine's sessions
    * @param presence  () => { state: 'active'|'elsewhere'|'idle'|'away', idleSeconds }
    */
-  constructor({ WebSocketImpl = globalThis.WebSocket, sessions, attach, write, redraw = () => {}, resize = () => {}, isPrivate = () => false, allowed = () => true, presence = () => ({ state: 'active', idleSeconds: 0 }), notify = () => {}, changed = () => {}, log = () => {}, now = Date.now }) {
-    Object.assign(this, { WebSocketImpl, sessions, attach, write, redraw, resize, isPrivate, allowed, presence, notify, changed, log, now });
+  constructor({ WebSocketImpl = globalThis.WebSocket, sessions, attach, write, redraw = () => {}, resize = () => {}, isPrivate = () => false, allowed = () => true, presence = () => ({ state: 'active', idleSeconds: 0 }), onPush = () => {}, onWelcome = () => {}, notify = () => {}, changed = () => {}, log = () => {}, now = Date.now }) {
+    Object.assign(this, { WebSocketImpl, sessions, attach, write, redraw, resize, isPrivate, allowed, presence, onPush, onWelcome, notify, changed, log, now });
     /** What the company says, from the server: whether its browser terminal is on. */
     this.companyAllows = true;
     this.lastPresence = '';
@@ -257,6 +257,13 @@ class OrgRelay {
       clearInterval(this.listTimer);
       this.listTimer = setInterval(() => { this.#sendPresence(); this.#sendList(); }, 3000);
       this.changed();
+      // What waited for this computer while it was away (messages from other agents) is asked for now.
+      Promise.resolve().then(() => this.onWelcome()).catch((error) => this.log(`welcome: ${error.message}`));
+      return;
+    }
+    // The team's chat and agents' messages ride the same connection.
+    if (m.t === 'chat' || m.t === 'agent-message' || m.t === 'agent-message-status') {
+      Promise.resolve().then(() => this.onPush(m)).catch((error) => this.log(`push: ${error.message}`));
       return;
     }
     if (m.t === 'policy') {

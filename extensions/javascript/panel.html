@@ -1,0 +1,594 @@
+<style>
+  /*
+   * The JavaScript applications of a folder, as the Spring Boot extension
+   * shows its services: a Run Dashboard on the left — Angular, npm and Node —
+   * and on the right the one picked, its console and its configuration.
+   * Everything it knows arrives through `host.call`; everything it looks like
+   * comes from the app's own tokens.
+   */
+  #app { display: grid; grid-template-rows: minmax(0, 1fr); height: 100%; min-height: 0; }
+  .body { display: grid; grid-template-columns: var(--nav-w, 250px) 4px minmax(0, 1fr); min-height: 0; height: 100%; }
+  nav { display: flex; flex-direction: column; min-height: 0; overflow: auto; border-right: 1px solid var(--border); background: var(--bg-panel); }
+  .split { cursor: col-resize; background: transparent; }
+  .split:hover { background: var(--accent-soft); }
+  main { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; overflow: hidden; }
+  .spacer { flex: 1; }
+  .faint { color: var(--text-faint); }
+  .bad { color: var(--danger); }
+  .mono { font-family: ui-monospace, Menlo, monospace; }
+  code { font-family: ui-monospace, Menlo, monospace; font-size: 0.92em; }
+
+  .bar { display: flex; align-items: center; gap: 4px; min-height: 37px; padding: 0 8px; border-bottom: 1px solid var(--border); background: var(--bg-panel); flex-wrap: nowrap; overflow: hidden; }
+  .bar .sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; flex: none; }
+  .ib { display: inline-grid; place-items: center; width: 28px; height: 26px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--text-dim); cursor: pointer; flex: none; }
+  .ib:hover:not([disabled]) { background: var(--bg-elevated); color: var(--text); }
+  .ib[disabled] { opacity: .35; cursor: default; }
+  .ib.go { color: #4fa356; } .ib.stop { color: var(--danger); }
+  .ib.on { color: var(--accent); background: var(--accent-soft); }
+  .tabs { display: inline-flex; gap: 2px; margin-left: 6px; }
+  .tab { height: 26px; padding: 0 11px; border: 0; border-radius: 5px; background: transparent; color: var(--text-dim); font: inherit; font-size: 12.5px; cursor: pointer; }
+  .tab.on { color: var(--text); background: var(--accent-soft); }
+  .title { display: inline-flex; align-items: center; gap: 7px; min-width: 0; margin-left: 8px; white-space: nowrap; overflow: hidden; }
+  .title b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); font-size: 11.5px; color: var(--text-dim); white-space: nowrap; }
+  .chip.up { color: #4fa356; border-color: color-mix(in srgb, #4fa356 45%, var(--border)); }
+  .chip.busy { color: var(--warn, #d9a441); border-color: color-mix(in srgb, var(--warn, #d9a441) 45%, var(--border)); }
+  .chip.bad { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
+  .link { border: 0; background: none; padding: 0; color: #5a8fe8; font: inherit; cursor: pointer; }
+  .link:hover { text-decoration: underline; }
+
+  /* The tree. */
+  .tree-head { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; cursor: pointer; font-size: 12.5px; color: var(--text); white-space: nowrap; }
+  .tree-head:hover { background: var(--bg-elevated); }
+  .tree-head.is-group { padding-left: 26px; }
+  .tree-head .ic { display: inline-flex; flex: none; }
+  .caret { color: var(--text-dim); width: 18px; height: 18px; margin-left: -4px; display: inline-flex; align-items: center; justify-content: center; border-radius: 3px; transition: transform 0.12s ease; flex: none; }
+  .caret.is-folded { transform: rotate(-90deg); }
+  .count { font-size: 11px; color: var(--text-faint); }
+  .item { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px 0 58px; cursor: pointer; font-size: 12.5px; white-space: nowrap; }
+  .item:hover { background: var(--bg-elevated); }
+  .item.is-selected { background: var(--accent-soft); }
+  .item .n { overflow: hidden; text-overflow: ellipsis; color: var(--text); flex: 0 1 auto; min-width: 3ch; }
+  .item .port { color: #5a8fe8; font-size: 12px; flex: 0 1000 auto; overflow: hidden; text-overflow: ellipsis; }
+  .item .port.off, .item .sub { color: var(--text-faint); }
+  .item .sub { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; flex: 0 1000 auto; }
+  .item .rm { margin-left: auto; visibility: hidden; width: 20px; height: 20px; }
+  .item:hover .rm { visibility: visible; }
+  .glyph { position: relative; display: inline-flex; flex: none; }
+  .glyph .live { position: absolute; right: -3px; bottom: -2px; width: 0; height: 0; border-left: 5px solid #4fa356; border-top: 3.5px solid transparent; border-bottom: 3.5px solid transparent; }
+  .glyph.busy .live { border-left-color: var(--warn, #d9a441); }
+  .glyph.bad .live { border-left-color: var(--danger); }
+  .glyph.idle { opacity: .7; }
+  .empty { padding: 18px 16px; color: var(--text-faint); font-size: 12.5px; line-height: 1.6; }
+
+  /* "+": what can be added, by kind. */
+  .adding { border-bottom: 1px solid var(--border); padding: 4px 0 6px; max-height: 55%; overflow: auto; }
+  .adding-h { display: flex; align-items: center; gap: 6px; padding: 6px 12px 3px; color: var(--text-faint); font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
+  .adding-row { display: flex; align-items: center; gap: 7px; padding: 3px 12px 3px 18px; cursor: pointer; white-space: nowrap; overflow: hidden; font-size: 12.5px; }
+  .adding-row:hover { background: var(--bg-elevated); }
+  .adding-row .sub { color: var(--text-faint); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
+  .adding-row.all { color: #5a8fe8; }
+
+  /* The console. */
+  .wrap { position: relative; display: flex; flex-direction: column; min-height: 0; }
+  .find { position: absolute; top: 6px; right: 18px; z-index: 2; }
+  .find input { width: 220px; padding: 4px 9px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg-input, var(--bg)); color: var(--text); font: inherit; font-size: 12px; outline: none; }
+  .find input:focus { border-color: var(--accent); }
+  #console { flex: 1; overflow: auto; padding: 40px 12px 12px; font-family: var(--mono, ui-monospace, Menlo, monospace); font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #console .l.is-err { color: var(--danger); }
+  #console .l.is-warn { color: var(--warn, #d9a441); }
+  #console .l.is-cmd { color: var(--text-faint); }
+  .a-b { font-weight: 600; } .a-d { opacity: .7; } .a-i { font-style: italic; } .a-u { text-decoration: underline; }
+  .a-red { color: var(--danger); } .a-green { color: #4fa356; } .a-yellow { color: var(--warn, #d9a441); } .a-blue { color: #5a8fe8; } .a-magenta { color: #c77dbb; } .a-cyan { color: #2aacb8; } .a-white, .a-black { color: inherit; }
+
+  /* Configuration. */
+  .page { padding: 16px 18px; overflow: auto; min-height: 0; }
+  .form { display: grid; grid-template-columns: max-content minmax(0, 520px); gap: 10px 16px; align-items: center; font-size: 12.5px; }
+  .form label { color: var(--text-dim); }
+  .form input, .form select, .form textarea { padding: 5px 9px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg-input, var(--bg)); color: var(--text); font: inherit; font-size: 12.5px; outline: none; }
+  .form textarea { font-family: ui-monospace, Menlo, monospace; min-height: 70px; resize: vertical; }
+  .form input:focus, .form select:focus, .form textarea:focus { border-color: var(--accent); }
+  .form .hint { grid-column: 2; margin-top: -6px; color: var(--text-faint); font-size: 11.5px; }
+  .cmd { margin-top: 16px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-panel); font-family: ui-monospace, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
+  .center { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; height: 100%; padding: 30px; text-align: center; color: var(--text-faint); line-height: 1.6; }
+  .center b { color: var(--text-dim); }
+  .dock-actions { display: inline-flex; margin-left: 4px; }
+</style>
+
+<div id="app">
+  <div class="body" id="body">
+    <nav id="nav"></nav>
+    <div class="split" id="split" title="Drag to resize"></div>
+    <main id="main"></main>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var state = {
+    root: null, showing: true, started: false, loading: false, error: null,
+    apps: [], others: [], configs: {}, runs: {}, consoles: {},
+    selected: null, tab: 'console', filter: '', follow: true, adding: false, folded: {},
+    docked: false, navWidth: 250, starting: {},
+  };
+  var MAX_LINES = 5000;
+  var KINDS = [
+    { kind: 'angular', title: 'Angular', icon: 'angular' },
+    { kind: 'npm', title: 'npm scripts', icon: 'npm' },
+    { kind: 'node', title: 'Node.js', icon: 'node' },
+  ];
+
+  var ICONS = {
+    run: '<path d="M5 3.5v9l7.5-4.5z" fill="currentColor"/>',
+    stop: '<rect x="4" y="4" width="8" height="8" rx="1.3" fill="currentColor"/>',
+    rerun: '<path d="M12.6 6.2A4.9 4.9 0 1 0 13 9.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M13 3v3.3H9.7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+    refresh: '<path d="M12.6 6.2A4.9 4.9 0 1 0 13 9.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M13 3v3.3H9.7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
+    plus: '<path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+    close: '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
+    open: '<path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
+    terminal: '<rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="m4.5 6.5 2 1.8-2 1.8M8 10.5h3.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>',
+    trash: '<path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>',
+    toEnd: '<path d="M8 3v8M4.5 7.5 8 11l3.5-3.5M3.5 13.5h9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
+    undock: '<path d="M9 3h4v4M13 3 7.5 8.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M11.5 9.5V12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1h2.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
+    minimize: '<path d="M3.5 8h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+    dash: '<path d="M5 3.5v9l7.5-4.5z" fill="none" stroke="#4fa356" stroke-width="1.3" stroke-linejoin="round"/>',
+    angular: '<path d="M8 1.5 14 3.7l-1 8.2L8 14.6 3 11.9 2 3.7z" fill="#dd0031"/><path d="M8 1.5v13.1l5-2.7 1-8.2z" fill="#c3002f"/><path d="M8 3.4 4.4 11.6h1.3l.8-1.9h3l.8 1.9h1.3zm1 5.2H7l1-2.4z" fill="#fff"/>',
+    npm: '<rect x="1.5" y="4.5" width="13" height="7" rx="1" fill="#cb3837"/><path d="M3.5 6.5h3v3H5.5V7.5h-1v2h-1zM7.5 6.5h3v2.2H9v.8H7.5zm1.5 1v.7h.5v-.7zM11 6.5h2.5v3h-.8V7.5h-.4v2H11.6V7.5H11z" fill="#fff"/>',
+    node: '<path d="M8 1.5 13.6 4.7v6.6L8 14.5l-5.6-3.2V4.7z" fill="#539e43"/><path d="M8 4.6c1.6 0 2.6.7 2.6 1.8H9.3c0-.5-.5-.8-1.3-.8-.7 0-1.1.3-1.1.7 0 .5.4.6 1.5.8 1.4.2 2.2.6 2.2 1.7 0 1.1-1 1.8-2.6 1.8-1.7 0-2.7-.8-2.7-1.9H6.6c0 .6.5.9 1.4.9.8 0 1.2-.3 1.2-.7 0-.5-.4-.6-1.5-.8-1.3-.2-2.2-.6-2.2-1.6 0-1.1 1-1.9 2.5-1.9z" fill="#fff"/>',
+  };
+  function icon(name, size) { var n = size || 16; return '<svg width="' + n + '" height="' + n + '" viewBox="0 0 16 16" aria-hidden="true">' + (ICONS[name] || '') + '</svg>'; }
+  function ib(id, name, title, cls, disabled) { return '<button class="ib' + (cls ? ' ' + cls : '') + '" id="' + id + '" title="' + esc(title) + '"' + (disabled ? ' disabled' : '') + '>' + icon(name) + '</button>'; }
+  function $(id) { return document.getElementById(id); }
+  function esc(value) { return String(value === null || value === undefined ? '' : value).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function call(name, args) {
+    return host.call('js.' + name, args || {}).then(function (result) {
+      if (result && result.ok === false) throw new Error(result.error || 'it did not say why');
+      return result || {};
+    });
+  }
+  function say(text, bad) { host.emit('notify', { text: text, kind: bad ? 'bad' : 'ok' }); }
+
+  var ANSI_COLOURS = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'];
+  function ansiToHtml(text) {
+    var out = '';
+    var open = 0;
+    var re = /\x1b\[([0-9;]*)m|\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07/g;
+    var last = 0;
+    var match;
+    while ((match = re.exec(text))) {
+      out += esc(text.slice(last, match.index));
+      last = re.lastIndex;
+      if (match[1] === undefined) continue;
+      var codes = match[1] === '' ? [0] : match[1].split(';').map(Number);
+      for (var i = 0; i < codes.length; i += 1) {
+        var code = codes[i];
+        var cls = null;
+        if (code === 0 || code === 39 || code === 22) { while (open) { out += '</span>'; open -= 1; } continue; }
+        if (code === 1) cls = 'a-b';
+        else if (code === 2) cls = 'a-d';
+        else if (code === 3) cls = 'a-i';
+        else if (code === 4) cls = 'a-u';
+        else if (code >= 30 && code <= 37) cls = 'a-' + ANSI_COLOURS[code - 30];
+        else if (code >= 90 && code <= 97) cls = 'a-' + ANSI_COLOURS[code - 90];
+        else if (code === 38 && codes[i + 1] === 5) { cls = 'a-' + (ANSI_COLOURS[codes[i + 2] % 8] || 'white'); i += 2; }
+        else if (code === 38 && codes[i + 1] === 2) { i += 4; }
+        if (cls) { out += '<span class="' + cls + '">'; open += 1; }
+      }
+    }
+    out += esc(text.slice(last));
+    while (open) { out += '</span>'; open -= 1; }
+    return out;
+  }
+  function plain(text) { return String(text).replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07/g, ''); }
+
+  /* ---- what there is ---------------------------------------------------- */
+
+  function appById(id) {
+    for (var i = 0; i < state.apps.length; i += 1) if (state.apps[i].id === id) return state.apps[i];
+    for (var j = 0; j < state.others.length; j += 1) if (state.others[j].id === id) return state.others[j];
+    return null;
+  }
+  function configOf(app) { return state.configs[app.id] || {}; }
+  function runFor(app) {
+    var best = null;
+    Object.keys(state.runs).forEach(function (id) {
+      var run = state.runs[id];
+      if (run.appId === app.id && (!best || run.startedAt > best.startedAt)) best = run;
+    });
+    return best;
+  }
+  function isLive(run) { return Boolean(run) && !run.done; }
+  /** Listed: added by hand, running, or — until something is listed at all — every runnable one found. */
+  function isListed(app) {
+    var c = state.configs[app.id];
+    if (c && c.listed === false) return Boolean(runFor(app));
+    return (c && c.listed) || Boolean(runFor(app)) || (!anyListed() && state.apps.indexOf(app) >= 0);
+  }
+  function anyListed() { return Object.keys(state.configs).some(function (id) { return state.configs[id] && state.configs[id].listed; }); }
+  function listed() { return state.apps.concat(state.others).filter(isListed); }
+  function statusClass(run) {
+    if (!run) return 'idle';
+    if (run.done) return run.status === 'failed' ? 'bad' : 'idle';
+    return run.status === 'running' ? 'up' : run.status === 'errors' ? 'bad' : 'busy';
+  }
+  function statusWords(run) {
+    if (!run) return 'Not running';
+    return { starting: 'Starting…', running: 'Running', errors: 'Running, with compile errors', stopped: 'Stopped', exited: 'Exited', failed: 'Failed (exit ' + run.exitCode + ')' }[run.status] || run.status;
+  }
+  function subOf(app) {
+    if (app.kind === 'angular') return app.package !== app.name ? app.package : '';
+    if (app.kind === 'npm') return (app.tool ? app.tool + ' · ' : '') + (relative(app.dir) || app.package);
+    return app.file;
+  }
+  function relative(dir) {
+    if (!state.root || !dir) return '';
+    if (dir === state.root) return '';
+    return dir.indexOf(state.root + '/') === 0 ? dir.slice(state.root.length + 1) : dir;
+  }
+  function portOf(app, run) {
+    if (run && run.port && !run.done) return ':' + run.port + '/';
+    var c = configOf(app);
+    if (c.port) return ':' + c.port + '/';
+    return app.kind === 'angular' && app.port ? ':' + app.port + '/' : '';
+  }
+
+  /* ---- drawing ------------------------------------------------------------ */
+
+  function draw() { drawNav(); drawMain(); }
+
+  function drawNav() {
+    var nav = $('nav');
+    var all = state.apps.concat(state.others);
+    var html = '<div class="bar">' +
+      ib('add', 'plus', 'Add an application: Angular, an npm script or a Node app', state.adding ? 'on' : '', !all.length) + '<span class="sep"></span>' +
+      ib('navRunAll', 'rerun', 'Run every listed application', 'go', !listed().length) +
+      ib('navStopAll', 'stop', 'Stop every running one', 'stop', !listed().some(function (a) { return isLive(runFor(a)); })) +
+      '<span class="spacer"></span>' + ib('navRefresh', 'refresh', 'Look at the folder again') + '</div>';
+    if (state.adding) {
+      html += '<div class="adding">';
+      var any = false;
+      KINDS.concat([{ kind: 'other', title: 'Other npm scripts', icon: 'npm' }]).forEach(function (k) {
+        var list = (k.kind === 'other' ? state.others : state.apps.filter(function (a) { return a.kind === k.kind; })).filter(function (a) { return !isListed(a); });
+        if (!list.length) return;
+        any = true;
+        html += '<div class="adding-h">' + icon(k.icon, 13) + esc(k.title) + '</div>' + list.map(function (a) {
+          return '<div class="adding-row" data-add="' + esc(a.id) + '">' + esc(a.name) + '<span class="sub">' + esc(subOf(a)) + '</span></div>';
+        }).join('');
+      });
+      html += any ? '' : '<div class="adding-h">Everything found here is listed.</div>';
+      html += '</div>';
+    }
+    if (state.loading && !all.length) { nav.innerHTML = html + '<div class="empty">Looking for applications…</div>'; return; }
+    if (state.error) { nav.innerHTML = html + '<div class="empty bad">' + esc(state.error) + '</div>'; return; }
+    if (!all.length) {
+      nav.innerHTML = html + '<div class="empty">No Angular, npm or Node application under this folder.<br><br>One is an <code>angular.json</code> application, a <code>package.json</code> script like <code>start</code> or <code>dev</code>, or a Node entry file.</div>';
+      return;
+    }
+    var rootOpen = !state.folded.root;
+    html += '<div class="tree-head" data-fold="root"><span class="caret' + (rootOpen ? '' : ' is-folded') + '">' + caretSvg() + '</span><span class="ic">' + icon('dash', 14) + '</span><span>Run Dashboard</span></div>';
+    if (rootOpen) {
+      var shown = listed();
+      KINDS.forEach(function (k) {
+        var mine = shown.filter(function (a) { return a.kind === k.kind || (k.kind === 'npm' && state.others.indexOf(a) >= 0); });
+        if (!mine.length) return;
+        var open = !state.folded[k.kind];
+        html += '<div class="tree-head is-group" data-fold="' + k.kind + '"><span class="caret' + (open ? '' : ' is-folded') + '">' + caretSvg() + '</span><span class="ic">' + icon(k.icon, 14) + '</span><span>' + esc(k.title) + '</span>' + (open ? '' : '<span class="count">' + mine.length + '</span>') + '</div>';
+        if (!open) return;
+        mine.forEach(function (app) {
+          var run = runFor(app);
+          var cls = statusClass(run);
+          html += '<div class="item' + (state.selected === app.id ? ' is-selected' : '') + '" data-app="' + esc(app.id) + '" title="' + esc(statusWords(run) + ' · ' + (relative(app.dir) || app.dir)) + '">' +
+            '<span class="glyph ' + cls + '">' + icon(k.icon, 14) + (isLive(run) ? '<i class="live"></i>' : '') + '</span>' +
+            '<span class="n">' + esc(app.name) + '</span>' +
+            '<span class="port' + (run && cls === 'up' ? '' : ' off') + '">' + esc(portOf(app, run)) + '</span>' +
+            '<span class="sub">' + esc(subOf(app)) + '</span>' +
+            '<button class="ib rm" data-rm="' + esc(app.id) + '" title="Take it off the list">' + icon('close', 12) + '</button></div>';
+        });
+      });
+    }
+    nav.innerHTML = html;
+  }
+  function caretSvg() { return '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5 6 7.5 9 4.5"/></svg>'; }
+
+  function drawMain() {
+    var main = $('main');
+    var app = state.selected ? appById(state.selected) : null;
+    if (!app) {
+      var shown = listed();
+      main.innerHTML = '<div class="bar"><span class="spacer"></span></div><div class="center">' +
+        (shown.length ? '<b>Pick an application on the left</b><span>▶ runs it; its console, its port and its configuration are here.</span>' : state.apps.length || state.others.length ? '<b>Nothing listed</b><span>Add one with +.</span>' : '<b>Nothing to run here</b><span>Open the folder of an Angular, npm or Node project.</span>') + '</div>';
+      addDock();
+      return;
+    }
+    var run = runFor(app);
+    var live = isLive(run);
+    var cls = statusClass(run);
+    var k = KINDS.filter(function (one) { return one.kind === app.kind; })[0] || KINDS[1];
+    main.innerHTML = '<div class="bar">' +
+      (live ? ib('rerun', 'rerun', 'Stop it and start it again', 'go') + ib('stop', 'stop', 'Stop', 'stop') : ib('run', 'run', 'Run', 'go', Boolean(state.starting[app.id]))) +
+      '<span class="sep"></span>' +
+      ib('openIt', 'open', run && run.port && live ? 'Open ' + (run.scheme || 'http') + '://localhost:' + run.port + '/ in the browser' : 'Open in the browser (once it says its port)', '', !(run && run.port && live)) +
+      ib('shell', 'terminal', 'A terminal in ' + (relative(app.dir) || 'the folder')) +
+      ib('toEnd', 'toEnd', 'Follow the end of the console', state.follow ? 'on' : '') +
+      ib('clear', 'trash', 'Forget this run and its console', '', !run || live) +
+      '<span class="tabs"><button class="tab' + (state.tab === 'console' ? ' on' : '') + '" data-tab="console">Console</button><button class="tab' + (state.tab === 'config' ? ' on' : '') + '" data-tab="config">Configuration</button></span>' +
+      '<span class="title">' + icon(k.icon, 14) + '<b>' + esc(app.name) + '</b><span class="chip ' + cls + '">' + esc(statusWords(run)) + '</span>' + (run && run.port && live ? '<span class="faint">:' + run.port + '</span>' : '') + '</span>' +
+      '<span class="spacer"></span></div>' +
+      (state.tab === 'console'
+        ? '<div class="wrap"><div class="find"><input id="filter" placeholder="Filter the console" value="' + esc(state.filter) + '"></div><div id="console"></div></div>'
+        : '<div class="page" id="config"></div>');
+    addDock();
+    if (state.tab === 'console') {
+      drawConsole(app, run);
+      $('filter').addEventListener('input', function (event) { state.filter = event.target.value; drawConsole(app, run); });
+      $('console').addEventListener('scroll', function () {
+        var el = $('console');
+        var atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 30;
+        if (atEnd !== state.follow) { state.follow = atEnd; var b = $('toEnd'); if (b) b.classList.toggle('on', atEnd); }
+      });
+      if (run && !state.consoles[run.id]) loadConsole(run);
+    } else drawConfig(app);
+  }
+
+  function lineClass(text) {
+    var t = plain(text);
+    if (/^\$ /.test(t) || /^\[app\]/.test(t)) return ' is-cmd';
+    if (/\b(ERROR|Error:|ERR!|error TS\d+|Failed to compile|✘)\b/.test(t)) return ' is-err';
+    if (/\b(WARN(ING)?|Warning:|▲)\b/.test(t)) return ' is-warn';
+    return '';
+  }
+  function drawConsole(app, run) {
+    var el = $('console');
+    if (!el) return;
+    if (!run) { el.innerHTML = '<div class="faint">Not run yet. ▶ starts it with ' + esc(planWords(app)) + '.</div>'; return; }
+    var lines = state.consoles[run.id];
+    if (!lines) { el.innerHTML = '<div class="faint">Reading its console…</div>'; return; }
+    var q = state.filter.trim().toLowerCase();
+    var shown = q ? lines.filter(function (l) { return plain(l).toLowerCase().indexOf(q) >= 0; }) : lines;
+    el.innerHTML = shown.map(function (l) { return '<div class="l' + lineClass(l) + '">' + (ansiToHtml(l) || ' ') + '</div>'; }).join('');
+    if (state.follow) el.scrollTop = el.scrollHeight;
+  }
+  function appendLines(run, lines) {
+    var el = $('console');
+    if (!el || state.selected !== run.appId || state.tab !== 'console') return;
+    var q = state.filter.trim().toLowerCase();
+    var html = lines.filter(function (l) { return !q || plain(l).toLowerCase().indexOf(q) >= 0; }).map(function (l) { return '<div class="l' + lineClass(l) + '">' + (ansiToHtml(l) || ' ') + '</div>'; }).join('');
+    if (el.querySelector('.faint') && el.children.length === 1) el.innerHTML = '';
+    el.insertAdjacentHTML('beforeend', html);
+    while (el.children.length > MAX_LINES) el.removeChild(el.firstChild);
+    if (state.follow) el.scrollTop = el.scrollHeight;
+  }
+  function loadConsole(run) {
+    return call('output', { id: run.id }).then(function (answer) {
+      state.consoles[run.id] = answer.lines || [];
+      var app = appById(run.appId);
+      if (app && state.selected === app.id) drawConsole(app, run);
+    }).catch(function () { state.consoles[run.id] = []; });
+  }
+
+  function planWords(app) {
+    var pm = app.packageManager || 'npm';
+    var c = configOf(app);
+    if (app.kind === 'angular') return (pm === 'npm' ? 'npx ng' : pm === 'pnpm' ? 'pnpm exec ng' : pm + ' ng') + ' serve --project ' + app.project + (c.port ? ' --port ' + c.port : '') + (c.configuration ? ' --configuration ' + c.configuration : '') + (c.args ? ' ' + c.args : '');
+    if (app.kind === 'npm') return (pm === 'yarn' ? 'yarn ' : pm + ' run ') + app.script + (c.args ? (pm === 'yarn' ? ' ' : ' -- ') + c.args : '');
+    return (app.typescript ? 'npx tsx ' : 'node ') + app.file + (c.args ? ' ' + c.args : '');
+  }
+
+  function drawConfig(app) {
+    var box = $('config');
+    var c = configOf(app);
+    var env = Object.keys(c.env || {}).map(function (key) { return key + '=' + c.env[key]; }).join('\n');
+    box.innerHTML = '<div class="form">' +
+      '<label>Runs</label><span class="mono">' + esc(app.kind === 'npm' ? app.line : app.kind === 'angular' ? 'ng serve, project ' + app.project : app.file) + '</span>' +
+      '<label>Folder</label><span class="mono">' + esc(app.dir) + '</span>' +
+      '<label>Package manager</label><span>' + esc(app.packageManager) + '</span>' +
+      '<label for="cPort">Port</label><input id="cPort" type="number" min="1" max="65535" placeholder="' + esc(app.kind === 'angular' ? String(app.port || 4200) : 'as it chooses') + '" value="' + esc(c.port || '') + '">' +
+      '<span class="hint">' + (app.kind === 'angular' ? 'Passed as --port.' : 'Set as PORT in its environment; most dev servers and Node apps read it.') + '</span>' +
+      (app.kind === 'angular' ? '<label for="cConf">Configuration</label><select id="cConf"><option value="">Its default</option>' + (app.configurations || []).map(function (name) { return '<option' + (c.configuration === name ? ' selected' : '') + '>' + esc(name) + '</option>'; }).join('') + '</select>' : '') +
+      '<label for="cArgs">Arguments</label><input id="cArgs" class="mono" placeholder="--host 0.0.0.0" value="' + esc(c.args || '') + '">' +
+      '<label for="cEnv">Environment</label><textarea id="cEnv" placeholder="API_URL=http://localhost:8080">' + esc(env) + '</textarea>' +
+      '<span class="hint">One NAME=value a line.</span>' +
+      '</div><div class="cmd" id="cmdLine">' + esc(planWords(app)) + '</div>' +
+      '<p class="faint" style="font-size:12px;margin-top:10px">Saved as you type, for this application on this computer. The next run uses it.</p>';
+    var save = function () {
+      var envObj = {};
+      $('cEnv').value.split('\n').forEach(function (line) { var at = line.indexOf('='); if (at > 0) envObj[line.slice(0, at).trim()] = line.slice(at + 1); });
+      var next = { listed: isListed(app), port: Number($('cPort').value) || null, args: $('cArgs').value, configuration: $('cConf') ? $('cConf').value : '', env: envObj };
+      state.configs[app.id] = next;
+      $('cmdLine').textContent = planWords(app);
+      clearTimeout(state.saveTimer);
+      state.saveTimer = setTimeout(function () { call('saveConfig', { app: app.id, config: next }).catch(function (error) { say(error.message, true); }); }, 400);
+    };
+    ['cPort', 'cArgs', 'cEnv', 'cConf'].forEach(function (id) { var el = $(id); if (el) el.addEventListener('input', save); });
+  }
+
+  function addDock() {
+    if (!state.docked) return;
+    var bar = $('main').querySelector('.bar');
+    if (bar) bar.insertAdjacentHTML('beforeend', '<span class="dock-actions">' + ib('dockOut', 'undock', 'Move out of the folder — a pane of its own') + ib('dockHide', 'minimize', 'Hide (its button in the stripe brings it back)') + '</span>');
+  }
+
+  /* ---- doing ------------------------------------------------------------- */
+
+  function setListed(app, on) {
+    var next = Object.assign({}, configOf(app), { listed: Boolean(on) });
+    // The first one taken off a list nobody chose: the others become chosen, so nothing else disappears with it.
+    if (!on && !anyListed()) state.apps.forEach(function (a) { if (a !== app && !state.configs[a.id]) { state.configs[a.id] = { listed: true }; call('saveConfig', { app: a.id, config: { listed: true } }).catch(function () {}); } });
+    state.configs[app.id] = next;
+    call('saveConfig', { app: app.id, config: next }).catch(function (error) { say(error.message, true); });
+    if (!on && state.selected === app.id) state.selected = null;
+    draw();
+  }
+
+  function start(app) {
+    if (state.starting[app.id]) return Promise.resolve();
+    state.starting[app.id] = true;
+    state.follow = true;
+    draw();
+    return call('start', { app: app.id }).then(function (answer) {
+      if (answer.run) { state.runs[answer.run.id] = answer.run; state.consoles[answer.run.id] = state.consoles[answer.run.id] || []; }
+    }).catch(function (error) { say(error.message, true); }).then(function () {
+      delete state.starting[app.id];
+      draw();
+      var run = runFor(app);
+      if (run) loadConsole(run);
+    });
+  }
+  function stop(run) { return call('stop', { id: run.id }).catch(function (error) { say(error.message, true); }); }
+  function rerun(app) {
+    var run = runFor(app);
+    if (!isLive(run)) return start(app);
+    state.restarting = state.restarting || {};
+    state.restarting[app.id] = true;
+    return stop(run);
+  }
+
+  function load() {
+    state.loading = true;
+    state.error = null;
+    if (!state.apps.length) draw();
+    return Promise.all([call('discover'), call('configs'), call('runs')]).then(function (r) {
+      state.apps = r[0].apps || [];
+      state.others = r[0].others || [];
+      state.configs = r[1].configs || {};
+      var known = {};
+      (r[2].runs || []).forEach(function (run) { known[run.id] = true; state.runs[run.id] = run; });
+      Object.keys(state.runs).forEach(function (id) { if (!known[id]) delete state.runs[id]; });
+      if (!state.selected || !appById(state.selected)) {
+        var live = listed().filter(function (a) { return isLive(runFor(a)); })[0];
+        state.selected = (live || listed()[0] || {}).id || null;
+      }
+      state.loading = false;
+      draw();
+    }).catch(function (error) {
+      state.loading = false;
+      state.error = String(error.message || error);
+      draw();
+    });
+  }
+
+  function remember() { host.emit('remember', { selected: state.selected, tab: state.tab, folded: state.folded, navWidth: state.navWidth }); }
+
+  $('nav').addEventListener('click', function (event) {
+    var button = event.target.closest('button');
+    if (button && button.id === 'add') { state.adding = !state.adding; drawNav(); return; }
+    if (button && button.id === 'navRefresh') { load(); return; }
+    if (button && button.id === 'navRunAll') { listed().forEach(function (a) { if (!isLive(runFor(a))) start(a); }); return; }
+    if (button && button.id === 'navStopAll') { listed().forEach(function (a) { var r = runFor(a); if (isLive(r)) stop(r); }); return; }
+    if (button && button.getAttribute('data-rm')) { var gone = appById(button.getAttribute('data-rm')); if (gone) setListed(gone, false); return; }
+    var add = event.target.closest('[data-add]');
+    if (add) { var one = appById(add.getAttribute('data-add')); if (one) { setListed(one, true); state.selected = one.id; state.adding = false; remember(); draw(); } return; }
+    var fold = event.target.closest('[data-fold]');
+    if (fold) { var key = fold.getAttribute('data-fold'); state.folded[key] = !state.folded[key]; remember(); drawNav(); return; }
+    var item = event.target.closest('.item');
+    if (item) { state.selected = item.getAttribute('data-app'); state.filter = ''; state.follow = true; remember(); draw(); }
+  });
+  $('nav').addEventListener('dblclick', function (event) {
+    var item = event.target.closest('.item');
+    if (!item) return;
+    var app = appById(item.getAttribute('data-app'));
+    if (app && !isLive(runFor(app))) start(app);
+  });
+  $('main').addEventListener('click', function (event) {
+    var button = event.target.closest('button');
+    if (!button) return;
+    var app = state.selected ? appById(state.selected) : null;
+    var run = app ? runFor(app) : null;
+    if (button.getAttribute('data-tab')) { state.tab = button.getAttribute('data-tab'); remember(); drawMain(); return; }
+    if (button.id === 'dockOut' || button.id === 'dockHide') { host.emit('dock', { action: button.id === 'dockOut' ? 'out' : 'hide' }); return; }
+    if (!app) return;
+    if (button.id === 'run') start(app);
+    else if (button.id === 'stop' && run) stop(run);
+    else if (button.id === 'rerun') rerun(app);
+    else if (button.id === 'openIt' && run && run.port) host.emit('openLocal', { port: run.port, path: '/', scheme: run.scheme || 'http' });
+    else if (button.id === 'shell') call('shell', { dir: app.dir, name: app.name }).catch(function (error) { say(error.message, true); });
+    else if (button.id === 'toEnd') { state.follow = true; var el = $('console'); if (el) el.scrollTop = el.scrollHeight; button.classList.add('on'); }
+    else if (button.id === 'clear' && run && !isLive(run)) call('forget', { id: run.id }).then(function () { delete state.runs[run.id]; delete state.consoles[run.id]; draw(); }).catch(function (error) { say(error.message, true); });
+  });
+  document.addEventListener('keydown', function (event) {
+    if (event.target.closest && event.target.closest('input, textarea, select')) return;
+    var app = state.selected ? appById(state.selected) : null;
+    if (!app) return;
+    // IntelliJ's keys: ⌃R runs, ⌘F2 stops, ⌘R reruns.
+    if (event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'r') { event.preventDefault(); if (!isLive(runFor(app))) start(app); }
+    else if (event.metaKey && event.key === 'F2') { event.preventDefault(); var r = runFor(app); if (isLive(r)) stop(r); }
+    else if (event.metaKey && event.key.toLowerCase() === 'r') { event.preventDefault(); rerun(app); }
+  });
+
+  // The list's width, dragged.
+  (function () {
+    var split = $('split');
+    var apply = function (w) { document.documentElement.style.setProperty('--nav-w', w + 'px'); };
+    split.addEventListener('pointerdown', function (event) {
+      event.preventDefault();
+      var startX = event.clientX;
+      var start = state.navWidth;
+      split.setPointerCapture(event.pointerId);
+      var move = function (e) { state.navWidth = Math.max(170, Math.min(560, start + e.clientX - startX)); apply(state.navWidth); };
+      var up = function () { split.removeEventListener('pointermove', move); split.removeEventListener('pointerup', up); remember(); };
+      split.addEventListener('pointermove', move);
+      split.addEventListener('pointerup', up);
+    });
+    split.addEventListener('dblclick', function () { state.navWidth = 250; apply(250); remember(); });
+  })();
+
+  host.on('js', function (payload) {
+    if (!payload) return;
+    if (payload.kind === 'output') {
+      var run = state.runs[payload.id];
+      if (!run) return;
+      var lines = state.consoles[payload.id] || (state.consoles[payload.id] = []);
+      Array.prototype.push.apply(lines, payload.lines || []);
+      if (lines.length > MAX_LINES) lines.splice(0, lines.length - MAX_LINES);
+      appendLines(run, payload.lines || []);
+      return;
+    }
+    if (payload.kind === 'state' && payload.run) {
+      var next = payload.run;
+      if (next.gone) { delete state.runs[next.id]; draw(); return; }
+      var before = state.runs[next.id];
+      state.runs[next.id] = next;
+      if (!before) state.consoles[next.id] = state.consoles[next.id] || [];
+      var app = appById(next.appId);
+      // Rerun: stopped, so it starts again.
+      if (next.done && app && state.restarting && state.restarting[app.id]) { delete state.restarting[app.id]; start(app); return; }
+      if (before && !before.done && next.done && next.status === 'failed') say(next.appName + ' stopped with exit code ' + next.exitCode, true);
+      if (before && before.status === 'starting' && next.status === 'running') say(next.appName + ' is running' + (next.port ? ' on :' + next.port : ''));
+      drawNav();
+      if (app && state.selected === app.id) {
+        // The toolbar and the title follow the state; the console stays as it is.
+        var console = $('console');
+        var keep = console ? console.innerHTML : null;
+        var top = console ? console.scrollTop : 0;
+        drawMain();
+        var again = $('console');
+        if (again && keep !== null) { again.innerHTML = keep; again.scrollTop = state.follow ? again.scrollHeight : top; }
+      }
+    }
+  });
+  host.on('docked', function (payload) { state.docked = Boolean(payload && payload.docked); drawMain(); });
+  host.on('showing', function (payload) {
+    state.showing = !payload || payload.showing !== false;
+    if (state.showing && !state.started && state.root) { state.started = true; load(); }
+  });
+  host.on('context', function (payload) {
+    state.root = payload && payload.root ? payload.root : null;
+    if (payload && payload.showing === false) state.showing = false;
+    var saved = payload && payload.resume;
+    if (saved) {
+      state.selected = saved.selected || null;
+      state.tab = saved.tab === 'config' ? 'config' : 'console';
+      state.folded = saved.folded && typeof saved.folded === 'object' ? saved.folded : {};
+      if (saved.navWidth) { state.navWidth = Math.max(170, Math.min(560, Number(saved.navWidth) || 250)); document.documentElement.style.setProperty('--nav-w', state.navWidth + 'px'); }
+    }
+    if (state.showing) { state.started = true; load(); }
+    else draw();
+  });
+  host.on('theme', function () {});
+
+  draw();
+  host.ready();
+})();
+</script>

@@ -261,7 +261,7 @@ const PANEL_NEEDS = [
 const PANEL_ICONS = ['review', 'send', 'teams', 'jenkins', 'remote', 'timelogbook', 'kubrik', 'database', 'forward'];
 
 /** The things the app pushes that a panel may ask to hear about, beyond its own subject. */
-const PANEL_LISTENS = ['spring', 'review', 'teams', 'jenkins', 'remote', 'timelogbook', 'kubrik', 'pf'];
+const PANEL_LISTENS = ['spring', 'review', 'teams', 'jenkins', 'remote', 'timelogbook', 'kubrik', 'pf', 'js'];
 
 function panelViews(rows) {
   const panels = [];

@@ -75,6 +75,7 @@ const {
 const langFiles = require('./lang-files');
 const { projectRepos } = require('./project-repos');
 const docker = require('./docker');
+const jsApps = require('./js-apps');
 const git = require('./git');
 const { searchInTree, replaceInFiles } = require('./file-search');
 const { removeWorktrees, cwdsInTranscript } = require('./session-worktrees');
@@ -418,6 +419,24 @@ const springRuns = new spring.Runs({
   scratch: path.join(app.getPath('userData'), 'spring-boot'),
 });
 let springConfigs = null;
+/** JavaScript and TypeScript applications — Angular, npm scripts, Node — run the same way: theirs to keep, not a tab's. */
+const jsRuns = new jsApps.Runs({ environment: () => spring.environment() });
+const jsOutputQueue = new Map();
+jsRuns.on('output', (payload) => {
+  // A dev server prints in bursts: lines go out together, a few times a second, rather than one message each.
+  const run = jsRuns.byId.get(payload.id);
+  const list = jsOutputQueue.get(payload.id) ?? [];
+  list.push(payload.line);
+  jsOutputQueue.set(payload.id, list);
+  if (list.length === 1) setTimeout(() => {
+    const lines = jsOutputQueue.get(payload.id) ?? [];
+    jsOutputQueue.delete(payload.id);
+    send('js:output', { id: payload.id, dir: run?.app.dir ?? null, lines });
+  }, 120);
+});
+jsRuns.on('state', (payload) => send('js:state', payload));
+let jsConfigs = null;
+const jsConfigsFile = () => (jsConfigs ??= new jsApps.Configs(path.join(app.getPath('userData'), 'js-apps.json')));
 /** What each folder was last found to hold, so a start does not walk the folder again. */
 const springProjects = new Map();
 const SPRING_PROJECTS_TTL = 60 * 1000;
@@ -3251,6 +3270,60 @@ function registerIpc() {
     return reviewService.call(String(name ?? ''), args ?? {});
   });
 
+  /*
+   * JavaScript and TypeScript applications of a folder. The folder is the
+   * renderer's to name (the panel's own), and an application is only ever one
+   * this side found under it.
+   */
+  const jsAppOf = (root, id) => {
+    const found = jsApps.discover(root);
+    const app = [...found.apps, ...found.others].find((one) => one.id === String(id ?? ''));
+    if (!app) throw new Error('That application is not under this folder.');
+    return app;
+  };
+  const JS = {
+    discover: (args = {}) => jsApps.discover(rootOf(args)),
+    configs: (args = {}) => {
+      const root = rootOf(args);
+      return { ok: true, configs: jsConfigsFile().forDirs((dir) => under(dir, root)) };
+    },
+    saveConfig: (args = {}) => {
+      const app = jsAppOf(rootOf(args), args.app);
+      return { ok: true, config: jsConfigsFile().save(app.id, args.config ?? {}) };
+    },
+    runs: (args = {}) => ({ ok: true, runs: jsRuns.list(rootOf(args)) }),
+    output: (args = {}) => {
+      const root = rootOf(args);
+      const run = jsRuns.list(root).find((one) => one.id === String(args.id ?? ''));
+      if (!run) throw new Error('No such run here.');
+      return { ok: true, ...jsRuns.output(run.id) };
+    },
+    start: async (args = {}) => {
+      const app = jsAppOf(rootOf(args), args.app);
+      const config = { ...jsConfigsFile().get(app.id), ...(args.config && typeof args.config === 'object' ? args.config : {}) };
+      return { ok: true, run: await jsRuns.start(app, config) };
+    },
+    stop: (args = {}) => {
+      const run = jsRuns.list(rootOf(args)).find((one) => one.id === String(args.id ?? ''));
+      if (!run) throw new Error('No such run here.');
+      return jsRuns.stop(run.id);
+    },
+    forget: (args = {}) => {
+      const run = jsRuns.list(rootOf(args)).find((one) => one.id === String(args.id ?? ''));
+      if (!run) throw new Error('No such run here.');
+      return jsRuns.forget(run.id);
+    },
+  };
+  ipcMain.handle('js:call', async (_e, { name, args } = {}) => {
+    const handler = JS[name];
+    if (!handler) return { ok: false, error: `No such JavaScript action: ${name}` };
+    try {
+      return await handler(args ?? {});
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error) };
+    }
+  });
+
   ipcMain.handle('spring:call', async (_e, { name, args } = {}) => {
     const handler = name === 'readable' ? null : SPRING[name];
     if (!handler) return { ok: false, error: `No such Spring Boot action: ${name}` };
@@ -4718,6 +4791,7 @@ app.on('will-quit', () => {
   buildTools.stopAll();
   // Whatever is still going — a run that began after the stop — gets its signal on the way out.
   if (!springStopped) springRuns.stopAll({ grace: 0 });
+  jsRuns.stopAll();
   buildTasks.stopAll();
 });
 

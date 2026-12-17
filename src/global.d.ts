@@ -1428,6 +1428,12 @@ declare global {
         call(name: string, args?: unknown): Promise<{ ok?: boolean; error?: string; [key: string]: unknown }>;
       };
       /** Port Forward: saved forwards the app keeps running, and their changes of state. */
+      /** JavaScript and TypeScript applications of a folder: found, run, stopped. */
+      js: {
+        call(name: string, args?: unknown): Promise<{ ok?: boolean; error?: string; [key: string]: unknown }>;
+        onOutput(fn: (payload: { id: string; dir: string | null; lines: string[] }) => void): () => void;
+        onState(fn: (payload: { id: string; dir?: string; [key: string]: unknown }) => void): () => void;
+      };
       /** Docker, through its CLI: compose projects, containers, images, networks, volumes. */
       docker: {
         call(name: string, args?: unknown): Promise<{ ok?: boolean; error?: string; [key: string]: unknown }>;

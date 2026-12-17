@@ -47,6 +47,22 @@ export function openDatabases(filesPanelId: string): string | null {
   return openFolderView(filesPanelId, view.id);
 }
 
+/** The JavaScript extension's view: Angular, npm and Node applications, the frontend's Services. */
+function javascriptView() {
+  return useStore.getState().extensions.panels.find((panel) => panel.from === 'javascript' && !panel.error) ?? null;
+}
+
+export function javascriptAvailable(): boolean {
+  return Boolean(javascriptView());
+}
+
+/** The folder's JavaScript window: its Angular, npm and Node applications, docked at its foot. */
+export function openJavaScript(filesPanelId: string): string | null {
+  const view = javascriptView();
+  if (!view) return 'Install the JavaScript extension to run Angular, npm and Node applications from here.';
+  return openFolderView(filesPanelId, view.id);
+}
+
 /** An extension's view opened for a folder, docked under it, or brought forward where it already is. */
 function openFolderView(filesPanelId: string, viewId: string): string | null {
   const store = useStore.getState();

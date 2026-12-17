@@ -581,6 +581,11 @@ function Frame({
           // Connections and their passwords are the main process's: a panel names one by id and is answered with rows.
           return reply(true, await window.api.rdb.call(name.slice(3), args), undefined);
         }
+        if (channel === 'js') {
+          // The folder is this frame's: the other side scopes every answer, and every application, to it.
+          if (!root) return reply(false, null, 'this panel has no folder');
+          return reply(true, await window.api.js.call(name.slice(3), { ...args, root }), undefined);
+        }
         if (channel === 'docker') {
           // Ids and names are checked on the other side before docker is handed them.
           return reply(true, await window.api.docker.call(name.slice(7), args), undefined);
@@ -830,6 +835,13 @@ function Frame({
        * profiles, the module — goes through `buildCommand`, which refuses a
        * word a shell would read as anything but a word.
        */
+      // A terminal standing in one application's folder: the folder must be under the panel's.
+      if (name === 'js.shell') {
+        const dir = String(args.dir ?? '');
+        if (!root || !(dir === root || dir.startsWith(`${root}/`))) return { ok: false, error: 'that folder is not under this panel' };
+        const sessionId = await store.openShellNear(panelId, String(args.name ?? dir.split('/').pop() ?? 'shell').slice(0, 40), '', { ...below(panelId), cwd: dir });
+        return sessionId ? { ok: true, sessionId } : { ok: false, error: 'the app could not open a terminal' };
+      }
       // A shell in a container: the line is the app's (`docker exec -it <id> …`), the panel only names the container.
       if (name === 'docker.shell') {
         const answer = (await window.api.docker.call('shellCommand', { id: String(args.id ?? '') })) as { ok?: boolean; command?: string; error?: string };
@@ -1166,6 +1178,22 @@ function Frame({
     });
     const stopState = window.api.spring.onState((run) => {
       if (mine(run)) tell('spring', { kind: 'state', run });
+    });
+    return () => {
+      stopOutput();
+      stopState();
+    };
+  }, [view.listens, root]);
+
+  // JavaScript runs: what they print and where they stand, to a panel that asked and only for its own folder.
+  useEffect(() => {
+    if (!view.listens?.includes('js') || !root) return;
+    const mine = (dir: unknown) => typeof dir === 'string' && (dir === root || dir.startsWith(`${root}/`) || root.startsWith(`${dir}/`));
+    const stopOutput = window.api.js.onOutput((payload) => {
+      if (mine(payload.dir)) tell('js', { kind: 'output', ...payload });
+    });
+    const stopState = window.api.js.onState((run) => {
+      if (run.gone || mine(run.dir)) tell('js', { kind: 'state', run });
     });
     return () => {
       stopOutput();

@@ -361,6 +361,20 @@ contextBridge.exposeInMainWorld('api', {
   docker: {
     call: (name, args) => ipcRenderer.invoke('docker:call', { name, args }),
   },
+  /** JavaScript and TypeScript applications: one named call, and what their runs print and where they stand. */
+  js: {
+    call: (name, args) => ipcRenderer.invoke('js:call', { name, args }),
+    onOutput: (fn) => {
+      const handler = (_e, payload) => fn(payload);
+      ipcRenderer.on('js:output', handler);
+      return () => ipcRenderer.removeListener('js:output', handler);
+    },
+    onState: (fn) => {
+      const handler = (_e, payload) => fn(payload);
+      ipcRenderer.on('js:state', handler);
+      return () => ipcRenderer.removeListener('js:state', handler);
+    },
+  },
   pf: {
     call: (name, args) => ipcRenderer.invoke('pf:call', { name, args }),
     onEvent: (handler) => on('pf:event', handler),

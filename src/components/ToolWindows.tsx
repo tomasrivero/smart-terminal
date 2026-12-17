@@ -7,7 +7,7 @@ import { useIsBuildProject } from './LanguageViews';
 import { MkItem, MkMenu, MkSep, MkSub } from './MenuKit';
 import { openAsProject, openProjectStructure, pickAndOpenProject } from '../lib/projectStructure';
 import { allLeaves, leafOfTab } from '../state/layout';
-import { databasesAvailable, openDatabases, openServices } from '../lib/languages/services';
+import { databasesAvailable, javascriptAvailable, openDatabases, openJavaScript, openServices } from '../lib/languages/services';
 import { frontFilesPanel } from '../lib/fileActions';
 import { showDebugPanel, useDebug } from '../lib/debug';
 import { toolPanelOf, useUsages } from '../lib/usages';
@@ -30,15 +30,17 @@ import type { Panel } from '../state/types';
  * rather than in the dock with the sessions.
  */
 
-type Tool = 'services' | 'usages' | 'debug' | 'database';
+type Tool = 'services' | 'usages' | 'debug' | 'database' | 'javascript';
 
 /** The Databases extension's view: a folder's Database window when it was opened for that folder. */
 const DB_VIEW = 'databases';
+/** The JavaScript extension's view: the frontend's Services, beside Spring Boot's. */
+const JS_VIEW = 'javascript';
 
 export const TOOL_KINDS = new Set(['usages', 'debug']);
 /** A tool window set aside lives in this stripe, not in the dock. */
 export function isToolPanel(panel: Panel | undefined): boolean {
-  return Boolean(panel && (TOOL_KINDS.has(panel.kind) || (panel.kind === 'extension' && (panel.viewId === 'spring-boot' || (panel.viewId === DB_VIEW && Boolean(panel.root))))));
+  return Boolean(panel && (TOOL_KINDS.has(panel.kind) || (panel.kind === 'extension' && (panel.viewId === 'spring-boot' || panel.viewId === JS_VIEW || (panel.viewId === DB_VIEW && Boolean(panel.root))))));
 }
 
 /** The tool window of this folder: each project has its own Find, Debug and Services. */
@@ -47,6 +49,7 @@ function panelOf(tool: Tool, files: string | null, state = useStore.getState()):
   if (tool === 'services') return Object.values(state.panels).find((panel) => panel.kind === 'extension' && panel.viewId === 'spring-boot' && (panel.root ?? '') === root);
   // The folder's own copy: one opened from the activity bar, anywhere, is not this folder's window.
   if (tool === 'database') return root ? Object.values(state.panels).find((panel) => panel.kind === 'extension' && panel.viewId === DB_VIEW && panel.root === root) : undefined;
+  if (tool === 'javascript') return Object.values(state.panels).find((panel) => panel.kind === 'extension' && panel.viewId === JS_VIEW && (panel.root ?? '') === root);
   return toolPanelOf(state.panels, tool, root);
 }
 
@@ -130,6 +133,8 @@ function toggle(tool: Tool, files: string | null = frontFilesPanel()) {
     if (files) openServices(files);
   } else if (tool === 'database') {
     if (files) openDatabases(files);
+  } else if (tool === 'javascript') {
+    if (files) openJavaScript(files);
   } else if (tool === 'debug') {
     showDebugPanel(files);
   } else {
@@ -144,6 +149,12 @@ function toggle(tool: Tool, files: string | null = frontFilesPanel()) {
 }
 
 const ICONS: Record<Tool, React.ReactElement> = {
+  javascript: (
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2.5" y="2.5" width="13" height="13" rx="2.5" />
+      <path d="M8 7v4.6c0 1-.6 1.6-1.5 1.6S5 12.7 5 12M13 7.6c-.4-.5-1-.8-1.6-.8-.8 0-1.4.5-1.4 1.1 0 1.6 3.2 1 3.2 2.9 0 .8-.7 1.4-1.7 1.4-.8 0-1.5-.4-1.8-1" />
+    </svg>
+  ),
   database: (
     <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
       <ellipse cx="9" cy="4.6" rx="5.5" ry="2.1" />
@@ -172,7 +183,7 @@ const ICONS: Record<Tool, React.ReactElement> = {
 
 /** The small icon each tab of a folder's strip wears: the same drawing as its stripe button. */
 function tabIcon(kind: string): React.ReactElement {
-  const icon = kind === 'usages' ? ICONS.usages : kind === 'debug' ? ICONS.debug : kind === 'database' ? ICONS.database : kind === 'terminal' ? TERMINAL_ICON : kind === 'git' ? GIT_ICON : kind === 'build' ? BUILD_ICON : ICONS.services;
+  const icon = kind === 'usages' ? ICONS.usages : kind === 'debug' ? ICONS.debug : kind === 'database' ? ICONS.database : kind === 'javascript' ? ICONS.javascript : kind === 'terminal' ? TERMINAL_ICON : kind === 'git' ? GIT_ICON : kind === 'build' ? BUILD_ICON : ICONS.services;
   return <span className="tool-dock-tab-icon" aria-hidden="true">{icon}</span>;
 }
 
@@ -202,7 +213,7 @@ const GIT_ICON = (
 export function ToolWindowButtons({ panelId }: { panelId: string }) {
   // One string for the three windows' states, so the stripe draws again only when one of them changes.
   const states = useStore((s) =>
-    (['usages', 'debug', 'services', 'database'] as Tool[])
+    (['usages', 'debug', 'services', 'database', 'javascript'] as Tool[])
       .map((tool) => {
         const panel = panelOf(tool, panelId, s);
         if (!panel) return 'closed';
@@ -246,13 +257,16 @@ export function ToolWindowButtons({ panelId }: { panelId: string }) {
     const own = asFilePanel(s.panels[panelId]);
     return !own?.gitOpen ? 'closed' : own.dockShown === DOCK_GIT ? 'front' : 'aside';
   });
-  const stateOf = (tool: Tool) => states.split('|')[(['usages', 'debug', 'services', 'database'] as Tool[]).indexOf(tool)];
+  const stateOf = (tool: Tool) => states.split('|')[(['usages', 'debug', 'services', 'database', 'javascript'] as Tool[]).indexOf(tool)];
+  // Shown when the extension is on and the folder is a JavaScript one: a package.json or an angular.json at its root.
+  const hasJavaScript = useStore((s) => s.extensions.panels.some((panel) => panel.from === 'javascript' && !panel.error) && Boolean(s.dirs[ownRoot]?.entries?.some((entry) => entry.name === 'package.json' || entry.name === 'angular.json')));
   // Shown when the Databases extension is installed and on.
   const hasDatabases = useStore((s) => s.extensions.panels.some((panel) => panel.from === 'databases' && !panel.error));
   const items: Array<{ tool: Tool; label: string; show: boolean; badge?: string | null }> = [
     { tool: 'usages', label: 'Find', show: true, badge: searches ? String(searches) : null },
     { tool: 'debug', label: 'Debug', show: true, badge: paused ? 'paused' : attached ? 'attached' : null },
     { tool: 'services', label: 'Services', show: true },
+    { tool: 'javascript', label: 'JavaScript', show: hasJavaScript },
     { tool: 'database', label: 'Database', show: hasDatabases },
   ];
   return (
@@ -410,6 +424,7 @@ export function ToolWindowTop({ panelId }: { panelId: string }) {
             <MkSep />
             <MkItem icon="debug" label="Debug" onClick={run(() => toggle('debug', id))} />
             <MkItem icon="run" label="Services" onClick={run(() => toggle('services', id))} />
+            {javascriptAvailable() && <MkItem icon="run" label="JavaScript" onClick={run(() => toggle('javascript', id))} />}
             {databasesAvailable() && <MkItem icon="database" label="Database" onClick={run(() => toggle('database', id))} />}
             <MkSep />
             <MkItem icon="build" label="Extensions" onClick={run(() => useStore.getState().openExtensions())} />
@@ -564,7 +579,7 @@ export function ToolDock({ panelId }: { panelId: string }) {
       <div className="tool-dock-head" role="tablist" aria-label="Tool windows">
         {live.map((id) => (
           <div key={id} role="tab" tabIndex={0} aria-selected={id === shown} className={`tool-dock-tab${id === shown ? ' is-on' : ''}${id === DOCK_BUILD && dockBuild ? ` is-build-${dockBuild.status}` : ''}`} onClick={() => showDocked(panelId, id)} onKeyDown={(event) => event.key === 'Enter' && showDocked(panelId, id)}>
-            {tabIcon(id === DOCK_TERMINAL ? 'terminal' : id === DOCK_GIT ? 'git' : id === DOCK_BUILD ? 'build' : views.split('|')[tools.indexOf(id)] === DB_VIEW ? 'database' : kindOf(id))}
+            {tabIcon(id === DOCK_TERMINAL ? 'terminal' : id === DOCK_GIT ? 'git' : id === DOCK_BUILD ? 'build' : views.split('|')[tools.indexOf(id)] === DB_VIEW ? 'database' : views.split('|')[tools.indexOf(id)] === JS_VIEW ? 'javascript' : kindOf(id))}
             <span className="tool-dock-tab-name">{nameOf(id)}</span>
             <button className="tool-dock-x" aria-label={`Close ${nameOf(id)}`} title="Close" onClick={(event) => { event.stopPropagation(); close(id); }}>
               <svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5" /></svg>

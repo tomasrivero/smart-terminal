@@ -406,6 +406,10 @@ function Frame({
           // with `remember`; where it goes is the app's, and only these two.
           const side = message.payload?.side === 'bottom' ? 'bottom' : 'right';
           useStore.getState().openExtensionBeside(panelId, message.payload?.resume ?? null, side);
+        } else if (message.name === 'openClusterAt' && view.trusted && typeof message.payload?.context === 'string') {
+          // Services' Kubernetes node: one cluster's own tab, at the kind of resource picked there.
+          const kind = typeof message.payload.kind === 'string' && /^[a-z]{2,40}$/.test(message.payload.kind) ? message.payload.kind : null;
+          useStore.getState().openClusterAt(message.payload.context, kind);
         } else if (message.name === 'openCluster' && view.needs === 'kubernetes' && typeof message.payload?.context === 'string') {
           // Another cluster: in this tab, or in one of its own. Which clusters
           // there are is kubeconfig's to say, and a name it does not have opens
@@ -576,6 +580,15 @@ function Frame({
         if (channel === 'db') {
           // Connections and their passwords are the main process's: a panel names one by id and is answered with rows.
           return reply(true, await window.api.rdb.call(name.slice(3), args), undefined);
+        }
+        if (channel === 'js') {
+          // The folder is this frame's: the other side scopes every answer, and every application, to it.
+          if (!root) return reply(false, null, 'this panel has no folder');
+          return reply(true, await window.api.js.call(name.slice(3), { ...args, root }), undefined);
+        }
+        if (channel === 'docker') {
+          // Ids and names are checked on the other side before docker is handed them.
+          return reply(true, await window.api.docker.call(name.slice(7), args), undefined);
         }
         if (channel === 'pf') {
           // A forward is named by id; the kubectl line is written on the other side.
@@ -822,6 +835,21 @@ function Frame({
        * profiles, the module — goes through `buildCommand`, which refuses a
        * word a shell would read as anything but a word.
        */
+      // A terminal standing in one application's folder: the folder must be under the panel's.
+      if (name === 'js.shell') {
+        const dir = String(args.dir ?? '');
+        if (!root || !(dir === root || dir.startsWith(`${root}/`))) return { ok: false, error: 'that folder is not under this panel' };
+        const sessionId = await store.openShellNear(panelId, String(args.name ?? dir.split('/').pop() ?? 'shell').slice(0, 40), '', { ...below(panelId), cwd: dir });
+        return sessionId ? { ok: true, sessionId } : { ok: false, error: 'the app could not open a terminal' };
+      }
+      // A shell in a container: the line is the app's (`docker exec -it <id> …`), the panel only names the container.
+      if (name === 'docker.shell') {
+        const answer = (await window.api.docker.call('shellCommand', { id: String(args.id ?? '') })) as { ok?: boolean; command?: string; error?: string };
+        if (!answer.ok || !answer.command) return { ok: false, error: answer.error ?? 'No shell for that container.' };
+        const title = args.name ? `${String(args.name).slice(0, 40)} (container)` : 'container';
+        const sessionId = await store.openShellNear(panelId, title, answer.command, below(panelId));
+        return sessionId ? { ok: true, sessionId } : { ok: false, error: 'the app could not open a terminal' };
+      }
       if (name === 'build.run') {
         if (!root) return { ok: false, error: 'this panel has no project' };
         const node = args.tool === 'ng' || args.tool === 'script';
@@ -1150,6 +1178,22 @@ function Frame({
     });
     const stopState = window.api.spring.onState((run) => {
       if (mine(run)) tell('spring', { kind: 'state', run });
+    });
+    return () => {
+      stopOutput();
+      stopState();
+    };
+  }, [view.listens, root]);
+
+  // JavaScript runs: what they print and where they stand, to a panel that asked and only for its own folder.
+  useEffect(() => {
+    if (!view.listens?.includes('js') || !root) return;
+    const mine = (dir: unknown) => typeof dir === 'string' && (dir === root || dir.startsWith(`${root}/`) || root.startsWith(`${dir}/`));
+    const stopOutput = window.api.js.onOutput((payload) => {
+      if (mine(payload.dir)) tell('js', { kind: 'output', ...payload });
+    });
+    const stopState = window.api.js.onState((run) => {
+      if (run.gone || mine(run.dir)) tell('js', { kind: 'state', run });
     });
     return () => {
       stopOutput();

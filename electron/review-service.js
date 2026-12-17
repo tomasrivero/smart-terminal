@@ -2481,15 +2481,55 @@ class ReviewService {
           ? args.strategy
           : (this.store.prefs()['merge.strategy'] ?? 'MERGE_COMMIT');
         const failedHere = new Set();
+        const mergedHere = new Set();
         const results = [];
+        const skip = (repoId, prId, error) => {
+          failedHere.add(`${repoId}#${prId}`);
+          results.push({ repoId, prId, ok: false, skipped: true, error });
+        };
         for (const one of wanted) {
           const repoId = str(one?.repoId, 'A repository');
           const prId = num(one?.prId);
-          const waits = (Array.isArray(one?.after) ? one.after : []).map(Number).filter((id) => failedHere.has(`${repoId}#${id}`));
+          const ids = (list) => (Array.isArray(list) ? list : []).map(Number).filter(Number.isInteger);
+          const waits = ids(one?.after).filter((id) => failedHere.has(`${repoId}#${id}`));
           if (op === 'merge' && waits.length) {
-            failedHere.add(`${repoId}#${prId}`);
-            results.push({ repoId, prId, ok: false, skipped: true, error: `#${waits.join(', #')} did not merge, and this one goes after it` });
+            skip(repoId, prId, `#${waits.join(', #')} did not merge, and this one goes after it`);
             continue;
+          }
+          if (op === 'merge') {
+            /*
+             * Nothing merged that could break the target.
+             *
+             * One that changes the same lines as a pull request merged earlier
+             * in this pass is held even if git would take it: the two together
+             * were never built. It is updated from its target and merged once
+             * its build passes — on purpose, by somebody, not in a sweep.
+             */
+            const clashed = ids(one?.clashes).filter((id) => mergedHere.has(`${repoId}#${id}`));
+            if (clashed.length) {
+              skip(repoId, prId, `changes the same lines as #${clashed.join(', #')}, just merged: update it from its target and merge it once its build passes`);
+              continue;
+            }
+            /*
+             * And whether it still merges cleanly, asked now — after whatever
+             * this pass already put into the target — of the clone, with both
+             * sides fetched.
+             */
+            let paths = null;
+            try {
+              paths = await e.checkConflicts(repoId, prId, { fetch: true });
+            } catch {
+              paths = null;
+            }
+            if (paths === null && e.requireRepo(repoId).localPath) {
+              skip(repoId, prId, 'could not check that it still merges cleanly (the fetch or the check failed): try again');
+              continue;
+            }
+            if (Array.isArray(paths) && paths.length) {
+              const after = [...mergedHere].filter((key) => key.startsWith(`${repoId}#`)).map((key) => key.slice(repoId.length));
+              skip(repoId, prId, `conflicts with its target now${after.length ? ` that ${after.join(', ')} went in` : ''} (${paths.length} file${paths.length === 1 ? '' : 's'}): resolve them first`);
+              continue;
+            }
           }
           try {
             let message = null;
@@ -2512,6 +2552,7 @@ class ReviewService {
               });
               message = out?.alreadyMerged ? 'it was already merged' : null;
             }
+            if (op === 'merge') mergedHere.add(`${repoId}#${prId}`);
             results.push({ repoId, prId, ok: true, message });
           } catch (error) {
             failedHere.add(`${repoId}#${prId}`);

@@ -92,9 +92,14 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const weekday = (iso, long = false) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: long ? 'long' : 'short' });
 
 function personState(p) {
-  if (!p.online) return { key: 'off', text: p.lastSeen ? `Away, seen ${ago(p.lastSeen)}` : 'Has not signed in from the app yet' };
+  if (!p.online) return { key: 'off', text: p.lastSeen ? `Offline, seen ${ago(p.lastSeen)}` : 'Has not signed in from the app yet' };
   if (p.paused) return { key: 'paused', text: 'Sharing paused' };
-  if (p.sessions.some((s) => s.busy || s.active)) return { key: 'working', text: 'Working now' };
+  const at = p.presence?.state;
+  // How present they are comes from the app, through its connection; what they work on, from the reports.
+  if (at === 'away') return { key: 'idle', text: `Away from the computer${p.presence.since ? ` since ${ago(p.presence.since).replace(/ ago$/, '')}` : ''}` };
+  if (at === 'idle') return { key: 'idle', text: `Idle for ${Math.max(5, Math.round((p.presence.idleSeconds || 0) / 60))} min` };
+  if (p.sessions.some((s) => s.busy || s.active)) return { key: 'working', text: at === 'elsewhere' ? 'Working, in another app now' : 'Working now' };
+  if (at === 'elsewhere') return { key: 'idle', text: 'Online, in another app' };
   return { key: 'idle', text: 'Online, idle' };
 }
 

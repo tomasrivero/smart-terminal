@@ -219,7 +219,8 @@ test('the relay offers what is open, opens it for the browser, and types what co
 
   ws.say({ t: 'welcome' });
   assert.equal(relay.status().connected, true);
-  assert.deepEqual(ws.sent[1], { t: 'sessions', list: [{ id: 's1', title: 'API', kind: 'shell', folder: 'api', repo: '' }] }, 'the never-shared one is not offered');
+  assert.equal(ws.sent[1].t, 'presence', 'how present the person is goes first');
+  assert.deepEqual(ws.sent[2], { t: 'sessions', list: [{ id: 's1', title: 'API', kind: 'shell', folder: 'api', repo: '' }] }, 'the never-shared one is not offered');
 
   ws.say({ t: 'open', ch: 'c2', session: 's2', from: 'Chrome on macOS' });
   assert.equal(ws.sent.at(-1).t, 'refused', 'even when asked for by id');
@@ -373,5 +374,55 @@ test('a session that moves into a never-shared folder closes in the browser, and
   ws.say({ t: 'open', ch: 'c3', session: 's1', from: 'Chrome' });
   assert.equal(ws.sent.at(-1).t, 'opened');
   assert.equal(ws.sent.at(-1).replay, '', 'what it printed in there is not sent');
+  relay.stop();
+});
+
+test('presence: active here, active elsewhere, idle after 5 minutes, away after 15 or when the screen locks', () => {
+  const { presenceState } = require('../electron/presence');
+  assert.equal(presenceState({ idleSeconds: 3, focused: true }).state, 'active');
+  assert.equal(presenceState({ idleSeconds: 3, focused: false }).state, 'elsewhere');
+  assert.equal(presenceState({ idleSeconds: 6 * 60, focused: true }).state, 'idle');
+  assert.equal(presenceState({ idleSeconds: 16 * 60 }).state, 'away');
+  assert.equal(presenceState({ idleSeconds: 0, focused: true, locked: true }).state, 'away');
+});
+
+test('the connection says how present the person is, and offers sessions only while the person and the company allow it', async () => {
+  const { FakeWs, made } = fakeSockets();
+  let allowed = false;
+  let at = 0;
+  let state = 'active';
+  const relay = new OrgRelay({
+    WebSocketImpl: FakeWs,
+    sessions: () => [{ id: 's1', title: 'API', kind: 'shell', cwd: '/w/api' }],
+    attach: () => ({ ptyId: 'p1', cols: 100, rows: 30, kind: 'shell', title: 'API', replay: '' }),
+    write: () => {},
+    allowed: () => allowed,
+    presence: () => ({ state, idleSeconds: 4 }),
+    now: () => at,
+  });
+  relay.start('https://org.acme.com', 't');
+  await new Promise((r) => setImmediate(r));
+  const ws = made[0];
+  ws.say({ t: 'welcome', webTerminal: true });
+  assert.deepEqual(ws.sent[1], { t: 'presence', state: 'active', idleSeconds: 4 });
+  assert.deepEqual(ws.sent[2], { t: 'sessions', list: [] }, 'not allowed by the person: nothing offered');
+  ws.say({ t: 'open', ch: 'c0', session: 's1', from: 'Chrome' });
+  assert.equal(ws.sent.at(-1).t, 'refused');
+
+  allowed = true;
+  relay.refresh();
+  assert.equal(ws.sent.at(-1).list.length, 1);
+  ws.say({ t: 'open', ch: 'c1', session: 's1', from: 'Chrome' });
+  assert.equal(ws.sent.at(-1).t, 'opened');
+
+  // The company turns it off: the open one closes and nothing is offered, the connection stays.
+  ws.say({ t: 'policy', webTerminal: false });
+  assert.ok(ws.sent.some((m) => m.t === 'ended' && m.ch === 'c1'));
+  assert.deepEqual(ws.sent.at(-1), { t: 'sessions', list: [] });
+  assert.equal(relay.status().connected, true);
+
+  state = 'away';
+  at = 10;
+  relay.refresh();
   relay.stop();
 });

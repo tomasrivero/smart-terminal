@@ -199,8 +199,11 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
     webUser,
     // A browser always says where a WebSocket comes from; one from another site is refused.
     sameOrigin: (req) => Boolean(req.headers.origin) && (!base || req.headers.origin === new URL(base).origin),
+    now,
     log: (line) => console.log(line),
   });
+  const relaySweep = setInterval(() => relay.sweep(), 30_000);
+  relaySweep.unref?.();
 
   const shells = createShells({ command: shellCommand, spawnPty, store, now, log: (line) => console.log(line) });
   /** Shells need the operator's command on the server and an administrator's yes, for this person's role. */
@@ -318,6 +321,8 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
     const projects = settings().projects;
     // A device is online while it reports, until it goes quiet or says it is closing.
     const live = (s) => t - s.at < ONLINE_MS && !s.payload.gone;
+    // Connected now, from the devices' sockets: the reports only say what they were doing.
+    const present = relay.presence();
     const people = await Promise.all(users.map(async (u) => {
       const mine = snaps.filter((s) => s.user_id === u.id);
       const latest = mine.sort((a, b) => b.at - a.at)[0] ?? null;
@@ -330,7 +335,9 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
         .map((a) => ({ key: a.key, minutes: Math.round(a.minutes) }));
       return {
         ...publicUser(u),
-        online: mine.some(live),
+        online: present.has(u.id) || mine.some(live),
+        // Sharing paused: connected, and nothing more about how present they are.
+        presence: latest?.payload.paused ? (present.has(u.id) ? { state: 'paused', devices: present.get(u.id).devices } : null) : present.get(u.id) ?? null,
         paused: Boolean(latest?.payload.paused),
         lastSeen: latest?.at ?? null,
         devices: devices.map((d) => ({ id: d.id, label: d.label, lastSeen: d.last_seen_at })),
@@ -828,7 +835,7 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
       }
       await store.setSetting('org', next);
       if (next.retentionDays !== current.retentionDays) await applyRetention();
-      if (current.webTerminal !== false && next.webTerminal === false) relay.turnedOff();
+      if ((current.webTerminal !== false) !== (next.webTerminal !== false)) relay.policyChanged();
       if (next.serverShells !== current.serverShells) {
         // Narrowed: whoever may no longer use them loses the ones running.
         const everyone = new Map((await store.users()).map((u) => [u.id, u]));
@@ -861,7 +868,7 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
     }
     return relay.upgrade(req, socket);
   });
-  server.on('close', () => { shells.closeAll(); live.stop(); });
+  server.on('close', () => { shells.closeAll(); live.stop(); clearInterval(relaySweep); });
 
   return { server, store, ready, overview, relay, shells, live };
 }

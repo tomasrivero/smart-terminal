@@ -13,6 +13,11 @@
  * session in a never-shared folder is not offered, and every time one is
  * opened the app says so, and can close it.
  *
+ * The connection is also how the company sees whether this person is at their
+ * computer: it is open while they are signed in, whether or not they let the
+ * browser in, and says every so often how present they are. Sessions are only
+ * offered while both they and their company allow it.
+ *
  * A browser on a phone may ask the session to take its width, so the text is
  * readable there. While it has it open, that size is the session's; when it
  * closes, or gives it back, the session returns to the size the app gave it.
@@ -21,6 +26,8 @@
 const RETRY_MIN_MS = 2000;
 const RETRY_MAX_MS = 60_000;
 const OFF_RETRY_MS = 5 * 60_000;
+/** Presence is said when it changes, and at least this often, so the server knows the device is still there. */
+const PRESENCE_EVERY_MS = 60_000;
 
 class OrgRelay {
   /**
@@ -30,9 +37,15 @@ class OrgRelay {
    * @param isPrivate (cwd) => boolean
    * @param notify    (title, body) => void
    * @param resize    (ptyId, cols, rows) => void — sets the session's size, without the app asking
+   * @param allowed   () => boolean — whether the person lets their browser open this machine's sessions
+   * @param presence  () => { state: 'active'|'elsewhere'|'idle'|'away', idleSeconds }
    */
-  constructor({ WebSocketImpl = globalThis.WebSocket, sessions, attach, write, redraw = () => {}, resize = () => {}, isPrivate = () => false, notify = () => {}, changed = () => {}, log = () => {}, now = Date.now }) {
-    Object.assign(this, { WebSocketImpl, sessions, attach, write, redraw, resize, isPrivate, notify, changed, log, now });
+  constructor({ WebSocketImpl = globalThis.WebSocket, sessions, attach, write, redraw = () => {}, resize = () => {}, isPrivate = () => false, allowed = () => true, presence = () => ({ state: 'active', idleSeconds: 0 }), notify = () => {}, changed = () => {}, log = () => {}, now = Date.now }) {
+    Object.assign(this, { WebSocketImpl, sessions, attach, write, redraw, resize, isPrivate, allowed, presence, notify, changed, log, now });
+    /** What the company says, from the server: whether its browser terminal is on. */
+    this.companyAllows = true;
+    this.lastPresence = '';
+    this.presenceAt = 0;
     this.ws = null;
     this.target = null;
     this.connected = false;
@@ -84,9 +97,21 @@ class OrgRelay {
     }
   }
 
+  /** Whether sessions are offered at all: the person and the company both allow it. */
+  offering() {
+    return this.companyAllows && Boolean(this.allowed());
+  }
+
+  /** The person changed whether they allow it: offered or withdrawn at once. */
+  refresh() {
+    if (!this.offering()) this.#endPrivate(() => true, 'The browser terminal was turned off.');
+    this.#sendList();
+  }
+
   status() {
     return {
       connected: this.connected,
+      offering: this.offering(),
       error: this.error,
       viewers: [...this.channels.values()].map(({ ch, title, from, at }) => ({ ch, title, from, at })),
     };
@@ -114,18 +139,29 @@ class OrgRelay {
     this.#endPrivate((c) => c.ptyId === ptyId);
   }
 
-  #endPrivate(which) {
+  #endPrivate(which, reason = 'The session moved to a folder that is never shared.') {
     let any = false;
     for (const c of [...this.channels.values()]) {
       if (!which(c)) continue;
-      this.#send({ t: 'ended', ch: c.ch, reason: 'The session moved to a folder that is never shared.' });
+      this.#send({ t: 'ended', ch: c.ch, reason });
       this.#remove(c);
       any = true;
     }
     if (any) {
-      this.notify('Closed in your browser', 'A session moved to a folder that is never shared.');
+      this.notify('Closed in your browser', reason);
       this.changed();
     }
+  }
+
+  /** How present the person is: when it changes, and once a minute anyway. */
+  #sendPresence() {
+    if (!this.connected) return;
+    const p = this.presence() ?? {};
+    const state = ['active', 'elsewhere', 'idle', 'away'].includes(p.state) ? p.state : 'active';
+    if (state === this.lastPresence && this.now() - this.presenceAt < PRESENCE_EVERY_MS) return;
+    this.lastPresence = state;
+    this.presenceAt = this.now();
+    this.#send({ t: 'presence', state, idleSeconds: Math.max(0, Math.round(Number(p.idleSeconds) || 0)) });
   }
 
   output(ptyId, data) {
@@ -214,9 +250,18 @@ class OrgRelay {
       this.error = null;
       this.retryMs = RETRY_MIN_MS;
       this.lastList = '';
+      this.lastPresence = '';
+      this.companyAllows = m.webTerminal !== false;
+      this.#sendPresence();
       this.#sendList();
       clearInterval(this.listTimer);
-      this.listTimer = setInterval(() => this.#sendList(), 3000);
+      this.listTimer = setInterval(() => { this.#sendPresence(); this.#sendList(); }, 3000);
+      this.changed();
+      return;
+    }
+    if (m.t === 'policy') {
+      this.companyAllows = m.webTerminal !== false;
+      this.refresh();
       this.changed();
       return;
     }
@@ -260,6 +305,7 @@ class OrgRelay {
   }
 
   #offered() {
+    if (!this.offering()) return [];
     return this.sessions().filter((s) => !this.isPrivate(s.cwd));
   }
 

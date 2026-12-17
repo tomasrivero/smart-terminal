@@ -246,12 +246,18 @@ class OrgService {
     return { ok: true, ...this.overview() };
   }
 
-  /** The relay runs exactly while someone is signed in, they allow it, and the company does. */
+  /**
+   * The connection to the server runs exactly while someone is signed in: it
+   * is how the company sees they are there. Whether it offers this machine's
+   * sessions is the relay's to decide, from their allowing it and the company's.
+   */
   syncRelay() {
     if (!this.relay) return;
     const token = this.state.token ? this.token() : null;
-    if (token && this.state.allowWeb && this.state.policy?.webTerminal !== false) this.relay.start(this.serverUrl(), token);
-    else this.relay.stop();
+    if (token) {
+      this.relay.start(this.serverUrl(), token);
+      this.relay.refresh?.();
+    } else this.relay.stop();
   }
 
   deviceName() {

@@ -11,6 +11,9 @@ const { createHash, randomUUID } = require('node:crypto');
 const { PtyManager, claudeLaunchLine, quoteArg } = require('./pty-manager');
 const { OrgRelay } = require('./org-relay');
 const { PtySizer } = require('./pty-sizer');
+const { presenceState } = require('./presence');
+/** Whether the screen is locked: away, whatever the idle time says. */
+let screenLocked = false;
 const { isPrivate } = require('./org-report');
 const { readUsage } = require('./usage');
 const { ProfileStore, discoverAccountDirs } = require('./profiles');
@@ -617,6 +620,12 @@ function createOrgRelay() {
       }, 80);
     },
     isPrivate: (cwd) => isPrivate(cwd, orgService?.state.privateFolders ?? []),
+    allowed: () => Boolean(orgService?.state.allowWeb),
+    presence: () => presenceState({
+      idleSeconds: powerMonitor.getSystemIdleTime(),
+      focused: Boolean(BrowserWindow.getFocusedWindow()),
+      locked: screenLocked,
+    }),
     notify: (title, body) => {
       if (Notification.isSupported()) new Notification({ title, body }).show();
     },
@@ -3841,6 +3850,8 @@ if (isPrimaryInstance) app.whenReady().then(() => {
   const { powerMonitor } = require('electron');
   powerMonitor.on('suspend', () => { void orgService?.goodbye(); });
   powerMonitor.on('resume', () => { void orgService?.sendNow(); });
+  powerMonitor.on('lock-screen', () => { screenLocked = true; });
+  powerMonitor.on('unlock-screen', () => { screenLocked = false; });
   // What the hours held back is looked at again on a clock of its own: the
   // delivery extension promises the morning, and something has to bring it.
   teamsService?.start();

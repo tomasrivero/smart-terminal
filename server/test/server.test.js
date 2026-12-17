@@ -639,9 +639,10 @@ test('the browser reaches its owner\'s session through the device, and nobody el
     const log = (await s.call('GET', '/api/admin/audit', { cookie: admin })).json.entries;
     assert.ok(log.some((e) => e.action === 'terminal.opened' && e.target === 'Ana Mac'));
 
-    // Turned off by the company: the device is let go at once.
+    // Turned off by the company: the device stays connected, is told, and its sessions are not offered any more.
     await s.call('PUT', '/api/admin/settings', { cookie: admin, body: { webTerminal: false } });
-    assert.equal((await device.closed).code, 4003);
+    assert.deepEqual(await device.next(), { t: 'policy', webTerminal: false });
+    assert.deepEqual((await s.call('GET', '/api/web/terminals', { cookie: anaWeb })).json.devices[0].sessions, []);
   } finally {
     for (const o of open) try { o.ws.close(); } catch {}
     s.server.closeAllConnections?.();
@@ -922,4 +923,46 @@ test('a company that stops collecting titles and plans keeps none, whatever an o
     assert.equal(ana.accounts[0].plan, '');
     assert.ok(!JSON.stringify(ana).includes('ana@personal.example'), 'an account\'s e-mail address is not kept');
   } finally { await s.close(); }
+});
+
+test('a person is as present as their most present device, and offline the moment the last one closes', async () => {
+  const s = await boot();
+  const wsBase = `ws://127.0.0.1:${s.server.address().port}`;
+  const open = [];
+  try {
+    const admin = await s.webLogin();
+    const ana = await s.call('POST', '/api/admin/users', { cookie: admin, body: { email: 'ana@acme.com', role: 'member' } });
+    const connect = async (device) => {
+      const token = (await s.call('POST', '/api/app/login', { body: { email: 'ana@acme.com', password: ana.json.password, device } })).json.token;
+      const d = socket(`${wsBase}/api/app/relay`);
+      open.push(d);
+      await d.ready;
+      d.send({ t: 'hello', token });
+      assert.deepEqual(await d.next(), { t: 'welcome', webTerminal: true });
+      return d;
+    };
+    const anaNow = async () => (await s.call('GET', '/api/web/overview', { cookie: admin })).json.people.find((p) => p.email === 'ana@acme.com');
+    assert.equal((await anaNow()).online, false);
+
+    const mac = await connect('Mac');
+    mac.send({ t: 'presence', state: 'away', idleSeconds: 1200 });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal((await anaNow()).online, true, 'online from the socket, before any report');
+    assert.equal((await anaNow()).presence.state, 'away');
+
+    const pc = await connect('PC');
+    pc.send({ t: 'presence', state: 'elsewhere', idleSeconds: 20 });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.deepEqual({ ...(await anaNow()).presence, since: 0 }, { state: 'elsewhere', since: 0, idleSeconds: 20, devices: 2 });
+
+    pc.ws.close();
+    mac.ws.close();
+    await Promise.all([pc.closed, mac.closed]);
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal((await anaNow()).online, false);
+  } finally {
+    for (const o of open) try { o.ws.close(); } catch {}
+    s.server.closeAllConnections?.();
+    await s.close();
+  }
 });

@@ -10,8 +10,14 @@
  * of either. Only the person signed in on that device can open its sessions —
  * not an administrator, not anybody else.
  *
+ * The same socket says whether the person is at their computer: it stays open
+ * while they are signed in, whether or not they let the browser in, and the
+ * app tells it how present they are. Closed, they are offline at once.
+ *
  * Device ↔ server, JSON text frames:
- *   → hello {token}                         ← welcome {} | close 4001
+ *   → hello {token}                         ← welcome {webTerminal} | close 4001
+ *   → presence {state, idleSeconds}         state: active | elsewhere | idle | away
+ *                                           ← policy {webTerminal} when the company changes it
  *   → sessions {list}
  *   ← open {ch, session, from}              → opened {ch, cols, rows, title, replay} | refused {ch, error}
  *   ← in {ch, data}                         → out {ch, data}, size {ch, cols, rows}, ended {ch, reason}
@@ -25,6 +31,11 @@ const crypto = require('node:crypto');
 const { accept, refuse } = require('./ws');
 
 const MAX_CHANNELS_PER_USER = 12;
+const PRESENCE = new Set(['active', 'elsewhere', 'idle', 'away']);
+/** A device that says nothing for this long is taken for gone: its socket is closed. */
+const SILENT_MS = 3 * 60_000;
+/** Most present first: a person is as present as their most present device. */
+const RANK = { active: 0, elsewhere: 1, idle: 2, away: 3 };
 const MAX_INPUT = 64 * 1024;
 
 function browserName(ua) {
@@ -55,7 +66,7 @@ function cleanSession(s) {
   };
 }
 
-function createRelay({ store, live = null, enabled, webUser, sameOrigin, log = () => {} }) {
+function createRelay({ store, live = null, enabled, webUser, sameOrigin, now = Date.now, log = () => {} }) {
   /** token id → { id, userId, label, conn, sessions, since } */
   const devices = new Map();
   /** ch → { ch, userId, deviceId, browser, title, at } */
@@ -90,23 +101,31 @@ function createRelay({ store, live = null, enabled, webUser, sameOrigin, log = (
         greeting = true;
         Promise.resolve(store.resolveToken(m.token, 'device')).then((who) => {
           if (!who) return conn.close(4001, 'This device is not signed in, or was signed out.');
-          if (!enabled()) return conn.close(4003, 'Your company has turned off the terminal in the browser.');
           clearTimeout(timer);
           const old = devices.get(who.token.id);
           if (old) old.conn.close(4000, 'Connected again.');
-          me = { id: who.token.id, userId: who.user.id, label: who.token.label || 'A device', conn, sessions: [], since: Date.now() };
+          me = { id: who.token.id, userId: who.user.id, label: who.token.label || 'A device', conn, sessions: [], since: now(), heardAt: now(), presence: 'active', presenceAt: now(), idleSeconds: 0 };
           devices.set(me.id, me);
           // Held against its sign-in: signed out, revoked or run out, the device is cut off at once.
           live?.watch(who.token.id, who.user.id, conn);
-          json(conn, { t: 'welcome' });
+          json(conn, { t: 'welcome', webTerminal: enabled() });
         }, (error) => {
           log(`relay: could not check a device: ${error.message}`);
           conn.close(1011, 'The server could not check this device.');
         });
         return;
       }
+      me.heardAt = now();
+      if (m.t === 'presence') {
+        const state = PRESENCE.has(m.state) ? m.state : 'active';
+        if (state !== me.presence) me.presenceAt = now();
+        me.presence = state;
+        me.idleSeconds = Math.max(0, Math.min(7 * 86_400, Number(m.idleSeconds) | 0));
+        return;
+      }
       if (m.t === 'sessions') {
-        me.sessions = (Array.isArray(m.list) ? m.list : []).slice(0, 100).map(cleanSession).filter((s) => s.id);
+        // Only while the company lets the browser in: otherwise nothing of them is kept.
+        me.sessions = enabled() ? (Array.isArray(m.list) ? m.list : []).slice(0, 100).map(cleanSession).filter((s) => s.id) : [];
         return;
       }
       const c = channels.get(String(m.ch ?? ''));
@@ -185,8 +204,32 @@ function createRelay({ store, live = null, enabled, webUser, sameOrigin, log = (
     forgetUser(userId) {
       for (const d of devices.values()) if (d.userId === userId) d.conn.close(4001, 'Signed out.');
     },
-    turnedOff() {
-      for (const d of devices.values()) d.conn.close(4003, 'Your company has turned off the terminal in the browser.');
+    /** The company turned the browser terminal off or on: devices stay connected, and are told. */
+    policyChanged() {
+      const on = enabled();
+      if (!on) for (const c of [...channels.values()]) endChannel(c.ch, 'Your company has turned off the terminal in the browser.');
+      for (const d of devices.values()) {
+        if (!on) d.sessions = [];
+        json(d.conn, { t: 'policy', webTerminal: on });
+      }
+    },
+    /**
+     * How present each person is, from their connected devices: the most
+     * present one counts. Nobody connected: not in the map, so offline.
+     */
+    presence() {
+      const byUser = new Map();
+      for (const d of devices.values()) {
+        const held = byUser.get(d.userId);
+        if (!held || RANK[d.presence] < RANK[held.state]) {
+          byUser.set(d.userId, { state: d.presence, since: d.presenceAt, idleSeconds: d.idleSeconds, devices: (held?.devices ?? 0) + 1 });
+        } else held.devices += 1;
+      }
+      return byUser;
+    },
+    /** Devices that went silent without closing (a laptop lid, a dropped network) are let go. */
+    sweep() {
+      for (const d of [...devices.values()]) if (now() - d.heardAt > SILENT_MS) d.conn.close(4002, 'Nothing heard from this device for a while.');
     },
     stats: () => ({ devices: devices.size, channels: channels.size }),
   };

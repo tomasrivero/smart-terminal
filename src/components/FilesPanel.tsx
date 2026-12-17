@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { BuildMark, buildWords } from './BuildMark';
+import { listenFolderNotice, tellFolder } from '../lib/folderNotice';
 import { belongsTo, onBuildEnded, useModuleBuild } from '../lib/buildStatus';
 import { DOCK_BUILD as BUILD_TAB, showBuild as showBuildWindow } from '../lib/toolDock';
 import { startDrag } from '../lib/resize';
@@ -103,9 +104,8 @@ setRevealHook((path, from, to) => {
 const pendingRenames = new Set<string>();
 
 /** A word to the person about a change to the tree, shown by the panel that asked. Red unless it went well. */
-const noticeListeners = new Map<string, (notice: { text: string; good: boolean }) => void>();
 function tell(panelId: string, text: string, good = false) {
-  noticeListeners.get(panelId)?.({ text, good });
+  tellFolder(panelId, text, good);
 }
 
 /*
@@ -256,12 +256,7 @@ export function FilesPanel({ panelId }: { panelId: string }) {
    */
   const [selection, setSelection] = useState<{ from: number; to: number; text: string; path: string } | null>(null);
   const [notice, setNotice] = useState<{ text: string; good: boolean } | null>(null);
-  useEffect(() => {
-    noticeListeners.set(panelId, setNotice);
-    return () => {
-      noticeListeners.delete(panelId);
-    };
-  }, [panelId]);
+  useEffect(() => listenFolderNotice(panelId, setNotice), [panelId]);
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(null), 4500);

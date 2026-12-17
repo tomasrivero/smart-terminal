@@ -634,6 +634,8 @@ class ReviewService {
           forgeMerge,
           // Other open pull requests into the same target it will conflict with once either merges (worked out in the clone).
           foreseen: open ? this.foreseenOf(pr.repoId, pr.id, clash) : [],
+          // The open pull requests it should merge after, found rather than declared: cut from one's branch, or the newer of two that clash.
+          after: open ? this.engine.orderOf?.(pr.repoId, pr.id) ?? [] : [],
           // "1/2 approvals", when the target requires some and the stances still match what the forge shows.
           approvals: open ? this.engine.approvalCount?.(pr.repoId, pr.id) ?? null : null,
           migrationClash: clash,
@@ -1679,6 +1681,7 @@ class ReviewService {
       forgeMerge,
       // Open pull requests into the same target this one will conflict with once either merges.
       foreseen: pr?.state === 'OPEN' ? this.foreseenOf(repoId, prId, migrationClash) : [],
+      after: pr?.state === 'OPEN' ? this.engine.orderOf?.(repoId, prId) ?? [] : [],
       // A merge the forge will do itself when the build passes (Forgejo), while the pull request is open.
       autoMerge: pr?.state === 'OPEN' ? pr.autoMerge ?? null : null,
       // Merged: how its target's build took it (watched, green, red), and the fix or revert prepared for a red one.
@@ -1687,6 +1690,8 @@ class ReviewService {
       buildRerun: merging?.rerun ?? null,
       // Whether "Update the branch" is offered: behind its target (as the forge said, or a merge held on it), and how it can be done.
       branchUpdate: merging?.update ?? null,
+      // The same, offered whether or not it is behind: bringing the target in again is always the author's to ask.
+      branchRefresh: pr?.state === 'OPEN' ? this.engine.branchRefresh?.(repoId, prId) ?? null : null,
       // How far behind its target and how it last took the target in (merged, rebased, or not since it was cut).
       branchSync: pr?.state === 'OPEN' ? merging?.behind ?? null : null,
       migrationClash,

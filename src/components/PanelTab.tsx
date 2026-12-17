@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ProjectBranchWidget } from './ProjectBranches';
 import { useStore } from '../state/store';
 import { leafOfTab } from '../state/layout';
 import { Popover } from './Popover';
@@ -200,6 +201,7 @@ export function PanelTab({
           project
         </span>
       )}
+      {project && <ProjectBranchWidget panelId={panelId} />}
       {!monitor && !view && !shop && !housekeeping && !settings && !usages && !debug && unsaved && <span className="file-tab-dirty" title="unsaved changes" />}
       {/*
         The same two colours the Git tab uses for the same two things, so a

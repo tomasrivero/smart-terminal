@@ -593,6 +593,8 @@ export interface Settings {
   folderColour: string;
   /** Whether an open folder is drawn differently from a shut one. */
   folderStyle: 'plain' | 'open-shut';
+  /** How the project tree reads: its size, its colours, and what each row shows. */
+  tree: TreeLook;
   /**
    * How code looks in the editor: which colour theme, the person's own themes,
    * and the typography and guides around it. Saved with the rest of the
@@ -851,4 +853,21 @@ export interface CodeStyleSettings {
    */
   autoSave: 'off' | 'afterDelay' | 'onFocusChange';
   autoSaveDelay: number;
+}
+
+/** The project tree's look (Files, Packages, Project): set in Settings → Files. */
+export interface TreeLook {
+  fontSize: 'small' | 'default' | 'large' | 'larger';
+  density: 'compact' | 'normal' | 'comfortable';
+  iconSize: 'small' | 'default' | 'large';
+  /** A colour for names, or null for the theme's. */
+  nameColour: string | null;
+  /** A colour for the grey detail beside a name — "Maven · v.2.1" — or null for the theme's. */
+  detailColour: string | null;
+  /** Modules in bold, as IntelliJ draws them. */
+  moduleBold: boolean;
+  /** "Maven · v.2.1", "sources", a count: the detail beside a name. */
+  showDetail: boolean;
+  /** A module's folder beside its name — `~/dev/shop/agent-ms` — as IntelliJ's Project view shows it. */
+  showPath: boolean;
 }

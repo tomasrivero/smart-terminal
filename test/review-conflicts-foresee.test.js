@@ -279,3 +279,24 @@ test('a "Conflicts now" notification lands on the conflict card, once the pull r
   // The panel's navigate handler asks for it, on the Review tab.
   assert.match(source, /place\.focus === 'conflicts'[\s\S]{0,400}prTab = 'review'/);
 });
+
+test('an order nobody declared: a branch cut from another open one follows it, and of two that clash the newer follows the older', async () => {
+  const { dir, shas } = repo();
+  // s is cut from z: it carries z's commit.
+  sh(dir, 'checkout', '-qb', 's', 'z');
+  fs.writeFileSync(path.join(dir, 'c.txt'), 'c\n');
+  sh(dir, 'add', '.');
+  sh(dir, 'commit', '-qm', 's');
+  shas.s = sh(dir, 'rev-parse', 's');
+  sh(dir, 'checkout', '-q', 'main');
+  const rows = [row(1, 'x', shas), row(2, 'y', shas), row(3, 'z', shas), row(4, 's', shas)];
+  const { engine } = engineOver(dir, rows);
+  engine.git.isAncestor = (...args) => new ReviewGit().isAncestor(...args);
+  await engine.predictConflicts('r');
+  assert.deepEqual(engine.orderOf('r', 4), [{ prId: 3, title: 'PR 3', why: 'built' }], '#4 is built on #3');
+  assert.deepEqual(engine.orderOf('r', 3), [], 'and not the other way round');
+  assert.deepEqual(engine.orderOf('r', 2), [{ prId: 1, title: 'PR 1', why: 'clash' }], 'x and y clash: the newer one after the older');
+  assert.deepEqual(engine.orderOf('r', 1), []);
+  rows[2].state = 'MERGED';
+  assert.deepEqual(engine.orderOf('r', 4), [], 'one that went in is no order to follow');
+});

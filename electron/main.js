@@ -73,6 +73,7 @@ const {
   readFilenamesPlist,
 } = require('./files');
 const langFiles = require('./lang-files');
+const { projectRepos } = require('./project-repos');
 const git = require('./git');
 const { searchInTree, replaceInFiles } = require('./file-search');
 const { removeWorktrees, cwdsInTranscript } = require('./session-worktrees');
@@ -2763,6 +2764,8 @@ function registerIpc() {
   });
   const GIT = {
     root: (root) => git.repoRoot(root),
+    // The checkouts a project's build names — a build pom's `../agent-ms` modules — each once.
+    projectRepos: async (root) => ({ ok: true, repos: await projectRepos(root, git.repoRoot) }),
     status: async (root) => {
       const state = await git.status(root);
       if (!state.ok) return state;

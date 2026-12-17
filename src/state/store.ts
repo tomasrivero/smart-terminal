@@ -153,6 +153,7 @@ export const DEFAULT_SETTINGS: Settings = {
   languageConfig: {},
   languagesOff: [],
   folderStyle: 'open-shut',
+  tree: { fontSize: 'default', density: 'normal', iconSize: 'default', nameColour: null, detailColour: null, moduleBold: false, showDetail: true, showPath: false },
   sidebarShowSessions: true,
   sidebarShowFolders: true,
   sidebarShowMonitor: true,
@@ -1196,6 +1197,8 @@ export const useStore = create<State>((set, get) => ({
     window.api.pty.releaseOrphans();
 
     const settings = { ...DEFAULT_SETTINGS, ...(saved.settings || {}) };
+    // A tree look saved before one of its parts existed keeps the rest and takes the new part's default.
+    settings.tree = { ...DEFAULT_SETTINGS.tree, ...((saved.settings as Partial<Settings> | undefined)?.tree ?? {}) };
     // Nested, so a field added after the settings were saved still gets its default.
     settings.codeStyle = cleanCodeStyle(saved.settings?.codeStyle);
     const baseLayout = saved.layout ?? makeLeaf();

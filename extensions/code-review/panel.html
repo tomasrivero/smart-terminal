@@ -292,7 +292,12 @@
   table.list tr.repo-group:first-child td { padding-top: 4px; }
   table.list tr.repo-group .repo-group-name { font-weight: 600; }
   /* An order found rather than declared: a quiet accent, louder when one branch is built on another. */
-  .branch-sync-actions { display: inline-flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+  /* The buttons under the line that says where the branch stands, the width of the box: in the narrow side column they squeezed the words to one per line and ran out of it. */
+  .branch-sync { flex-wrap: wrap; }
+  .branch-sync > span:not(.branch-sync-dot):not(.branch-sync-actions):not(.faint) { flex: 1 1 160px; min-width: 0; }
+  .branch-sync .faint { white-space: nowrap; }
+  .branch-sync-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; flex: 1 0 100%; margin-left: 0; }
+  .branch-sync-actions .btn { justify-content: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .btn.icon-btn { display: inline-flex; align-items: center; gap: 5px; }
   .chip.order-chip { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); color: var(--accent); }
   .chip.order-chip.is-built { background: color-mix(in srgb, var(--accent) 12%, transparent); }
@@ -696,7 +701,6 @@
   .branch-sync-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok, #4fa356); flex: none; }
   .branch-sync:not(.is-ok) { border-color: var(--border); background: var(--bg-panel); }
   .branch-sync:not(.is-ok) .branch-sync-dot { background: var(--text-faint); }
-  .branch-sync .faint + .branch-sync-actions { margin-left: 8px; }
 
   /* ── the numbers across the top ───────────────────────────────────────────
      These are the first thing anybody looks at and they were flat boxes. The
@@ -3373,7 +3377,8 @@
     // Not known and nothing to offer: nothing worth a line.
     if (!known && !buttons) return '';
     return '<div class="branch-sync' + (known ? ' is-ok' : '') + '"><span class="branch-sync-dot"></span><span><strong>' + (known ? 'Up to date with ' + esc(target) : 'Not known yet whether it has everything ' + esc(target) + ' has') + '</strong>' +
-      (known && b.sync ? ' · ' + esc(syncWords(b.sync, target)) : '') + '</span>' +
+      // Up to date and never synced: it was cut from the target's newest commit, which is what to say — not "not synced".
+      (known && b.sync ? ' · ' + esc(b.sync.how === 'merged' || b.sync.how === 'rebased' ? syncWords(b.sync, target) : 'cut from its newest commit') : '') + '</span>' +
       (known && b.at ? '<span class="faint">checked ' + esc(when(b.at)) + '</span>' : '') + buttons + '</div>';
   }
 

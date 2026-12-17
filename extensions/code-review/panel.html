@@ -292,7 +292,14 @@
   table.list tr.repo-group:first-child td { padding-top: 4px; }
   table.list tr.repo-group .repo-group-name { font-weight: 600; }
   /* An order found rather than declared: a quiet accent, louder when one branch is built on another. */
-  .branch-sync-actions { display: inline-flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+  /* The buttons under the line that says where the branch stands, the width of the box: in the narrow side column they squeezed the words to one per line and ran out of it. */
+  .side-repo { display: inline-flex; align-items: center; gap: 6px; margin: 2px 0 6px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-muted); font-size: 12px; font-weight: 600; max-width: 100%; }
+  .side-repo span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .branch-sync { flex-wrap: wrap; }
+  .branch-sync > span:not(.branch-sync-dot):not(.branch-sync-actions):not(.faint) { flex: 1 1 160px; min-width: 0; }
+  .branch-sync .faint { white-space: nowrap; }
+  .branch-sync-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; flex: 1 0 100%; margin-left: 0; }
+  .branch-sync-actions .btn { justify-content: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .btn.icon-btn { display: inline-flex; align-items: center; gap: 5px; }
   .chip.order-chip { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); color: var(--accent); }
   .chip.order-chip.is-built { background: color-mix(in srgb, var(--accent) 12%, transparent); }
@@ -696,7 +703,6 @@
   .branch-sync-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok, #4fa356); flex: none; }
   .branch-sync:not(.is-ok) { border-color: var(--border); background: var(--bg-panel); }
   .branch-sync:not(.is-ok) .branch-sync-dot { background: var(--text-faint); }
-  .branch-sync .faint + .branch-sync-actions { margin-left: 8px; }
 
   /* ── the numbers across the top ───────────────────────────────────────────
      These are the first thing anybody looks at and they were flat boxes. The
@@ -1124,6 +1130,26 @@
     /* A column just wide enough for a tick, and a bar that only exists when something is chosen. */
     .list th.pick, .list td.pick { width: 26px; padding-right: 0; text-align: center; }
     .picked-bar { margin: 6px 0 8px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-panel); }
+    .batch-bar { position: sticky; top: 0; z-index: 5; display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+    .batch-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .batch-select { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.917rem; }
+    .batch-select .link[disabled] { opacity: .4; pointer-events: none; }
+    .batch-select .count { color: var(--text-faint); font-size: 0.833rem; }
+    .batch-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .batch-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
+    .batch-running { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: 0.917rem; }
+    .batch-running .spinner { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: batch-spin .8s linear infinite; }
+    @keyframes batch-spin { to { transform: rotate(360deg); } }
+    .batch-hint { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0 8px; font-size: 0.917rem; }
+    .batch-confirm { border-top: 1px solid var(--border); padding-top: 8px; }
+    .batch-confirm-title { color: var(--text-muted); font-size: 0.917rem; margin-bottom: 6px; }
+    .batch-plan { margin: 0 0 8px; padding-left: 22px; display: flex; flex-direction: column; gap: 4px; }
+    .batch-plan li.is-skip { opacity: .6; }
+    .batch-plan-title { font-weight: 600; }
+    .batch-why { color: var(--warn, #d29922); font-size: 0.833rem; }
+    .batch-result { margin: 6px 0 8px; padding: 6px 10px; border: 1px solid color-mix(in srgb, var(--ok, #4fa356) 40%, var(--border)); border-radius: var(--r-sm); background: color-mix(in srgb, var(--ok, #4fa356) 7%, var(--bg-panel)); }
+    .batch-result.has-bad { border-color: color-mix(in srgb, var(--warn, #d29922) 45%, var(--border)); background: color-mix(in srgb, var(--warn, #d29922) 7%, var(--bg-panel)); }
+    .batch-result ul { margin: 4px 0 0; padding-left: 18px; font-size: 0.917rem; }
 
     /* Your own words: set apart from the threads it sits above, without being a card among cards. */
     .say-box { margin-bottom: 12px; }
@@ -1371,6 +1397,8 @@
    * three hours ago say "just now".
    */
   function parseTime(value) {
+    // A number is milliseconds since the epoch (some records keep them so): "rebased on pos-v2 1797351130000" was this.
+    if (typeof value === 'number' || /^\d{11,}$/.test(String(value || ''))) return Number(value);
     var text = String(value || '');
     if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(text)) text = text.replace(' ', 'T') + 'Z';
     return Date.parse(text.replace(' ', 'T'));
@@ -2088,7 +2116,9 @@
      * A bar that is there only when it has something to say. Above the list, so
      * the count and the button are where the eye already is after ticking.
      */
-    html += pickedBar();
+    state.dashShown = {};
+    rows.forEach(function (row) { if (row.pr) state.dashShown[prKeyOf(row.repoId, row.pr.id)] = true; });
+    html += pickedBar(rows);
     if (f.blocked) {
       html += drawBlocked(rows.filter(function (r) { return r.blocked; }), Boolean(f.flags.length || f.mine || f.authors.length || f.text));
       return html + '</div>';
@@ -2513,6 +2543,29 @@
   /** A pull request's own name in the chosen set: repository and number together. */
   function prKeyOf(repoId, prId) { return repoId + '#' + prId; }
 
+  /** One operation over the chosen pull requests, in the main process, reported per pull request. */
+  function runBatch(op, prs, extra, words) {
+    state.batchResult = null;
+    state.batchRunning = words[0] + ' ' + prs.length + '…';
+    act('batch-' + op, function () { return call('batchPrs', Object.assign({ op: op, prs: prs }, extra || {})); }, function (r) {
+      var parts = [r.done + ' ' + words[1]];
+      if (r.failed) parts.push(r.failed + ' failed');
+      if (r.skipped) parts.push(r.skipped + ' skipped');
+      state.batchResult = { title: parts.join(' · '), results: r.results || [] };
+      // What went through leaves the choice; what did not stays ticked, to try again.
+      (r.results || []).forEach(function (one) { if (one.ok) delete state.chosen[prKeyOf(one.repoId, one.prId)]; });
+      say(parts.join(' · '), Boolean(r.failed));
+      load();
+    });
+  }
+
+  /** Whether a row is on screen under the board's filters; a repository's list shows everything. */
+  function rowShown(row) {
+    if (state.view !== 'dashboard') return true;
+    var shown = state.dashShown;
+    return !shown || Boolean(shown[prKeyOf(row.repoId, row.pr.id)]);
+  }
+
   function chosenPrs() {
     return Object.keys(state.chosen || {}).filter(function (key) { return state.chosen[key]; });
   }
@@ -2657,6 +2710,7 @@
         var order = suggestedOrder(rows.filter(function (one) { return one.repoId === row.repoId; }));
         html += '<tr class="repo-group"><td colspan="6"><span class="repo-group-name">' + esc(row.repoName) + '</span> <span class="count">' + count + '</span>' +
           ' <button class="link" data-act="open-prs" data-repo="' + esc(row.repoId) + '" style="font-size:0.917rem;margin-left:6px">all its pull requests</button>' +
+          ' <button class="link" data-act="pick-repo" data-repo="' + esc(row.repoId) + '" style="font-size:0.917rem;margin-left:6px" title="Tick every open one of this repository shown here">choose these</button>' +
           (order ? ' <span class="order-line" title="Some of these have to go in before others: found in the clone, not declared. Hover a row\'s &quot;after&quot; chip for why.">Suggested merge order: ' + order.map(function (id) { return '#' + id; }).join(' → ') + '</span>' : '') +
           '</td></tr>';
       }
@@ -2664,7 +2718,7 @@
       var closed = pr.state !== 'OPEN';
       var key = prKeyOf(row.repoId, pr.id);
       html += '<tr class="click' + (closed ? ' closed' : '') + '" data-act="open-pr" data-repo="' + esc(row.repoId) + '" data-pr="' + pr.id + '">' +
-        '<td class="pick"><input type="checkbox" data-act-change="pick-pr" data-key="' + esc(key) + '"' + (state.chosen && state.chosen[key] ? ' checked' : '') + ' title="Choose this one to review with others"></td>' +
+        '<td class="pick"><input type="checkbox" data-act-change="pick-pr" data-key="' + esc(key) + '"' + (state.chosen && state.chosen[key] ? ' checked' : '') + ' title="Choose it, to act on several at once"></td>' +
         '<td class="title-cell"><div class="t">#' + pr.id + ' ' + esc(pr.title) + '</div><div class="s">' + (withRepo ? '<span class="chip">' + esc(row.repoName) + '</span> ' : '') + esc(pr.author) + (pr.sourceBranch ? ' · <span class="mono">' + esc(pr.sourceBranch) + ' → ' + esc(pr.targetBranch) + '</span>' : '') +
         (row.migrations ? ' ' + migChip(row) : '') +
         (row.pendingReturn ? ' · <span class="warn">' + row.pendingReturn + ' fix(es) to hand back</span>' : '') + '</div>' + runStrip(row) + '</td>' +
@@ -2967,16 +3021,139 @@
 
   // ---- PR list ---------------------------------------------------------------
 
-  /** What was ticked, and the button that reviews it — on the dashboard and on a repository's list alike. */
-  function pickedBar() {
-    var picked = chosenPrs();
-    if (!picked.length) return '';
-    return '<div class="row picked-bar">' +
-      '<strong>' + picked.length + ' chosen</strong>' +
-      '<span class="spacer"></span>' +
-      '<button class="btn" data-act="pick-none">Clear</button> ' +
-      '<button class="btn primary" data-act="review-chosen"' + busyAttr('review-chosen') + '>Review ' + picked.length + '</button>' +
-      '</div>';
+  /** Every row the panel knows, by key: the board's and a repository's list. */
+  function knownRows() {
+    var byKey = {};
+    [(state.dashboard && state.dashboard.rows) || [], (state.prList && state.prList.rows) || []].forEach(function (list) {
+      list.forEach(function (row) { if (row && row.pr) byKey[prKeyOf(row.repoId, row.pr.id)] = row; });
+    });
+    return byKey;
+  }
+
+  /** The chosen rows, as { repoId, prId, row }; a key whose row is no longer known is still sent, without one. */
+  function chosenRows() {
+    var known = knownRows();
+    return chosenPrs().map(function (key) {
+      var cut = key.lastIndexOf('#');
+      return { repoId: key.slice(0, cut), prId: Number(key.slice(cut + 1)), row: known[key] || null };
+    });
+  }
+
+  /**
+   * The merges, in the order they can go in: each repository by its suggested
+   * merge order (what has to follow what), and by number otherwise. Each carries
+   * the pull requests it waits for, so the main process skips it if one of
+   * those did not merge in the same pass.
+   */
+  function mergePlan(picked) {
+    var byRepo = {};
+    var repos = [];
+    picked.forEach(function (one) {
+      if (!byRepo[one.repoId]) { byRepo[one.repoId] = []; repos.push(one.repoId); }
+      byRepo[one.repoId].push(one);
+    });
+    var plan = [];
+    repos.forEach(function (repoId) {
+      var list = byRepo[repoId];
+      var order = suggestedOrder(list.map(function (one) { return one.row; }).filter(Boolean)) || [];
+      list.sort(function (a, b) {
+        var ia = order.indexOf(a.prId), ib = order.indexOf(b.prId);
+        if (ia >= 0 && ib >= 0) return ia - ib;
+        return a.prId - b.prId;
+      });
+      list.forEach(function (one) {
+        var row = one.row;
+        var after = ((row && row.after) || []).map(function (x) { return x.prId; });
+        var why = !row ? null
+          : row.pr.state !== 'OPEN' ? 'not open'
+          : row.mergeBlocker || null;
+        plan.push({ repoId: one.repoId, prId: one.prId, after: after, row: row, why: why });
+      });
+    });
+    return plan;
+  }
+
+  /** What each chosen row says about itself, for the select-by buttons. */
+  var PICK_BY = {
+    all: { label: 'All', test: function (row) { return row.pr.state === 'OPEN'; } },
+    publish: { label: 'To publish', test: function (row) { return row.flags.indexOf('TO_PUBLISH') >= 0; } },
+    ready: { label: 'Ready to merge', test: function (row) { return row.pr.state === 'OPEN' && !row.mergeBlocker; } },
+    stale: { label: 'New commits', test: function (row) { return row.flags.indexOf('STALE') >= 0 || row.flags.indexOf('UNREVIEWED') >= 0; } }
+  };
+
+  function batchIcon(name) {
+    var paths = {
+      review: '<circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/>',
+      publish: '<path d="M8 11V3M4.5 6.5 8 3l3.5 3.5M3 13h10"/>',
+      approve: '<path d="m3 8.5 3 3 7-7"/>',
+      update: '<path d="M8 3v7M4.5 6.5 8 10l3.5-3.5M3 13h10"/>',
+      rebase: '<circle cx="4" cy="4" r="1.5"/><circle cx="4" cy="12" r="1.5"/><circle cx="12" cy="8" r="1.5"/><path d="M4 5.5v5M5.5 4h3a3 3 0 0 1 3 3v-.5"/>',
+      merge: '<circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="12" cy="8" r="1.5"/><path d="M4 5v6M4 5c0 3 3 3 6.5 3"/>'
+    };
+    return '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + (paths[name] || '') + '</svg>';
+  }
+
+  /**
+   * What was ticked, and what can be done to all of it at once — on the board
+   * and on a repository's list alike. `visible` is what is on screen, for the
+   * select-by buttons; they add to the choice, never take from it.
+   */
+  function pickedBar(visible) {
+    var picked = chosenRows();
+    var result = state.batchResult;
+    var selectBy = (visible || []).length
+      ? '<span class="batch-select"><span class="faint">Select</span>' + Object.keys(PICK_BY).map(function (key) {
+          var n = visible.filter(function (row) { return row.pr && PICK_BY[key].test(row); }).length;
+          return '<button class="link" data-act="pick-by" data-by="' + key + '"' + (n ? '' : ' disabled') + '>' + PICK_BY[key].label + ' <span class="count">' + n + '</span></button>';
+        }).join('') + '</span>'
+      : '';
+    var html = '';
+    if (picked.length) {
+      var n = picked.length;
+      var busy = Object.keys(state.busy || {}).some(function (k) { return k.indexOf('batch-') === 0 || k === 'review-chosen'; });
+      var btn = function (act, icon, text, cls, extra) {
+        return '<button class="btn small' + (cls ? ' ' + cls : '') + '" data-act="' + act + '"' + (extra || '') + (busy ? ' disabled' : '') + '>' + batchIcon(icon) + '<span>' + text + '</span></button>';
+      };
+      html += '<div class="picked-bar batch-bar">' +
+        '<div class="batch-head"><strong>' + n + ' chosen</strong>' + selectBy + '<span class="spacer"></span>' +
+          (busy ? '<span class="batch-running"><span class="spinner"></span>' + esc(state.batchRunning || 'Working…') + '</span>' : '') +
+          '<button class="link" data-act="pick-none"' + (busy ? ' disabled' : '') + '>Clear</button></div>' +
+        '<div class="batch-actions">' +
+          btn('review-chosen', 'review', 'Review ' + n, 'primary') +
+          btn('batch-op', 'publish', 'Publish drafts', '', ' data-op="publish" title="Publish every drafted comment on each one"') +
+          btn('batch-op', 'approve', 'Approve', '', ' data-op="approve" title="Approve each one on the forge"') +
+          btn('batch-op', 'update', 'Update from target', '', ' data-op="update" data-style="merge" title="Merge each one\'s target branch into it"') +
+          btn('batch-op', 'rebase', 'Rebase', '', ' data-op="update" data-style="rebase" title="Rebase each one on its target branch"') +
+          btn('batch-merge', 'merge', 'Merge ' + n + '…', 'go') +
+        '</div>';
+      if (state.batchConfirm === 'merge') {
+        var plan = mergePlan(picked);
+        var going = plan.filter(function (one) { return !one.why; });
+        html += '<div class="batch-confirm"><div class="batch-confirm-title">Merge in this order — one at a time, each into the target as the one before left it. One that waits for another that does not merge is skipped.</div><ol class="batch-plan">' +
+          plan.map(function (one) {
+            var title = one.row ? one.row.pr.title : '';
+            var repo = one.row ? one.row.repoName : one.repoId;
+            return '<li class="' + (one.why ? 'is-skip' : '') + '"><span class="mono">#' + one.prId + '</span> <span class="batch-plan-title">' + esc(title) + '</span> <span class="chip">' + esc(repo) + '</span>' +
+              (one.after.length ? ' <span class="faint">after #' + one.after.join(', #') + '</span>' : '') +
+              (one.why ? '<div class="batch-why">Left out: ' + esc(one.why) + '</div>' : '') + '</li>';
+          }).join('') + '</ol>' +
+          '<div class="row"><span class="spacer"></span><button class="btn small" data-act="batch-merge-cancel">Cancel</button> ' +
+          '<button class="btn small go solid" data-act="batch-merge-go"' + (going.length ? '' : ' disabled') + '>Merge ' + going.length + (going.length === 1 ? ' pull request' : ' pull requests') + '</button></div></div>';
+      }
+      html += '</div>';
+    } else if (selectBy && !result) {
+      html += '<div class="batch-hint">' + selectBy + '<span class="faint">— or tick rows, to review, publish, approve, update or merge several at once</span></div>';
+    }
+    if (result) {
+      var bad = result.results.filter(function (one) { return !one.ok; });
+      var known = knownRows();
+      html += '<div class="batch-result' + (bad.length ? ' has-bad' : '') + '"><div class="row"><strong>' + esc(result.title) + '</strong><span class="spacer"></span><button class="link" data-act="batch-result-close">Dismiss</button></div>' +
+        (bad.length ? '<ul>' + bad.map(function (one) {
+          var row = known[prKeyOf(one.repoId, one.prId)];
+          return '<li><button class="link" data-act="open-pr" data-repo="' + esc(one.repoId) + '" data-pr="' + one.prId + '">#' + one.prId + (row ? ' ' + esc(row.repoName) : '') + '</button> ' + (one.skipped ? 'skipped: ' : '') + esc(one.error || 'failed') + '</li>';
+        }).join('') + '</ul>' : '') + '</div>';
+    }
+    return html;
   }
 
   function drawPrList() {
@@ -3006,7 +3183,7 @@
     }).join('') + '</select></div>';
     if (list.readError) html += '<div class="banner bad" title="' + esc(list.readError.detail) + '"><strong>The last read failed ' + esc(when(list.readError.at)) + '.</strong> ' + esc(list.readError.message) + '</div>';
     if (!list.fetchedAt && !rows.length) html += '<div class="empty">This repository has not been read yet. <button class="btn primary" data-act="prs-refresh">Read pull requests</button></div>';
-    else html += pickedBar() + drawPrTable(rows, false, list.rows.length ? '' : 'No open pull requests' + (list.fetchedAt ? ', as read ' + when(list.fetchedAt) + '.' : '.'));
+    else html += pickedBar(rows) + drawPrTable(rows, false, list.rows.length ? '' : 'No open pull requests' + (list.fetchedAt ? ', as read ' + when(list.fetchedAt) + '.' : '.'));
     return html + '</div>';
   }
 
@@ -3196,6 +3373,8 @@
       '</div>' +
       '<h2 class="side-title"><span class="side-num">#' + pr.id + '</span> ' + esc(pr.title) + '</h2>' +
       '<div class="side-by">by <strong>' + esc(pr.author) + '</strong>' + (pr.createdOn ? ' · opened ' + esc(when(pr.createdOn)) : '') + '</div>' +
+      // Which repository, inside the pull request too: two repositories can carry a "#52".
+      (v.repo && v.repo.name ? '<div class="side-repo"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2.5h8.5v11H4.5A1.5 1.5 0 0 1 3 12V2.5Z"/><path d="M3 11.5h8.5M6 2.5v5l1.5-1 1.5 1v-5"/></svg><span>' + esc(v.repo.name) + '</span></div>' : '') +
       '<section class="side-sec"><h3>Branch</h3><dl class="side-facts">' +
         (pr.sourceBranch ? '<dt>From</dt><dd class="mono">' + esc(pr.sourceBranch) + '</dd><dt>Into</dt><dd class="mono">' + esc(pr.targetBranch) + '</dd>' : '') +
         (pr.headSha ? '<dt>Head</dt><dd class="mono"><button class="link mono" data-act="copy-sha" data-sha="' + esc(pr.headSha) + '" title="' + esc(pr.headSha) + ' — click to copy">' + sha7(pr.headSha) + '</button></dd>' : '') +
@@ -3373,7 +3552,8 @@
     // Not known and nothing to offer: nothing worth a line.
     if (!known && !buttons) return '';
     return '<div class="branch-sync' + (known ? ' is-ok' : '') + '"><span class="branch-sync-dot"></span><span><strong>' + (known ? 'Up to date with ' + esc(target) : 'Not known yet whether it has everything ' + esc(target) + ' has') + '</strong>' +
-      (known && b.sync ? ' · ' + esc(syncWords(b.sync, target)) : '') + '</span>' +
+      // Up to date and never synced: it was cut from the target's newest commit, which is what to say — not "not synced".
+      (known && b.sync ? ' · ' + esc(b.sync.how === 'merged' || b.sync.how === 'rebased' ? syncWords(b.sync, target) : 'cut from its newest commit') : '') + '</span>' +
       (known && b.at ? '<span class="faint">checked ' + esc(when(b.at)) + '</span>' : '') + buttons + '</div>';
   }
 
@@ -6888,7 +7068,40 @@
     },
     // The result goes in the top bar and the failures on their repositories, not in a toast that cuts them off.
     'refresh-all': function () { act('refresh-all', function () { return call('refreshAll'); }, function (r) { state.refreshResult = r; load(); }); },
-    'pick-none': function () { state.chosen = {}; draw(); },
+    'pick-none': function () { state.chosen = {}; state.batchConfirm = null; draw(); },
+    // Adds what is on screen and matches; what was already ticked stays ticked.
+    'pick-by': function (el) {
+      var test = PICK_BY[el.getAttribute('data-by')];
+      if (!test) return;
+      var rows = state.view === 'dashboard' ? ((state.dashboard && state.dashboard.rows) || []) : ((state.prList && state.prList.rows) || []);
+      state.chosen = state.chosen || {};
+      rows.forEach(function (row) { if (row.pr && test.test(row) && rowShown(row)) state.chosen[prKeyOf(row.repoId, row.pr.id)] = true; });
+      draw();
+    },
+    'batch-op': function (el) {
+      var op = el.getAttribute('data-op');
+      var style = el.getAttribute('data-style') || 'merge';
+      var picked = chosenRows().sort(function (a, b) { return a.repoId === b.repoId ? a.prId - b.prId : 0; });
+      if (!picked.length) return;
+      var words = { publish: ['Publishing', 'published'], approve: ['Approving', 'approved'], update: [style === 'rebase' ? 'Rebasing' : 'Updating', style === 'rebase' ? 'rebased' : 'updated'] }[op];
+      runBatch(op, picked.map(function (one) { return { repoId: one.repoId, prId: one.prId }; }), { style: style }, words);
+    },
+    'batch-merge': function () { state.batchConfirm = state.batchConfirm === 'merge' ? null : 'merge'; draw(); },
+    'batch-merge-cancel': function () { state.batchConfirm = null; draw(); },
+    'batch-merge-go': function () {
+      var plan = mergePlan(chosenRows()).filter(function (one) { return !one.why; });
+      state.batchConfirm = null;
+      if (!plan.length) return;
+      runBatch('merge', plan.map(function (one) { return { repoId: one.repoId, prId: one.prId, after: one.after }; }), {}, ['Merging', 'merged']);
+    },
+    'pick-repo': function (el) {
+      var repoId = el.getAttribute('data-repo');
+      var rows = (state.dashboard && state.dashboard.rows) || [];
+      state.chosen = state.chosen || {};
+      rows.forEach(function (row) { if (row.repoId === repoId && row.pr && row.pr.state === 'OPEN' && rowShown(row)) state.chosen[prKeyOf(row.repoId, row.pr.id)] = true; });
+      draw();
+    },
+    'batch-result-close': function () { state.batchResult = null; draw(); },
     'runs-fold': function () { state.runsFolded = !state.runsFolded; remember(); draw(); },
     'runs-steps': function () { state.runsSteps = !state.runsSteps; remember(); draw(); },
     /*

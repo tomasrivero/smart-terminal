@@ -49,8 +49,17 @@ class SessionMonitor {
    * @param {{ saveStats(sessionId: string, verdict: object): void } | null} deps.db
    * @param {(sessionId: string, verdict: object) => void} deps.emit called when a verdict changes
    */
-  constructor({ context, db = null, emit = () => {}, conversationOf = null, intervalMs = INTERVAL_MS, keepBytes = KEEP_BYTES }) {
+  constructor({ context, db = null, emit = () => {}, conversationOf = null, intervalMs = INTERVAL_MS, keepBytes = KEEP_BYTES, reader = null }) {
     this.context = context;
+    /*
+     * Where the reading happens. Without one, here, synchronously, as it always
+     * was; given a worker reader (see `workerReader`), on a thread of its own,
+     * and `read` answers with the last verdict while a new one is worked out.
+     */
+    this.reader = reader;
+    /** sessionId -> the reading in flight, so a session is never asked twice at once. */
+    this.inFlight = new Map();
+    this.sweeping = false;
     this.db = db;
     this.emit = emit;
     /** Which conversation a session is on, so a restarted one starts its own record. */
@@ -104,11 +113,13 @@ class SessionMonitor {
     this.readings.delete(sessionId);
     this.filed.delete(sessionId);
     this.parsed.delete(sessionId);
+    this.reader?.forget(sessionId);
   }
 
   stop() {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    this.reader?.close?.();
   }
 
   /**
@@ -166,6 +177,13 @@ class SessionMonitor {
    * the first look a session gets, which has no previous size to compare against.
    */
   read(sessionId, { force = false } = {}) {
+    if (this.reader) {
+      // On its own thread: the last verdict now, a new one on its way (and announced if it changed).
+      const before = this.readings.get(sessionId)?.verdict ?? null;
+      const pending = this.readAsync(sessionId, { force });
+      pending.then((after) => { if (after !== before) this.#announce(sessionId, before, after); }).catch(() => {});
+      return this.readings.get(sessionId)?.verdict ?? { sessionId, ok: false, reason: 'reading' };
+    }
     const file = this.context.transcriptFor(sessionId);
     if (!file) return { sessionId, ok: false, reason: 'no-transcript' };
 
@@ -211,6 +229,69 @@ class SessionMonitor {
   }
 
   /**
+   * Read one session on the reader's thread, and file what it found here.
+   * Without a reader it is `read`, answered at once.
+   */
+  async readAsync(sessionId, { force = false } = {}) {
+    if (!this.reader) return this.read(sessionId, { force });
+    const file = this.context.transcriptFor(sessionId);
+    if (!file) return { sessionId, ok: false, reason: 'no-transcript' };
+    let size = 0;
+    try {
+      size = (await fs.promises.stat(file)).size;
+    } catch {
+      return { sessionId, ok: false, reason: 'no-transcript' };
+    }
+    const previous = this.readings.get(sessionId);
+    const sameFile = previous?.file === file;
+    const grewLittle = previous && size >= previous.size && size - previous.size < GROWTH_BYTES;
+    if (!force && previous && sameFile && grewLittle) return previous.verdict;
+    const running = this.inFlight.get(sessionId);
+    if (running) return running;
+    const work = (async () => {
+      let known = this.filed.get(sessionId);
+      if (!known && this.db) {
+        known = new Set(this.db.compactionTimes?.(sessionId) ?? []);
+        this.filed.set(sessionId, known);
+      }
+      const answer = await this.reader.read({ sessionId, file, filed: [...(known ?? [])] });
+      if (!answer.ok) throw new Error(answer.error || 'the reading failed');
+      if (answer.empty) return { sessionId, ok: false, reason: 'empty' };
+      const verdict = answer.verdict;
+      const result = { ...verdict, sessionId, ok: true, worst: worstSeverity(verdict.findings), readAt: Date.now() };
+      this.readings.set(sessionId, { file, size, verdict: result });
+      try {
+        this.db?.saveStats(sessionId, verdict);
+        this.db?.noteHistory(sessionId, verdict, this.conversationOf?.(sessionId) ?? null);
+        if (worthCarrying(answer.carry)) this.db?.saveBrief(sessionId, answer.carry);
+        if (this.db) {
+          for (const { entry, before } of answer.compactions ?? []) {
+            const when = entry.at ?? 0;
+            if (known?.has(when)) continue;
+            this.db.noteCompaction(sessionId, entry, before, this.conversationOf?.(sessionId) ?? null);
+            known?.add(when);
+          }
+        }
+      } catch {
+        /* a verdict is still worth showing even if it could not be filed */
+      }
+      return result;
+    })();
+    this.inFlight.set(sessionId, work);
+    try {
+      return await work;
+    } finally {
+      this.inFlight.delete(sessionId);
+    }
+  }
+
+  /** Said when a verdict changed in a way a person would notice; nothing otherwise. */
+  #announce(sessionId, before, after) {
+    const was = before ?? null;
+    if (after && worthAnnouncing(was, after)) this.emit(sessionId, after);
+  }
+
+  /**
    * File any compaction not filed yet, with the state as it stood just before it.
    *
    * Reconstructed from the rows before the compaction rather than captured live,
@@ -245,6 +326,10 @@ class SessionMonitor {
    * interface that redraws on every one of them is worse than one that waits.
    */
   sweep() {
+    if (this.reader) {
+      this.sweepAsync().catch(() => {});
+      return [];
+    }
     const ids = this.sessions();
     /*
      * Let go of what nobody is following any more.
@@ -281,6 +366,88 @@ class SessionMonitor {
     this.cursor = (this.cursor + PER_SWEEP) % Math.max(ids.length, 1);
     return changed;
   }
+
+  /** The same pass, with the reading done on the reader's thread; one at a time, never two passes at once. */
+  async sweepAsync() {
+    if (this.sweeping) return [];
+    this.sweeping = true;
+    try {
+      const ids = this.sessions();
+      const following = new Set(ids);
+      for (const sessionId of [...this.readings.keys()]) if (!following.has(sessionId)) this.forget(sessionId);
+      if (!ids.length) return [];
+      const changed = [];
+      let done = 0;
+      for (let step = 0; step < ids.length && done < PER_SWEEP; step += 1) {
+        const sessionId = ids[(this.cursor + step) % ids.length];
+        const before = this.readings.get(sessionId);
+        let after;
+        try {
+          after = await this.readAsync(sessionId);
+        } catch {
+          continue;
+        }
+        if (!before || after !== before.verdict) {
+          done += 1;
+          if (worthAnnouncing(before?.verdict ?? null, after)) {
+            changed.push(after);
+            this.emit(sessionId, after);
+          }
+        }
+      }
+      this.cursor = (this.cursor + PER_SWEEP) % Math.max(ids.length, 1);
+      return changed;
+    } finally {
+      this.sweeping = false;
+    }
+  }
+}
+
+/**
+ * A reader on a worker thread: `read` answers what session-monitor-worker.js
+ * works out, `forget` drops a session's parsed rows there. A worker that dies
+ * is started again on the next reading.
+ */
+function workerReader(file, { keepBytes = KEEP_BYTES } = {}) {
+  const { Worker } = require('node:worker_threads');
+  let worker = null;
+  let seq = 0;
+  const waiting = new Map();
+  const start = () => {
+    worker = new Worker(file);
+    worker.unref?.();
+    worker.postMessage({ type: 'ceiling', bytes: keepBytes });
+    worker.on('message', (answer) => {
+      const done = waiting.get(answer?.id);
+      if (!done) return;
+      waiting.delete(answer.id);
+      done(answer);
+    });
+    const fail = (error) => {
+      for (const done of waiting.values()) done({ ok: false, error: String(error?.message ?? error ?? 'the reader stopped') });
+      waiting.clear();
+      worker = null;
+    };
+    worker.on('error', fail);
+    worker.on('exit', (code) => { if (code !== 0) fail(new Error(`the reader stopped (${code})`)); else worker = null; });
+  };
+  return {
+    read(request) {
+      if (!worker) start();
+      const id = (seq += 1);
+      return new Promise((resolve) => {
+        waiting.set(id, resolve);
+        worker.postMessage({ type: 'read', id, ...request });
+      });
+    },
+    forget(sessionId) {
+      worker?.postMessage({ type: 'forget', sessionId });
+    },
+    close() {
+      worker?.terminate();
+      worker = null;
+    },
+  };
 }
 
 /**
@@ -333,4 +500,4 @@ function worthAnnouncing(before, after) {
   return ids(before) !== ids(after);
 }
 
-module.exports = { SessionMonitor, worthAnnouncing, INTERVAL_MS, GROWTH_BYTES, PER_SWEEP, KEEP_BYTES, CONTEXT_DRIFT };
+module.exports = { SessionMonitor, workerReader, worthAnnouncing, INTERVAL_MS, GROWTH_BYTES, PER_SWEEP, KEEP_BYTES, CONTEXT_DRIFT };

@@ -903,19 +903,33 @@ class Database {
       'INSERT OR REPLACE INTO transcript_chunks (session_id, seq, at, role, text) VALUES (?, ?, ?, ?, ?)',
     );
 
+    /*
+     * The conversation's size moves by what these rows add, less what any row
+     * they replace held — read from these rows alone. It used to be summed over
+     * the whole conversation after every write: every chunk of a 25 MB session
+     * read again, on the main thread, every eight seconds, for each session
+     * that had said anything — 26 ms each, over two hundred with eleven open.
+     */
+    const lo = from + start;
+    const hi = from + lines.length - 1;
+    const sizeOf = this.db.prepare('SELECT COALESCE(SUM(LENGTH(text)), 0) AS bytes FROM transcript_chunks WHERE session_id = ? AND seq BETWEEN ? AND ?');
     this.db.exec('BEGIN');
     try {
+      const replaced = sizeOf.get(sessionId, lo, hi).bytes;
       for (let i = start; i < lines.length; i += 1) {
         const entry = lines[i];
         if (!entry) continue;
         insertChunk.run(sessionId, from + i, entry.at ?? null, entry.role ?? null, entry.text);
       }
+      const added = sizeOf.get(sessionId, lo, hi).bytes;
+      this.db
+        .prepare('UPDATE sessions SET transcript_bytes = MAX(0, COALESCE(transcript_bytes, 0) + ?) WHERE id = ?')
+        .run(added - replaced, sessionId);
       this.db.exec('COMMIT');
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;
     }
-    this.#refreshSize(sessionId);
     /*
      * The conversation just grew, so this is work — and the message carries the
      * time it happened rather than the time it was read, which matters because
@@ -954,18 +968,6 @@ class Database {
    * aggregating the transcript table every time the history is listed; maintaining
    * it here costs one indexed sum per ingest and makes the listing free.
    */
-  #refreshSize(sessionId) {
-    this.db
-      .prepare(
-        `UPDATE sessions
-         SET transcript_bytes = (
-           SELECT COALESCE(SUM(LENGTH(text)), 0) FROM transcript_chunks WHERE session_id = ?
-         )
-         WHERE id = ?`,
-      )
-      .run(sessionId, sessionId);
-  }
-
   /**
    * Empty a session's stored conversation, without turning recording off.
    *

@@ -38,7 +38,7 @@ const { composeBrief } = require('./housekeeping-brief');
 const { proposals } = require('./housekeeping-advice');
 const { JobRunner } = require('./housekeeping-jobs');
 const rules = require('./review-rules');
-const { SessionMonitor } = require('./session-monitor');
+const { SessionMonitor, workerReader } = require('./session-monitor');
 const { summarise, oneLine } = require('./session-analysis');
 const { Advisor } = require('./advisor');
 const { render: renderBrief } = require('./session-brief');
@@ -2221,7 +2221,8 @@ function registerIpc() {
    */
   ipcMain.handle('analysis:session', (_e, { sessionId, force = false } = {}) => {
     if (!sessionId) return null;
-    return monitor.read(sessionId, { force });
+    // Asked: answered when the reading is done, on its own thread.
+    return monitor.readAsync(sessionId, { force });
   });
 
   /** Every session that has ever been measured — the monitor's fleet view. */
@@ -4304,6 +4305,8 @@ if (isPrimaryInstance) app.whenReady().then(() => {
   monitor = new SessionMonitor({
     context,
     db,
+    // Parsing and analysing transcripts on a thread of its own: a 471 MB conversation was 2.9 s of this one, then 400 ms each time it grew.
+    reader: workerReader(path.join(__dirname, 'session-monitor-worker.js').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`)),
     conversationOf: (sessionId) => db.getSession(sessionId)?.claudeSessionId ?? null,
     emit: (sessionId, verdict) => {
       send('analysis:changed', { sessionId, verdict });

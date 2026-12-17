@@ -120,6 +120,19 @@
   .ws-todo + .ws-todo { margin-top: 6px; }
   .ws-todo .t { flex: 1; min-width: 200px; }
   .ws-run .ws-lines { max-height: 360px; }
+  /* Running now: a fixed height, whatever runs — the board under it never moves. */
+  .runs-strip { margin: 10px 0 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-panel); }
+  .runs-head { display: flex; align-items: center; gap: 8px; padding: 6px 12px; min-height: 30px; }
+  .runs-head h3 { margin: 0; font-size: 0.8rem; letter-spacing: .06em; text-transform: uppercase; color: var(--text-faint); font-weight: 600; }
+  .runs-head .runs-fold { width: 16px; text-align: center; color: var(--text-dim); }
+  .runs-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.875rem; }
+  .runs-body { height: 104px; overflow: auto; border-top: 1px solid var(--border); }
+  .runs-strip.is-steps .runs-body { height: 320px; padding: 6px 10px; }
+  .runs-none { display: grid; place-items: center; height: 100%; font-size: 0.875rem; }
+  .run-line { display: grid; grid-template-columns: 10px max-content max-content minmax(80px, 1fr) minmax(0, 1.4fr) max-content max-content max-content; align-items: center; gap: 10px; height: 34px; padding: 0 12px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); white-space: nowrap; }
+  .run-line .run-where { color: var(--text-dim); }
+  .run-line .run-title, .run-line .run-last { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .run-line .run-last { font-family: ui-monospace, Menlo, monospace; font-size: 0.8rem; }
   .ws-run .ws-lines .now { color: var(--text); }
   .ws-details { padding: 6px 2px; }
   .ws-k { margin-top: 8px; font-size: 0.833rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-dim); }
@@ -1333,6 +1346,8 @@
       codeFile: state.view === 'pr' ? state.code.file : null,
       prTabs: state.prTabs.map(function (tab) { return { repoId: tab.repoId, prId: tab.prId, title: tab.title, repoName: tab.repoName, prTab: tab.prTab, file: tab.file }; }),
       home: state.home,
+      runsFolded: state.runsFolded === true,
+      runsSteps: state.runsSteps === true,
     });
   }
 
@@ -1887,15 +1902,19 @@
     if (card) card.scrollIntoView({ block: 'start', inline: 'nearest' });
   }
 
-  /** How far each keyed scroller under `root` is scrolled, by its key. */
+  /**
+   * How far each keyed scroller under `root` is scrolled, by its key: a diff's
+   * section, and a fix's prompt and steps — read while the fix runs, and sent
+   * back to their top by every redraw it caused until they were keyed too.
+   */
   function keptPlaces(root) {
     var places = {};
-    Array.prototype.forEach.call(root.querySelectorAll('section[data-scroll-key]'), function (el) { places[el.getAttribute('data-scroll-key')] = el.scrollTop; });
+    Array.prototype.forEach.call(root.querySelectorAll('[data-scroll-key]'), function (el) { places[el.getAttribute('data-scroll-key')] = el.scrollTop; });
     return places;
   }
   /** Scroll each keyed scroller back to where the same key was; one with a new key stays at its top. */
   function putPlacesBack(root, places) {
-    Array.prototype.forEach.call(root.querySelectorAll('section[data-scroll-key]'), function (el) {
+    Array.prototype.forEach.call(root.querySelectorAll('[data-scroll-key]'), function (el) {
       var kept = places[el.getAttribute('data-scroll-key')];
       if (kept != null) el.scrollTop = kept;
     });
@@ -1943,6 +1962,44 @@
     }).join('');
   }
 
+  /*
+   * What is running, on the board, in a place that does not move.
+   *
+   * It grew a card per run, each with its last fourteen lines, and shrank when
+   * one finished — so every fix that started pushed the list of pull requests
+   * down under the pointer, and every one that ended pulled it back up. Now it
+   * is a strip of a fixed height whether one thing runs or ten (they scroll
+   * inside it) or nothing does: one line each — what, where, its last step —
+   * with the steps behind "Show steps", in a box of its own fixed height, and
+   * the whole strip folds to its heading.
+   */
+  function drawRunsStrip(runs) {
+    var folded = state.runsFolded === true;
+    var steps = state.runsSteps === true;
+    var head = '<div class="runs-head"><button class="link runs-fold" data-act="runs-fold" title="' + (folded ? 'Show what is running' : 'Fold it to this line') + '">' + (folded ? '▸' : '▾') + '</button>' +
+      '<h3>Running now</h3><span class="count">' + runs.length + '</span>' +
+      (folded && runs.length ? '<span class="faint runs-summary">' + esc(runs.map(function (run) { return runLabel(run) + ' ' + run.repoName + ' #' + run.prId; }).join(' · ')) + '</span>' : '') +
+      '<span class="spacer"></span>' +
+      (folded ? '' : '<button class="link" data-act="runs-steps">' + (steps ? 'Hide steps' : 'Show steps') + '</button>') + '</div>';
+    if (folded) return '<div class="runs-strip is-folded">' + head + '</div>';
+    if (!runs.length) return '<div class="runs-strip">' + head + '<div class="runs-body"><div class="runs-none faint">Nothing running. Reviews and fixes show here while they work.</div></div></div>';
+    if (steps) return '<div class="runs-strip is-steps">' + head + '<div class="runs-body">' + drawRuns(runs, true) + '</div></div>';
+    return '<div class="runs-strip">' + head + '<div class="runs-body">' + runs.map(function (run) {
+      var last = (run.lines || []).filter(Boolean).slice(-1)[0] || '';
+      return '<div class="run-line"><span class="dot busy"></span><strong>' + esc(runLabel(run)) + '</strong>' +
+        '<span class="run-where">' + esc(run.repoName) + ' #' + esc(run.prId) + '</span>' +
+        '<span class="run-title" title="' + esc(run.title) + '">' + esc(run.title) + '</span>' +
+        '<span class="run-last faint" title="' + esc(last) + '">' + esc(last) + '</span>' +
+        '<span class="faint run-when">' + esc(when(new Date(run.startedAt).toISOString())) + '</span>' +
+        '<button class="btn small" data-act="open-pr" data-repo="' + esc(run.repoId) + '" data-pr="' + esc(run.prId) + '">Open</button>' +
+        '<button class="btn small danger" data-act="cancel-run" data-key="' + esc(run.key) + '">Cancel</button></div>';
+    }).join('') + '</div></div>';
+  }
+
+  function runLabel(run) {
+    return { review: 'Review', verify: 'Verification', final: 'Final pass', reply: 'Reply', fix: 'Fix', conflicts: 'Conflicts', recheck: 'Re-check' }[run.kind] || run.kind;
+  }
+
   // ---- dashboard --------------------------------------------------------
 
   function drawDashboard() {
@@ -1983,7 +2040,7 @@
     html += redTargetsHtml(d.redTargets);
 
     var runs = runningList();
-    if (runs.length) html += '<h3>Running now</h3>' + drawRuns(runs, true);
+    html += drawRunsStrip(runs);
 
     var authors = {};
     d.rows.forEach(function (row) { authors[row.pr.author] = (authors[row.pr.author] || 0) + 1; });
@@ -4648,10 +4705,10 @@
       }).join('');
     }
     if (fix.log && fix.log.length) {
-      html += fold('ws-log-' + fix.id, '<strong>What it did, step by step</strong>', fix.log.length + ' step(s)', '<pre class="mono ws-log">' + esc(fix.log.join('\n')) + '</pre>', false);
+      html += fold('ws-log-' + fix.id, '<strong>What it did, step by step</strong>', fix.log.length + ' step(s)', '<pre class="mono ws-log" data-scroll-key="ws-log-' + esc(fix.id) + '">' + esc(fix.log.join('\n')) + '</pre>', false);
     }
     if (fix.prompt) {
-      html += fold('ws-sent-' + fix.id, '<strong>The prompt it was given</strong>', '', '<pre class="mono ws-log">' + esc(fix.prompt) + '</pre>' +
+      html += fold('ws-sent-' + fix.id, '<strong>The prompt it was given</strong>', '', '<pre class="mono ws-log" data-scroll-key="ws-sent-' + esc(fix.id) + '">' + esc(fix.prompt) + '</pre>' +
         '<div class="row"><button class="btn small" data-act="ws-reuse-prompt" data-id="' + esc(fix.findingId) + '" data-fix="' + esc(fix.id) + '" title="Open it in the editor, change it, and run the fix again">Edit and run again</button></div>', false);
     }
     return html + '</div>';
@@ -6832,6 +6889,8 @@
     // The result goes in the top bar and the failures on their repositories, not in a toast that cuts them off.
     'refresh-all': function () { act('refresh-all', function () { return call('refreshAll'); }, function (r) { state.refreshResult = r; load(); }); },
     'pick-none': function () { state.chosen = {}; draw(); },
+    'runs-fold': function () { state.runsFolded = !state.runsFolded; remember(); draw(); },
+    'runs-steps': function () { state.runsSteps = !state.runsSteps; remember(); draw(); },
     /*
      * Each destination is reported on its own. The thread is the one that
      * matters most — a comment that did not land is the one people would
@@ -8234,6 +8293,8 @@
       if (saved.prTab) state.prTab = saved.prTab;
       if (saved.prSort) state.prSort = saved.prSort;
       if (saved.dashFilter) state.dashFilter = saved.dashFilter;
+      state.runsFolded = saved.runsFolded === true;
+      state.runsSteps = saved.runsSteps === true;
       // Whoever wants the room today usually wants it tomorrow.
       if (saved.sayTo) state.sayTo = saved.sayTo;
       if (saved.codeFile && state.view === 'pr') state.code.file = saved.codeFile;

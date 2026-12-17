@@ -2,19 +2,19 @@
 name: jenkins
 description: Investigate Jenkins builds from a Smart Terminal session. Use when the user asks why a build or pipeline failed, whether a failure is new or has happened before, whether a job is flaky or got slower, why a build does not start or is stuck in the queue, how CI is doing, or whether a deploy went through — and when they ask you to run a job.
 allowed-tools:
-  - mcp__jenkins__servers
-  - mcp__jenkins__find_job
-  - mcp__jenkins__job_for_cwd
-  - mcp__jenkins__builds
-  - mcp__jenkins__build
-  - mcp__jenkins__stages
-  - mcp__jenkins__failing_step_log
-  - mcp__jenkins__log
-  - mcp__jenkins__queue_why
-  - mcp__jenkins__seen_before
-  - mcp__jenkins__search_archive
-  - mcp__jenkins__dashboard_summary
-  - mcp__jenkins__request_run
+  - mcp__smart-terminal__jenkins_servers
+  - mcp__smart-terminal__jenkins_find_job
+  - mcp__smart-terminal__jenkins_job_for_cwd
+  - mcp__smart-terminal__jenkins_builds
+  - mcp__smart-terminal__jenkins_build
+  - mcp__smart-terminal__jenkins_stages
+  - mcp__smart-terminal__jenkins_failing_step_log
+  - mcp__smart-terminal__jenkins_log
+  - mcp__smart-terminal__jenkins_queue_why
+  - mcp__smart-terminal__jenkins_seen_before
+  - mcp__smart-terminal__jenkins_search_archive
+  - mcp__smart-terminal__jenkins_dashboard_summary
+  - mcp__smart-terminal__jenkins_request_run
 ---
 
 # Jenkins from a Smart Terminal session

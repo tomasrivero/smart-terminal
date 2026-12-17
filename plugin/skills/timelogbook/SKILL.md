@@ -121,9 +121,9 @@ How the work flows from a clone on this machine:
 1. Commit and push with plain `git` in the repository, as usual: the user's
    own credentials push, and these tools are not for that.
 2. **A pull request is opened with the `bitbucket` tools, not with these.**
-   `mcp__bitbucket__repo_for_cwd` says whether the Code Reviewer knows the
-   repository; when it does, `mcp__bitbucket__pull_requests` checks that the
-   branch has none and `mcp__bitbucket__create_pull_request` opens it **at
+   `mcp__smart-terminal__forge_repo_for_cwd` says whether the Code Reviewer knows the
+   repository; when it does, `mcp__smart-terminal__forge_pull_requests` checks that the
+   branch has none and `mcp__smart-terminal__forge_create_pull_request` opens it **at
    once**, with no confirmation: it exists on the server the
    moment the tool answers, with its number and link. See the bitbucket skill.
    `git_create_pull_request` only makes a *proposal* that opens nothing until

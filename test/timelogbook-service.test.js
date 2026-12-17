@@ -137,7 +137,7 @@ test('Git is asked like the apps, and its pull-request tools reach a session', {
   const offered = svc.tools().find((t) => t.name === 'git_create_pull_request');
   assert.match(offered.description, /^Proposes a PR /);
   assert.match(offered.description, /PROPOSAL/);
-  assert.match(offered.description, /mcp__bitbucket__create_pull_request/);
+  assert.match(offered.description, /mcp__smart-terminal__forge_create_pull_request/);
   assert.equal(svc.tools().find((t) => t.name === 'git_list_pull_requests').description, 'PRs of a repo', 'a tool with nothing to add is as its server described it');
 });
 

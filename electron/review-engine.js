@@ -460,8 +460,21 @@ class ReviewEngine {
     this.seeTargetTips(repoId, result.prs);
     // Forgejo was asked from here to merge these when the build passed, and they left the list: read, so a merge it did is followed like one from here.
     const autoGone = cachedRows.filter((pr) => pr.autoMerge && !result.prs.some((one) => one.id === pr.id));
-    this.store.reconcileOpen(repoId, result.prs.map((pr) => pr.id));
+    const gone = this.store.reconcileOpen(repoId, result.prs.map((pr) => pr.id));
     this.store.setPrMeta(repoId, { etag: result.etag ?? null, fetchedAt: stamp });
+    /*
+     * How the ones that left the list ended. Closed is only known to be not
+     * open: "declined" was a guess that stayed — a pull request merged on the
+     * forge read as declined here until somebody pressed Search history. One
+     * page of the recently closed says merged or declined, for these and for
+     * any guessed before; asked when some left, and once per repository after
+     * the app starts, which mends the ones guessed by an older build.
+     */
+    this.closedChecked ??= new Set();
+    if ((Array.isArray(gone) && gone.length) || !this.closedChecked.has(repoId)) {
+      this.closedChecked.add(repoId);
+      this.searchHistory(repoId, { pages: 1 }).catch(() => {});
+    }
     for (const pr of autoGone) this.seeAutoMerged(repo, pr).catch(() => {});
     if (notifyNew && !firstSweep) {
       for (const pr of fresh_) this.notify(`New PR · ${repo.name} #${pr.id}`, `${pr.title} — ${pr.author}`);

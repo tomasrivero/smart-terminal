@@ -595,6 +595,14 @@ export interface Settings {
   folderStyle: 'plain' | 'open-shut';
   /** How the project tree reads: its size, its colours, and what each row shows. */
   tree: TreeLook;
+  /** Which readings the title bar shows: each one can be turned off. */
+  titleBar: TitleBarItems;
+  /**
+   * Minutes an extension's panel may stay out of sight before its frame is let
+   * go — a process of its own, 90 to 170 MB — and drawn again from where it was
+   * when it is looked at. 0 keeps every one alive.
+   */
+  hibernateMinutes: number;
   /**
    * How code looks in the editor: which colour theme, the person's own themes,
    * and the typography and guides around it. Saved with the rest of the
@@ -870,4 +878,18 @@ export interface TreeLook {
   showDetail: boolean;
   /** A module's folder beside its name — `~/dev/shop/agent-ms` — as IntelliJ's Project view shows it. */
   showPath: boolean;
+}
+
+/** The title bar's readings, each shown or not. */
+export interface TitleBarItems {
+  week: boolean;
+  sessions: boolean;
+  mem: boolean;
+  swap: boolean;
+  disk: boolean;
+  load: boolean;
+  today: boolean;
+  cpuGraph: boolean;
+  cpu: boolean;
+  ram: boolean;
 }

@@ -31,7 +31,7 @@ const PRODUCT = {
   toolNotes: {
     git_create_pull_request:
       'This only makes a PROPOSAL: no pull request exists until the user confirms it in Timelogbook (Proposals). ' +
-      'To open one directly, with no confirmation, use mcp__bitbucket__create_pull_request instead (check mcp__bitbucket__repo_for_cwd first); ' +
+      'To open one directly, with no confirmation, use mcp__smart-terminal__forge_create_pull_request instead (check mcp__smart-terminal__forge_repo_for_cwd first); ' +
       'use this tool only when the bitbucket tools do not know the repository, and then tell the user it is waiting to be confirmed and give them the confirmUrl.',
   },
   appNames: { me: 'My work', tasks: 'Tasks', projects: 'Projects', crm: 'CRM', people: 'People', billing: 'Billing', admin: 'Console', marketing: 'Marketing', support: 'Support', git: 'Git' },

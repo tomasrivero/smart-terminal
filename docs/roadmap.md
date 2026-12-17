@@ -5,7 +5,6 @@ What has shipped, what is next, and what is waiting on a decision. Kept next to 
 ## Next
 
 - **Memory of the main window with many sessions.** It reached 899 MB with 11 sessions. Read a snapshot from Help → Save Memory Snapshot and fix what holds it.
-- **Three Code Reviewer tests that fail on Node 22** (`review-engine-moves`: updating a branch in a copy). They also fail on 0.8.85, before these changes.
 - **Commit view across a project's repositories.** IntelliJ's Commit view groups changes by repository and commits to all of them with one message. The branch widget already updates, fetches and pushes them together; committing is the missing part.
 
 ## Waiting on a decision

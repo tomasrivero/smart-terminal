@@ -5791,3 +5791,15 @@ body.is-col-resizing { cursor: col-resize; user-select: none; }
 .retention .segmented button { flex: none; padding: 3px 9px; }
 .retention-custom { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-muted); }
 .retention-custom input { width: 80px; padding: 3px 6px; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--r-sm); color: var(--text); }
+
+/* Fetch, Update and Push under the git panel: one joined group, each with its drawing and, when there is any, how many commits it moves. */
+.git-actions { display: inline-flex; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--bg-input); }
+.git-action { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; font-size: var(--fs-sm); color: var(--text-dim); background: transparent; border: 0; cursor: pointer; }
+.git-action + .git-action { border-left: 1px solid var(--border); }
+.git-action:hover { color: var(--text); background: var(--bg-hover, rgba(255, 255, 255, 0.05)); }
+.git-action:active { background: var(--accent-soft); }
+.git-action .pb-ico { width: 13px; height: 13px; color: var(--text-faint); }
+.git-action:hover .pb-ico { color: var(--accent); }
+.git-action-count { font-style: normal; font-size: 0.85em; font-weight: 600; padding: 0 5px; border-radius: 999px; line-height: 1.5; }
+.git-action-count.is-in { color: var(--git-modified, #6aa0ff); background: color-mix(in srgb, var(--git-modified, #6aa0ff) 16%, transparent); }
+.git-action-count.is-out { color: var(--git-new, #5fb865); background: color-mix(in srgb, var(--git-new, #5fb865) 16%, transparent); }

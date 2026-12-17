@@ -47,6 +47,10 @@ class OrgRelay {
     this.appSizes = new Map();
     /** ptyId → ch: the browser whose size the session has now. */
     this.driven = new Map();
+    /** ptyId → the folder it was last seen in, as the app's watcher reports it. */
+    this.cwdByPty = new Map();
+    /** Sessions that have been in a never-shared folder: what they printed lately is not sent. */
+    this.tainted = new Set();
   }
 
   /** Whether a browser has this session at its own size; the app's resizes then wait. */
@@ -99,6 +103,31 @@ class OrgRelay {
   }
 
   // --- what the app tells it ----------------------------------------------------
+  /**
+   * A session's folder changed. Into a never-shared one: it closes in the
+   * browser at once, and what it printed there is never replayed.
+   */
+  cwdChanged(ptyId, cwd) {
+    this.cwdByPty.set(ptyId, cwd);
+    if (!this.isPrivate(cwd)) return;
+    this.tainted.add(ptyId);
+    this.#endPrivate((c) => c.ptyId === ptyId);
+  }
+
+  #endPrivate(which) {
+    let any = false;
+    for (const c of [...this.channels.values()]) {
+      if (!which(c)) continue;
+      this.#send({ t: 'ended', ch: c.ch, reason: 'The session moved to a folder that is never shared.' });
+      this.#remove(c);
+      any = true;
+    }
+    if (any) {
+      this.notify('Closed in your browser', 'A session moved to a folder that is never shared.');
+      this.changed();
+    }
+  }
+
   output(ptyId, data) {
     for (const c of this.channels.values()) if (c.ptyId === ptyId) this.#send({ t: 'out', ch: c.ch, data });
   }
@@ -120,6 +149,8 @@ class OrgRelay {
     }
     this.driven.delete(ptyId);
     this.appSizes.delete(ptyId);
+    this.cwdByPty.delete(ptyId);
+    this.tainted.delete(ptyId);
     if (any) this.changed();
     this.#sendList();
   }
@@ -205,19 +236,27 @@ class OrgRelay {
   #open({ ch, session, from }) {
     const offered = this.#offered().find((s) => s.id === session);
     const found = offered ? this.attach(session) : null;
-    if (!found) {
+    if (!found || this.#privateNow(found.ptyId)) {
       this.#send({ t: 'refused', ch, error: 'That session is not open, or is in a folder that is never shared.' });
       return;
     }
     const title = found.title || offered.title || 'A session';
     if (!this.driven.has(found.ptyId)) this.appSizes.set(found.ptyId, { cols: found.cols, rows: found.rows });
     this.channels.set(ch, { ch, sessionId: session, ptyId: found.ptyId, title, from: String(from ?? 'A browser'), at: this.now() });
-    this.#send({ t: 'opened', ch, cols: found.cols, rows: found.rows, title, replay: found.replay ?? '' });
+    // What it printed while in a never-shared folder is in that replay; such a session starts blank.
+    const replay = this.tainted.has(found.ptyId) ? '' : found.replay ?? '';
+    this.#send({ t: 'opened', ch, cols: found.cols, rows: found.rows, title, replay });
     // A full-screen program draws itself again when asked; the replay alone can leave it half drawn.
-    if (found.kind === 'claude') this.redraw(found.ptyId);
+    if (found.kind === 'claude' || !replay) this.redraw(found.ptyId);
     this.notify('Opened in your browser', `${title}, from ${from}. Typing there types here.`);
     this.log(`relay: ${title} opened from ${from}`);
     this.changed();
+  }
+
+  /** The folder the watcher last saw it in, which can be newer than the session list's. */
+  #privateNow(ptyId) {
+    const cwd = this.cwdByPty.get(ptyId);
+    return cwd !== undefined && this.isPrivate(cwd);
   }
 
   #offered() {
@@ -226,6 +265,9 @@ class OrgRelay {
 
   #sendList() {
     if (!this.connected) return;
+    // Checked again on every round, not only when a browser opened it.
+    const offeredIds = new Set(this.#offered().map((s) => s.id));
+    this.#endPrivate((c) => !offeredIds.has(c.sessionId) || this.#privateNow(c.ptyId));
     const list = this.#offered().map((s) => ({
       id: s.id,
       title: s.title ?? '',

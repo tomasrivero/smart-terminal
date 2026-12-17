@@ -55,7 +55,7 @@ function cleanSession(s) {
   };
 }
 
-function createRelay({ store, enabled, webUser, sameOrigin, log = () => {} }) {
+function createRelay({ store, live = null, enabled, webUser, sameOrigin, log = () => {} }) {
   /** token id → { id, userId, label, conn, sessions, since } */
   const devices = new Map();
   /** ch → { ch, userId, deviceId, browser, title, at } */
@@ -78,21 +78,31 @@ function createRelay({ store, enabled, webUser, sameOrigin, log = () => {} }) {
     const conn = accept(req, socket);
     if (!conn) return;
     let me = null;
+    // The hello is checked against the database; nothing else is read until that answer is in.
+    let greeting = false;
     const timer = setTimeout(() => { if (!me) conn.close(4001, 'Say hello first.'); }, 10_000);
     conn.on('message', (text) => {
       const m = parse(text);
       if (!m) return;
       if (!me) {
+        if (greeting) return;
         if (m.t !== 'hello') return conn.close(4001, 'Say hello first.');
-        const who = store.resolveToken(m.token, 'device');
-        if (!who) return conn.close(4001, 'This device is not signed in, or was signed out.');
-        if (!enabled()) return conn.close(4003, 'Your company has turned off the terminal in the browser.');
-        clearTimeout(timer);
-        const old = devices.get(who.token.id);
-        if (old) old.conn.close(4000, 'Connected again.');
-        me = { id: who.token.id, userId: who.user.id, label: who.token.label || 'A device', conn, sessions: [], since: Date.now() };
-        devices.set(me.id, me);
-        json(conn, { t: 'welcome' });
+        greeting = true;
+        Promise.resolve(store.resolveToken(m.token, 'device')).then((who) => {
+          if (!who) return conn.close(4001, 'This device is not signed in, or was signed out.');
+          if (!enabled()) return conn.close(4003, 'Your company has turned off the terminal in the browser.');
+          clearTimeout(timer);
+          const old = devices.get(who.token.id);
+          if (old) old.conn.close(4000, 'Connected again.');
+          me = { id: who.token.id, userId: who.user.id, label: who.token.label || 'A device', conn, sessions: [], since: Date.now() };
+          devices.set(me.id, me);
+          // Held against its sign-in: signed out, revoked or run out, the device is cut off at once.
+          live?.watch(who.token.id, who.user.id, conn);
+          json(conn, { t: 'welcome' });
+        }, (error) => {
+          log(`relay: could not check a device: ${error.message}`);
+          conn.close(1011, 'The server could not check this device.');
+        });
         return;
       }
       if (m.t === 'sessions') {
@@ -119,9 +129,9 @@ function createRelay({ store, enabled, webUser, sameOrigin, log = () => {} }) {
     });
   }
 
-  function browser(req, socket, url) {
+  async function browser(req, socket, url) {
     if (!sameOrigin(req)) return refuse(socket, 403, 'Not from this site.');
-    const who = webUser(req);
+    const who = await webUser(req);
     if (!who) return refuse(socket, 401, 'Sign in first.');
     if (!enabled()) return refuse(socket, 403, 'Your company has turned off the terminal in the browser.');
     const d = devices.get(String(url.searchParams.get('device') ?? ''));
@@ -132,9 +142,11 @@ function createRelay({ store, enabled, webUser, sameOrigin, log = () => {} }) {
     if ([...channels.values()].filter((c) => c.userId === who.user.id).length >= MAX_CHANNELS_PER_USER) return refuse(socket, 429, 'Too many sessions open in the browser. Close one.');
     const conn = accept(req, socket);
     if (!conn) return;
+    // The browser's sign-in, not only the upgrade, decides how long this stays open.
+    live?.watch(who.token.id, who.user.id, conn);
     const ch = crypto.randomUUID();
     channels.set(ch, { ch, userId: who.user.id, deviceId: d.id, browser: conn, title: session.title, at: Date.now() });
-    store.log(who.user.id, 'terminal.opened', d.label, session.title || session.folder || 'a session');
+    Promise.resolve(store.log(who.user.id, 'terminal.opened', d.label, session.title || session.folder || 'a session')).catch((error) => log(`audit: ${error.message}`));
     log(`terminal: ${who.user.email} opened "${session.title}" on ${d.label}`);
     json(d.conn, { t: 'open', ch, session: session.id, from: browserName(req.headers['user-agent']) });
     conn.on('message', (text) => {
@@ -158,7 +170,7 @@ function createRelay({ store, enabled, webUser, sameOrigin, log = () => {} }) {
       socket.on('error', () => {});
       const url = new URL(req.url, 'http://local');
       if (url.pathname === '/api/app/relay') return device(req, socket);
-      if (url.pathname === '/api/web/terminal') return browser(req, socket, url);
+      if (url.pathname === '/api/web/terminal') return browser(req, socket, url).catch((error) => { log(`relay: ${error.message}`); socket.destroy(); });
       return refuse(socket, 404, 'Not found.');
     },
     /** One person's connected devices and their sessions; never anybody else's. */

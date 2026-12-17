@@ -7,10 +7,17 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { createServer } = require('../src/app');
+const { PgStore } = require('../src/pg-store');
+const oidc = require('../src/oidc');
+
+// TEST_DATABASE_URL runs every test against PostgreSQL, each in a schema of its own; without it, SQLite.
+const PG_URL = process.env.TEST_DATABASE_URL || '';
 const { hashPassword } = require('../src/auth');
 
 // ── a fake identity provider, with a real RSA key ────────────────────────────
 function fakeIdp({ issuer = 'https://idp.example', email = 'dev@acme.com', verified = true, aud = 'client-1', badSig = false } = {}) {
+  /** Claims a test changes between sign-ins: who the provider says this is. */
+  const extra = { sub: 'u1' };
   const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' };
   const codes = new Map();
@@ -32,7 +39,7 @@ function fakeIdp({ issuer = 'https://idp.example', email = 'dev@acme.com', verif
       if (!held) return json({ error: 'invalid_grant' }, 400);
       const challenge = crypto.createHash('sha256').update(form.get('code_verifier')).digest('base64url');
       if (challenge !== held.challenge) return json({ error: 'invalid_grant', error_description: 'PKCE' }, 400);
-      return json({ id_token: sign({ iss: issuer, aud, sub: 'u1', email, email_verified: verified, name: 'Dev One', nonce: held.nonce, exp: Math.floor(Date.now() / 1000) + 600 }) });
+      return json({ id_token: sign({ iss: issuer, aud, email, email_verified: verified, name: 'Dev One', ...extra, nonce: held.nonce, exp: Math.floor(Date.now() / 1000) + 600 }) });
     }
     return json({}, 404);
   };
@@ -43,13 +50,18 @@ function fakeIdp({ issuer = 'https://idp.example', email = 'dev@acme.com', verif
     codes.set(code, { nonce: u.searchParams.get('nonce'), challenge: u.searchParams.get('code_challenge') });
     return { code, state: u.searchParams.get('state'), redirect: u.searchParams.get('redirect_uri') };
   };
-  return { fetch, authorize, issuer };
+  return { fetch, authorize, issuer, extra, sign };
 }
+
+/** The cookie a sign-in's start leaves in the browser that started it. */
+const ssoCookie = (start) => start.headers.get('set-cookie')?.split(';')[0];
 
 async function boot(idp, options = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'org-'));
   const realFetch = globalThis.fetch;
-  const { server, store } = createServer({ dbFile: path.join(dir, 'org.db'), publicUrl: 'http://localhost:1', fetch: idp ? idp.fetch : realFetch, ...options });
+  const pg = PG_URL ? new PgStore({ url: PG_URL, schema: `t_${crypto.randomBytes(6).toString('hex')}`, now: options.now }) : null;
+  const { server, store, ready, live } = createServer({ dbFile: path.join(dir, 'org.db'), store: pg, publicUrl: 'http://localhost:1', fetch: idp ? idp.fetch : realFetch, ...options });
+  await ready;
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   const call = async (method, url, { body, token, cookie, headers = {} } = {}) => {
@@ -69,12 +81,15 @@ async function boot(idp, options = {}) {
     try { json = JSON.parse(text); } catch {}
     return { status: res.status, json, text, headers: res.headers };
   };
-  const admin = store.createUser({ email: 'boss@acme.com', name: 'Boss', role: 'admin', passHash: await hashPassword('correct horse battery') });
+  const admin = await store.createUser({ email: 'boss@acme.com', name: 'Boss', role: 'admin', passHash: await hashPassword('correct horse battery') });
   const webLogin = async (email = 'boss@acme.com', password = 'correct horse battery') => {
     const r = await call('POST', '/api/web/login', { body: { email, password } });
     return r.headers.get('set-cookie')?.split(';')[0];
   };
-  return { server, store, call, admin, webLogin, close: () => new Promise((r) => server.close(r)) };
+  return { server, store, live, call, admin, webLogin, close: async () => {
+    await new Promise((r) => server.close(r));
+    if (pg) await pg.close({ dropSchema: true });
+  } };
 }
 
 test('an administrator makes an account with a password; the app signs in and reports', async () => {
@@ -200,13 +215,13 @@ async function withSso(idpOptions, provider = {}) {
 test('the app signs in with SSO: browser to the provider, a one-time code back to the app, PKCE to exchange it', async () => {
   const { s, idp } = await withSso({ email: 'dev@acme.com' });
   try {
-    s.store.createUser({ email: 'dev@acme.com', role: 'member' });
+    await s.store.createUser({ email: 'dev@acme.com', role: 'member' });
     const verifier = crypto.randomBytes(32).toString('base64url');
     const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
     const start = await s.call('GET', `/auth/acme/start?for=app&state=app-state-1&challenge=${challenge}&redirect=${encodeURIComponent('http://127.0.0.1:53111/callback')}`);
     assert.equal(start.status, 302);
     const at = idp.authorize(start.headers.get('location'));
-    const back = await s.call('GET', `/auth/callback?code=${at.code}&state=${at.state}`);
+    const back = await s.call('GET', `/auth/callback?code=${at.code}&state=${at.state}`, { cookie: ssoCookie(start) });
     assert.equal(back.status, 302);
     const toApp = new URL(back.headers.get('location'));
     assert.equal(toApp.origin + toApp.pathname, 'http://127.0.0.1:53111/callback');
@@ -223,12 +238,12 @@ test('the app signs in with SSO: browser to the provider, a one-time code back t
 test('SSO hands the app a token when everything matches', async () => {
   const { s, idp } = await withSso({ email: 'dev@acme.com' });
   try {
-    s.store.createUser({ email: 'dev@acme.com', role: 'member' });
+    await s.store.createUser({ email: 'dev@acme.com', role: 'member' });
     const verifier = crypto.randomBytes(32).toString('base64url');
     const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
     const start = await s.call('GET', `/auth/acme/start?for=app&state=st&challenge=${challenge}&redirect=${encodeURIComponent('http://127.0.0.1:53111/callback')}`);
     const at = idp.authorize(start.headers.get('location'));
-    const back = new URL((await s.call('GET', `/auth/callback?code=${at.code}&state=${at.state}`)).headers.get('location'));
+    const back = new URL((await s.call('GET', `/auth/callback?code=${at.code}&state=${at.state}`, { cookie: ssoCookie(start) })).headers.get('location'));
     const done = await s.call('POST', '/api/app/exchange', { body: { code: back.searchParams.get('code'), verifier, device: 'laptop' } });
     assert.equal(done.status, 200);
     assert.equal(done.json.user.email, 'dev@acme.com');
@@ -245,10 +260,10 @@ test('SSO refuses people with no account, forged tokens and other applications',
   ]) {
     const { s, idp } = await withSso(idpOptions);
     try {
-      s.store.createUser({ email: 'dev@acme.com', role: 'member' });
+      await s.store.createUser({ email: 'dev@acme.com', role: 'member' });
       const start = await s.call('GET', '/auth/acme/start');
       const at = idp.authorize(start.headers.get('location'));
-      const back = await s.call('GET', `/auth/callback?code=${at.code}&state=${at.state}`);
+      const back = await s.call('GET', `/auth/callback?code=${at.code}&state=${at.state}`, { cookie: ssoCookie(start) });
       assert.match(back.text, expect, what);
       assert.equal(back.headers.get('set-cookie'), null, `${what}: no session`);
     } finally { await s.close(); }
@@ -260,11 +275,11 @@ test('a domain the company allowed lets its people in as developers; a callback 
   try {
     const start = await s.call('GET', '/auth/acme/start');
     const at = idp.authorize(start.headers.get('location'));
-    const back = await s.call('GET', `/auth/callback?code=${at.code}&state=${at.state}`);
+    const back = await s.call('GET', `/auth/callback?code=${at.code}&state=${at.state}`, { cookie: ssoCookie(start) });
     assert.equal(back.status, 302);
     assert.match(back.headers.get('set-cookie'), /org_session=.+HttpOnly/);
-    assert.equal(s.store.userByEmail('new@acme.com').role, 'member');
-    const replay = await s.call('GET', `/auth/callback?code=${at.code}&state=${at.state}`);
+    assert.equal((await s.store.userByEmail('new@acme.com')).role, 'member');
+    const replay = await s.call('GET', `/auth/callback?code=${at.code}&state=${at.state}`, { cookie: ssoCookie(start) });
     assert.equal(replay.status, 400);
   } finally { await s.close(); }
 });
@@ -528,19 +543,19 @@ test('retention: at least 30 days or none, and old activity goes', async () => {
   try {
     const admin = await s.webLogin();
     assert.equal((await s.call('PUT', '/api/admin/settings', { cookie: admin, body: { retentionDays: 5 } })).status, 400);
-    s.store.addMinutes(s.admin.id, '2020-01-01', 'repo', 'old/repo', 10);
-    s.store.addDayMinutes(s.admin.id, '2020-01-01', 10);
+    await s.store.addMinutes(s.admin.id, '2020-01-01', 'repo', 'old/repo', 10);
+    await s.store.addDayMinutes(s.admin.id, '2020-01-01', 10);
     assert.equal((await s.call('PUT', '/api/admin/settings', { cookie: admin, body: { retentionDays: 90 } })).status, 200);
-    assert.equal(s.store.get("SELECT COUNT(*) AS n FROM activity WHERE day = '2020-01-01'").n, 0);
-    assert.equal(s.store.get("SELECT COUNT(*) AS n FROM days WHERE day = '2020-01-01'").n, 0);
+    assert.equal((await s.store.get("SELECT COUNT(*) AS n FROM activity WHERE day = '2020-01-01'")).n, 0);
+    assert.equal((await s.store.get("SELECT COUNT(*) AS n FROM days WHERE day = '2020-01-01'")).n, 0);
   } finally { await s.close(); }
 });
 
-test('a backup is a database that opens and holds the accounts', async () => {
+test('a backup is a database that opens and holds the accounts', { skip: PG_URL ? 'PostgreSQL is backed up with pg_dump' : false }, async () => {
   const s = await boot();
   try {
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'org-bk-')), 'copy.db');
-    s.store.backupTo(file);
+    await s.store.backupTo(file);
     const { Store } = require('../src/db');
     const copy = new Store(file);
     assert.equal(copy.userByEmail('boss@acme.com').role, 'admin');
@@ -760,4 +775,151 @@ test('a shell command is split like a shell would, quotes kept together', () => 
   const { splitCommand } = require('../src/shells');
   assert.deepEqual(splitCommand('docker run -v "home {user}:/home/dev" \'img x\''), ['docker', 'run', '-v', 'home {user}:/home/dev', 'img x']);
   assert.deepEqual(splitCommand(''), []);
+});
+
+// ── sign-ins that cannot be taken over, and that end when they should ────────
+
+test('a sign-in finishes only in the browser that started it', async () => {
+  const { s, idp } = await withSso({ email: 'dev@acme.com' });
+  try {
+    await s.store.createUser({ email: 'dev@acme.com', role: 'member' });
+    const start = await s.call('GET', '/auth/acme/start');
+    assert.match(start.headers.get('set-cookie'), /org_sso=.+HttpOnly/);
+    const at = idp.authorize(start.headers.get('location'));
+    // The callback link, sent to somebody else's browser, would sign them in as this person.
+    const elsewhere = await s.call('GET', `/auth/callback?code=${at.code}&state=${at.state}`);
+    assert.equal(elsewhere.status, 400);
+    assert.match(elsewhere.text, /another browser/);
+    assert.equal(elsewhere.headers.get('set-cookie'), null);
+  } finally { await s.close(); }
+});
+
+test('after the first sign-in a person is their id at the provider, not their e-mail', async () => {
+  const { s, idp } = await withSso({ email: 'dev@acme.com' });
+  const signIn = async () => {
+    const start = await s.call('GET', '/auth/acme/start');
+    const at = idp.authorize(start.headers.get('location'));
+    return s.call('GET', `/auth/callback?code=${at.code}&state=${at.state}`, { cookie: ssoCookie(start) });
+  };
+  try {
+    await s.store.createUser({ email: 'dev@acme.com', role: 'member' });
+    assert.equal((await signIn()).status, 302);
+    // Somebody else at the same provider who holds the same address.
+    idp.extra.sub = 'u2';
+    const other = await signIn();
+    assert.equal(other.status, 403);
+    assert.match(other.text, /already tied/);
+    idp.extra.sub = 'u1';
+    assert.equal((await signIn()).status, 302, 'the person themself still gets in');
+  } finally { await s.close(); }
+});
+
+test('Microsoft sign-in needs the company tenant id, and refuses accounts of any other tenant', async () => {
+  const s = await boot();
+  try {
+    const cookie = await s.webLogin();
+    for (const tenant of ['', 'common', 'organizations']) {
+      const r = await s.call('PUT', '/api/admin/settings', { cookie, body: { providers: [{ id: 'ms', type: 'microsoft', clientId: 'c', clientSecret: 'x', tenant }] } });
+      assert.equal(r.status, 400, `tenant "${tenant}"`);
+    }
+    const tenant = '0b6c3f1e-2d4a-4c8b-9e7f-1a2b3c4d5e6f';
+    assert.equal((await s.call('PUT', '/api/admin/settings', { cookie, body: { providers: [{ id: 'ms', type: 'microsoft', clientId: 'c', clientSecret: 'x', tenant }] } })).status, 200);
+    // One stored before the rule, with no tenant, does not start at all.
+    await s.store.setSetting('org', { ...s.store.setting('org'), providers: [{ id: 'ms', type: 'microsoft', clientId: 'c', tenant: '' }] });
+    assert.equal((await s.call('GET', '/auth/ms/start')).status, 400);
+  } finally { await s.close(); }
+
+  const idp = fakeIdp();
+  const client = oidc.client({ fetch: idp.fetch });
+  const doc = await client.discover({ type: 'oidc', issuer: idp.issuer });
+  const tenant = '0b6c3f1e-2d4a-4c8b-9e7f-1a2b3c4d5e6f';
+  const provider = { type: 'microsoft', tenant, clientId: 'client-1' };
+  const token = (tid) => idp.sign({ iss: idp.issuer, aud: 'client-1', tid, oid: 'o1', email: 'dev@acme.com', nonce: 'n', exp: Math.floor(Date.now() / 1000) + 600 });
+  await assert.rejects(client.verifyIdToken(doc, provider, token('ffffffff-0000-4000-8000-000000000000'), 'n'), /another organization/);
+  assert.equal((await client.verifyIdToken(doc, provider, token(tenant), 'n')).oid, 'o1');
+});
+
+test('the sockets of a sign-in close when it ends: signed out, password reset, revoked elsewhere', async () => {
+  const s = await boot();
+  const wsBase = `ws://127.0.0.1:${s.server.address().port}`;
+  const open = [];
+  const deviceFor = async (token) => {
+    const d = socket(`${wsBase}/api/app/relay`);
+    open.push(d);
+    await d.ready;
+    d.send({ t: 'hello', token });
+    assert.equal((await d.next()).t, 'welcome');
+    return d;
+  };
+  try {
+    const admin = await s.webLogin();
+    const ana = await s.call('POST', '/api/admin/users', { cookie: admin, body: { email: 'ana@acme.com', role: 'member' } });
+    const login = (device) => s.call('POST', '/api/app/login', { body: { email: 'ana@acme.com', password: ana.json.password, device } });
+
+    // Signed out in the browser: its terminal closes, the device stays.
+    const laptop = await deviceFor((await login('Ana Mac')).json.token);
+    laptop.send({ t: 'sessions', list: [{ id: 's1', title: 'API' }] });
+    await new Promise((r) => setTimeout(r, 50));
+    const anaWeb = await s.webLogin('ana@acme.com', ana.json.password);
+    const deviceId = (await s.call('GET', '/api/web/terminals', { cookie: anaWeb })).json.devices[0].id;
+    const browser = socket(`${wsBase}/api/web/terminal?device=${deviceId}&session=s1`, { cookie: anaWeb, origin: 'http://localhost:1' });
+    open.push(browser);
+    await browser.ready;
+    assert.equal((await laptop.next()).t, 'open');
+    await s.call('POST', '/api/web/logout', { cookie: anaWeb, body: {} });
+    assert.equal((await browser.closed).code, 4001);
+
+    // Revoked where this server was not told, or run out: the sweep finds it.
+    const second = (await login('Ana PC')).json.token;
+    const pc = await deviceFor(second);
+    await s.store.revokeToken(second.split('.')[0]);
+    await s.live.sweep();
+    assert.equal((await pc.closed).code, 4001);
+
+    // A password reset ends every sign-in made with the old one.
+    const anaWeb2 = await s.webLogin('ana@acme.com', ana.json.password);
+    const reset = await s.call('PATCH', `/api/admin/users/${ana.json.user.id}`, { cookie: admin, body: { resetPassword: true } });
+    assert.equal(reset.status, 200);
+    assert.equal((await laptop.closed).code, 4001);
+    assert.equal((await s.call('GET', '/api/web/me', { cookie: anaWeb2 })).status, 401);
+  } finally {
+    for (const o of open) try { o.ws.close(); } catch {}
+    s.server.closeAllConnections?.();
+    await s.close();
+  }
+});
+
+test('behind a proxy, the address a client writes into X-Forwarded-For does not reset the limit', async () => {
+  const s = await boot(null, { trustProxy: true });
+  try {
+    let last;
+    for (let i = 0; i < 11; i++) {
+      last = await s.call('POST', '/api/web/login', { body: { email: 'boss@acme.com', password: 'wrong' }, headers: { 'x-forwarded-for': `203.0.113.${i}, 10.0.0.7` } });
+    }
+    assert.equal(last.status, 429);
+  } finally { await s.close(); }
+});
+
+test('a company that stops collecting titles and plans keeps none, whatever an older app sends; a runaway ticket pattern is refused', async () => {
+  const s = await boot();
+  try {
+    const cookie = await s.webLogin();
+    const bad = await s.call('PUT', '/api/admin/settings', { cookie, body: { ticketPattern: '([A-Z]+-)+\\d' } });
+    assert.equal(bad.status, 400);
+    assert.match(bad.json.error, /repeat a group/);
+
+    assert.equal((await s.call('PUT', '/api/admin/settings', { cookie, body: { shareTitles: false, sharePlans: false } })).status, 200);
+    const made = await s.call('POST', '/api/admin/users', { cookie, body: { email: 'ana@acme.com', role: 'member' } });
+    const login = await s.call('POST', '/api/app/login', { body: { email: 'ana@acme.com', password: made.json.password, device: 'Mac' } });
+    assert.equal(login.json.policy.shareTitles, false, 'the app is told');
+    await s.call('POST', '/api/app/report', { token: login.json.token, body: {
+      appVersion: '0.8.40',
+      sessions: [{ kind: 'claude', title: 'my salary review', folder: 'api', tickets: [], active: true }],
+      accounts: [{ name: 'Kubrik', email: 'ana@personal.example', plan: 'max', sessionUsed: 10, weekUsed: 20 }],
+    } });
+    const ana = (await s.call('GET', '/api/web/overview', { cookie })).json.people.find((p) => p.email === 'ana@acme.com');
+    assert.equal(ana.sessions[0].title, '');
+    assert.equal(ana.accounts[0].plan, '');
+    assert.ok(!JSON.stringify(ana).includes('ana@personal.example'), 'an account\'s e-mail address is not kept');
+  } finally { await s.close(); }
 });

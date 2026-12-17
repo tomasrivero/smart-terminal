@@ -11,6 +11,9 @@
  */
 const crypto = require('node:crypto');
 
+/** A Microsoft Entra tenant id. "common", "organizations" or a blank would let any company's accounts in. */
+const TENANT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** What a provider needs, with Microsoft and Google filled in. */
 function issuerFor(provider) {
   if (provider.type === 'microsoft') return `https://login.microsoftonline.com/${provider.tenant || 'organizations'}/v2.0`;
@@ -53,6 +56,7 @@ function client({ fetch, now = Date.now }) {
 
   /** Where to send the browser, and what to keep until it comes back. */
   async function start(provider, redirectUri) {
+    if (provider.type === 'microsoft' && !TENANT_ID.test(String(provider.tenant || ''))) throw new Error('Microsoft sign-in needs the company\'s tenant id set by an administrator.');
     const doc = await discover(provider);
     const state = b64url(crypto.randomBytes(24));
     const nonce = b64url(crypto.randomBytes(24));
@@ -95,7 +99,10 @@ function client({ fetch, now = Date.now }) {
     // accounts are the tenant's own, so their address is the account.
     const verified = claims.email_verified === true || claims.email_verified === 'true' || provider.type === 'microsoft';
     if (!email.includes('@') || !verified) throw new Error('The provider did not vouch for an e-mail address.');
-    return { email, name: String(claims.name || '').slice(0, 120), subject: String(claims.sub || '') };
+    // The person is the provider's own id for them: Microsoft's object id in the tenant, everyone else's sub.
+    const subject = provider.type === 'microsoft' ? String(claims.oid || '') : String(claims.sub || '');
+    if (!subject) throw new Error('The provider did not say who this is.');
+    return { email, name: String(claims.name || '').slice(0, 120), issuer: String(claims.iss), subject };
   }
 
   async function verifyIdToken(doc, provider, token, nonce) {
@@ -118,8 +125,9 @@ function client({ fetch, now = Date.now }) {
     if (!audience.includes(provider.clientId)) throw new Error('The ID token is for another application.');
     if (!(claims.exp > seconds - 60)) throw new Error('The ID token has expired.');
     if (claims.nonce !== nonce) throw new Error('The ID token answers a different sign-in.');
-    if (provider.type === 'microsoft' && provider.tenant && !['organizations', 'common'].includes(provider.tenant) && claims.tid !== provider.tenant) {
-      throw new Error('That account belongs to another organization.');
+    if (provider.type === 'microsoft') {
+      if (!TENANT_ID.test(String(provider.tenant || ''))) throw new Error('Microsoft sign-in needs the company\'s tenant id set by an administrator.');
+      if (String(claims.tid || '').toLowerCase() !== String(provider.tenant).toLowerCase()) throw new Error('That account belongs to another organization.');
     }
     return claims;
   }
@@ -127,4 +135,4 @@ function client({ fetch, now = Date.now }) {
   return { start, finish, verifyIdToken, discover };
 }
 
-module.exports = { client, issuerFor, pkce };
+module.exports = { client, issuerFor, pkce, TENANT_ID };

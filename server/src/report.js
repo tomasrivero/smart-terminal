@@ -38,7 +38,6 @@ function readReport(body) {
       })),
       accounts: body.paused === true ? [] : accounts.filter((a) => a && typeof a === 'object').map((a) => ({
         name: text(a.name, 80),
-        email: text(a.email, 120),
         plan: text(a.plan, 40),
         sessionUsed: percent(a.sessionUsed),
         sessionResets: text(a.sessionResets, 80),

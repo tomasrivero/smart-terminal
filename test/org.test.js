@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { repoName, ticketsIn, buildReport } = require('../electron/org-report');
+const { repoName, ticketsIn, buildReport, isPrivate, safeTicketPattern } = require('../electron/org-report');
 const { OrgService } = require('../electron/org-service');
 
 const PATTERN = '\\b[A-Z][A-Z0-9]{1,9}-\\d{1,6}\\b';
@@ -45,7 +45,22 @@ test('the report says what each session is in, and nothing more', () => {
   assert.equal(report.sessions[1].repo, '', 'not a repository');
   assert.equal(report.accounts[0].weekUsed, 70);
   assert.ok(!JSON.stringify(report).includes('/Users/ana'), 'no path unless the company asked');
+  assert.ok(!JSON.stringify(report).includes('ana@acme.com'), 'never the account\'s e-mail address');
+  assert.equal(report.accounts[0].plan, 'max');
   assert.equal(buildReport({ sessions: [], repos: new Map(), accounts: [], policy: { sharePaths: true, ticketPattern: PATTERN }, paused: false, now: NOW, intervalSeconds: 120 }).sessions.length, 0);
+});
+
+test('a company that does not collect titles or plans gets the tickets, and not the words', () => {
+  const report = buildReport({
+    sessions: [{ kind: 'claude', title: 'KS-7 my salary review', cwd: '/w/api', profileName: 'Kubrik' }],
+    repos: new Map(),
+    accounts: [{ name: 'Kubrik', plan: 'max' }],
+    policy: { ticketPattern: PATTERN, shareTitles: false, sharePlans: false },
+    paused: false, now: NOW, intervalSeconds: 120,
+  });
+  assert.equal(report.sessions[0].title, '');
+  assert.deepEqual(report.sessions[0].tickets, ['KS-7']);
+  assert.equal(report.accounts[0].plan, '');
 });
 
 test('paused, the report says only that', () => {
@@ -299,4 +314,64 @@ test('recent output is cut at a line break, never inside an escape', () => {
   assert.ok(recent.get('p').length <= 20);
   assert.ok(!recent.get('p').startsWith('[') && !recent.get('p').startsWith('\x1b[0m'));
   assert.match(recent.get('p'), /third$/);
+});
+
+test('a ticket pattern from the server that could run away is never run, and a slow one is stopped', () => {
+  for (const bad of ['(a+)+$', '(\\w+)*x', '([A-Z]+-)+\\d', '(a)\\1', '(?=KS)KS-\\d+']) {
+    assert.equal(safeTicketPattern(bad), false, bad);
+    assert.deepEqual(ticketsIn(['a'.repeat(40) + 'b'], bad), []);
+  }
+  assert.equal(safeTicketPattern(PATTERN), true);
+  assert.equal(safeTicketPattern('(KS|AB)-\\d+'), true, 'a group that is not repeated is fine');
+  const started = Date.now();
+  assert.deepEqual(ticketsIn(['a'.repeat(40) + 'b'], 'a*a*a*a*a*a*a*a*c', { timeoutMs: 30 }), []);
+  assert.ok(Date.now() - started < 1000, 'the app is not held up');
+});
+
+test('a never-shared folder is matched as the disk has it: through links, and in any case where the disk ignores case', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'org-private-')));
+  try {
+    fs.mkdirSync(path.join(root, 'personal', 'diary'), { recursive: true });
+    fs.symlinkSync(path.join(root, 'personal'), path.join(root, 'shortcut'));
+    const folders = [path.join(root, 'personal')];
+    assert.equal(isPrivate(path.join(root, 'shortcut', 'diary'), folders), true, 'a link into it');
+    assert.equal(isPrivate(path.join(root, 'work', '..', 'personal'), folders), true, 'a path that walks into it');
+    assert.equal(isPrivate(path.join(root, 'personal-not'), folders), false, 'a neighbour with the same start');
+    // A folder that is not on disk (yet) cannot be resolved: then case is what decides.
+    assert.equal(isPrivate(path.join(root, 'PERSONAL', 'not-made'), folders, { caseless: true }), true);
+    assert.equal(isPrivate(path.join(root, 'PERSONAL', 'not-made'), folders, { caseless: false, realpath: (p) => { throw new Error(p); } }), false);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a session that moves into a never-shared folder closes in the browser, and is not replayed after', async () => {
+  const { FakeWs, made } = fakeSockets();
+  const told = [];
+  const relay = new OrgRelay({
+    WebSocketImpl: FakeWs,
+    sessions: () => [{ id: 's1', title: 'API', kind: 'shell', cwd: '/w/api' }],
+    attach: () => ({ ptyId: 'p1', cols: 100, rows: 30, kind: 'shell', title: 'API', replay: 'secret stuff' }),
+    write: () => {},
+    isPrivate: (cwd) => cwd.startsWith('/w/personal'),
+    notify: (title, body) => told.push(title),
+  });
+  relay.start('https://org.acme.com', 't');
+  await new Promise((r) => setImmediate(r));
+  const ws = made[0];
+  ws.say({ t: 'welcome' });
+  ws.say({ t: 'open', ch: 'c1', session: 's1', from: 'Chrome' });
+  assert.equal(ws.sent.at(-1).t, 'opened');
+
+  relay.cwdChanged('p1', '/w/personal/diary');
+  assert.deepEqual(ws.sent.at(-1), { t: 'ended', ch: 'c1', reason: 'The session moved to a folder that is never shared.' });
+  assert.equal(relay.status().viewers.length, 0);
+  assert.ok(told.includes('Closed in your browser'));
+
+  ws.say({ t: 'open', ch: 'c2', session: 's1', from: 'Chrome' });
+  assert.equal(ws.sent.at(-1).t, 'refused', 'not while it is there');
+
+  relay.cwdChanged('p1', '/w/api');
+  ws.say({ t: 'open', ch: 'c3', session: 's1', from: 'Chrome' });
+  assert.equal(ws.sent.at(-1).t, 'opened');
+  assert.equal(ws.sent.at(-1).replay, '', 'what it printed in there is not sent');
+  relay.stop();
 });

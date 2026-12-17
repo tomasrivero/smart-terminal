@@ -10,6 +10,7 @@ const { createHash, randomUUID } = require('node:crypto');
 
 const { PtyManager, claudeLaunchLine, quoteArg } = require('./pty-manager');
 const { OrgRelay } = require('./org-relay');
+const { PtySizer } = require('./pty-sizer');
 const { isPrivate } = require('./org-report');
 const { readUsage } = require('./usage');
 const { ProfileStore, discoverAccountDirs } = require('./profiles');
@@ -354,6 +355,8 @@ let teamsService = null;
 let remoteServer = null;
 /** What each session printed lately, kept only while a phone may open sessions. */
 const recentOutput = new RecentOutput();
+/** Who has each session's size: the app, a paired phone, or a browser through the company's server. */
+const sizer = new PtySizer((ptyId, cols, rows) => ptys.resize(ptyId, cols, rows));
 /** Jenkins: the credentials, the poller, and the verbs the panel may call. Its tables live in this app's own database. */
 let jenkinsService = null;
 /** The Databases extension: saved connections, and the live ones behind its panels. */
@@ -558,7 +561,7 @@ function createRemoteServer() {
         noteTyping(sessionByPty.get(ptyId));
         ptys.write(ptyId, data);
       },
-      resize: (ptyId, cols, rows) => ptys.resize(ptyId, cols, rows),
+      resize: (ptyId, cols, rows) => sizer.from(remoteServer, ptyId, cols, rows),
       // One row shorter and back: the program is told the size changed, and draws everything again.
       redraw: (ptyId) => {
         const size = ptys.size(ptyId);
@@ -601,7 +604,7 @@ function createOrgRelay() {
       noteTyping(sessionByPty.get(ptyId));
       ptys.write(ptyId, data);
     },
-    resize: (ptyId, cols, rows) => ptys.resize(ptyId, cols, rows),
+    resize: (ptyId, cols, rows) => sizer.from(orgRelay, ptyId, cols, rows),
     // One row shorter and back: the program is told the size changed, and draws everything again.
     redraw: (ptyId) => {
       const size = ptys.size(ptyId);
@@ -1915,7 +1918,7 @@ function registerIpc() {
   });
   ipcMain.on('pty:resize', (_e, { id, cols, rows }) => {
     // While a phone has the session at its own size, the app's size waits for the phone to let go.
-    if (!remoteServer?.drives(id) && !orgRelay?.drives(id)) ptys.resize(id, cols, rows);
+    sizer.app(id, cols, rows);
     remoteServer?.resized(id, cols, rows);
     orgRelay?.resized(id, cols, rows);
   });
@@ -3917,6 +3920,7 @@ if (isPrimaryInstance) app.whenReady().then(() => {
     if (channel === 'pty:exit') {
       forgetPty(payload.id);
       recentOutput.forget(payload.id);
+      sizer.forget(payload.id);
       remoteServer?.exited(payload.id);
       orgRelay?.exited(payload.id);
     }
@@ -3956,6 +3960,8 @@ if (isPrimaryInstance) app.whenReady().then(() => {
       for (const change of changes) {
         if (change.foreground) foregroundByPty.set(change.id, change);
         else foregroundByPty.delete(change.id);
+        // A session that moves into a never-shared folder is closed in the browser at once.
+        if (change.cwd) orgRelay?.cwdChanged(change.id, change.cwd);
 
         /*
          * Remember what a session is running, so it can be offered back after a

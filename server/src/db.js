@@ -75,6 +75,14 @@ CREATE TABLE IF NOT EXISTS usage_days (
   PRIMARY KEY (user_id, day, account)
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS identities (
+  issuer TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (issuer, subject)
+);
+CREATE INDEX IF NOT EXISTS identities_user ON identities (user_id);
 `;
 
 const sha256 = (text) => crypto.createHash('sha256').update(String(text)).digest('hex');
@@ -167,6 +175,28 @@ class Store {
     return { token: row, user };
   }
   revokeToken(id) { this.run('UPDATE tokens SET revoked_at = ? WHERE id = ?', this.now(), id); }
+  /** Every live sign-in of a person revoked, but one; the ids revoked. */
+  revokeTokensOf(userId, { except = null, kind = null } = {}) {
+    const ids = this.all('SELECT id, kind FROM tokens WHERE user_id = ? AND revoked_at IS NULL', userId)
+      .filter((t) => t.id !== except && (!kind || t.kind === kind)).map((t) => t.id);
+    for (const id of ids) this.revokeToken(id);
+    return ids;
+  }
+  /** Whether a sign-in still holds: not revoked, not run out, its person not disabled. */
+  tokenLive(id) {
+    return Boolean(this.get('SELECT 1 AS ok FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.id = ? AND t.revoked_at IS NULL AND t.expires_at > ? AND u.disabled_at IS NULL', id, this.now()));
+  }
+
+  // --- identities: who a provider says a person is, by its own id for them, never by e-mail --
+  identityUser(issuer, subject) {
+    return this.get('SELECT u.* FROM identities i JOIN users u ON u.id = i.user_id WHERE i.issuer = ? AND i.subject = ?', issuer, subject);
+  }
+  identityOf(userId, issuer) {
+    return this.get('SELECT subject FROM identities WHERE user_id = ? AND issuer = ?', userId, issuer)?.subject ?? null;
+  }
+  linkIdentity(userId, issuer, subject) {
+    this.run('INSERT INTO identities (issuer, subject, user_id, created_at) VALUES (?, ?, ?, ?)', issuer, subject, userId, this.now());
+  }
   devices() {
     return this.all("SELECT * FROM tokens WHERE kind = 'device' AND revoked_at IS NULL AND expires_at > ? ORDER BY last_seen_at DESC", this.now());
   }
@@ -192,6 +222,10 @@ class Store {
   addDayMinutes(userId, day, minutes) {
     this.run(`INSERT INTO days (user_id, day, minutes) VALUES (?, ?, ?)
       ON CONFLICT(user_id, day) DO UPDATE SET minutes = minutes + excluded.minutes`, userId, day, minutes);
+  }
+  /** Minutes worked per person since a day: the dashboard's per-team totals. */
+  dayTotalsSince(since) {
+    return this.all('SELECT user_id, SUM(minutes) AS minutes FROM days WHERE day >= ? GROUP BY user_id', since);
   }
   daysOf(userId, since) {
     return this.all('SELECT day, minutes FROM days WHERE user_id = ? AND day >= ? ORDER BY day', userId, since);

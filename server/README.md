@@ -10,7 +10,12 @@ A company's own server for Smart Terminal. Developers sign in to it from the app
 - each developer's own numbers, which they see too (and only theirs);
 - for a **team lead**, all of that for the teams they lead, and nobody else.
 
-No dependencies: Node 22.5 or newer (`node:sqlite`), one SQLite file.
+Node 22.5 or newer. In production the data lives in **PostgreSQL** (`DATABASE_URL`, through `pg`);
+without it, in one SQLite file (`node:sqlite`), for trying it out on one machine. The schema is the
+numbered files in `migrations/`, applied once each when the server starts.
+
+The tests run on SQLite; with `TEST_DATABASE_URL=postgres://…` they run on PostgreSQL, each test in a
+schema of its own that is dropped after it.
 
 ## What a developer's machine sends
 
@@ -49,11 +54,13 @@ docker exec org node bin/org-server.js backup /data/backup.db
 
 | Variable | Default | |
 | --- | --- | --- |
-| `ORG_DB` | `org.db` | the database file |
+| `DATABASE_URL` | | `postgres://user:pass@host:5432/db`: the database. Unset, the SQLite file below |
+| `ORG_DB` | `org.db` | the SQLite file, without `DATABASE_URL` |
 | `ORG_PORT` | `8787` | |
 | `ORG_HOST` | `127.0.0.1` | put a TLS reverse proxy in front; the app refuses plain http unless the server is on the same machine |
 | `ORG_PUBLIC_URL` | `http://localhost:8787` | how people reach it; used in sign-in redirects |
 | `ORG_TRUST_PROXY` | off | `1` behind a proxy that sets `X-Forwarded-Proto` / `X-Forwarded-For` |
+| `ORG_INSECURE_HTTP` | off | `1` lets the server listen off this machine without an https `ORG_PUBLIC_URL`; for a test on a private network only |
 | `ORG_SHELL_COMMAND` | unset | what a shell on the server runs; unset, there are none (see below) |
 | `ORG_SHELL_HOME` | `$HOME` | the folder a shell on the server starts in |
 

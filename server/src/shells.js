@@ -69,7 +69,7 @@ function createShells({ command, spawnPty, store, now = Date.now, idleMs = 8 * 3
     }
     s.viewers.clear();
     try { s.pty.kill(); } catch { /* already gone */ }
-    store.log(s.userId, 'shell.ended', s.name, reason);
+    Promise.resolve(store.log(s.userId, 'shell.ended', s.name, reason)).catch((error) => log(`audit: ${error.message}`));
   }
 
   const sweeper = setInterval(() => {
@@ -124,7 +124,7 @@ function createShells({ command, spawnPty, store, now = Date.now, idleMs = 8 * 3
         for (const v of s.viewers) json(v, { t: 'out', data });
       });
       pty.onExit(({ exitCode }) => end(s, exitCode ? `The shell ended (exit ${exitCode}).` : 'The shell ended.'));
-      store.log(user.id, 'shell.started', s.name, words[0]);
+      Promise.resolve(store.log(user.id, 'shell.started', s.name, words[0])).catch((error) => log(`audit: ${error.message}`));
       log(`shell: ${user.email} started ${s.name}`);
       return describe(s);
     },

@@ -1726,7 +1726,7 @@ function LauncherButton({ viewId, title, icon }: { viewId: string; title: string
       aria-pressed={showing}
       onClick={() => useStore.getState().launchExtensionView(viewId)}
     >
-      {icon === 'review' ? <ReviewIcon /> : icon === 'teams' ? <TeamsIcon /> : icon === 'send' ? <SendIcon /> : icon === 'jenkins' ? <JenkinsIcon /> : icon === 'remote' ? <RemoteIcon /> : icon === 'timelogbook' ? <TimelogbookIcon /> : icon === 'kubrik' ? <KubrikIcon /> : icon === 'database' ? <DatabaseIcon /> : icon === 'forward' ? <ForwardIcon /> : <ExtensionsIcon />}
+      {icon === 'review' ? <ReviewIcon /> : icon === 'teams' ? <TeamsIcon /> : icon === 'send' ? <SendIcon /> : icon === 'jenkins' ? <JenkinsIcon /> : icon === 'remote' ? <RemoteIcon /> : icon === 'timelogbook' ? <TimelogbookIcon /> : icon === 'kubrik' ? <KubrikIcon /> : icon === 'database' ? <DatabaseIcon /> : icon === 'forward' ? <ForwardIcon /> : icon === 'org' ? <OrgIcon /> : icon === 'team' ? <TeamIcon /> : <ExtensionsIcon />}
       {remoteDot ? <span className={`activity-dot is-${remoteDot}`} aria-hidden="true" /> : null}
       {remote && remote.viewers.length > 0 && !remote.error ? <span className="remote-count" aria-hidden="true">{remote.viewers.length}</span> : null}
     </button>
@@ -1825,6 +1825,27 @@ function ForwardIcon() {
       <path d="m14 4 4 4-4 4" />
       <path d="M20 16H6" />
       <path d="m10 12-4 4 4 4" />
+    </svg>
+  );
+}
+
+/** A building: the company this machine is signed in to. */
+/** Two people: the company's team, through its server. */
+function TeamIcon() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="5" cy="4.4" r="2" />
+      <path d="M1.4 12c0-2.2 1.6-3.7 3.6-3.7s3.6 1.5 3.6 3.7" />
+      <path d="M9.2 2.6a1.9 1.9 0 0 1 0 3.6M10.4 8.5c1.3.4 2.2 1.7 2.2 3.5" />
+    </svg>
+  );
+}
+
+function OrgIcon() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round">
+      <path d="M2.2 12.4V2.6h5.6v9.8M7.8 5.4h4v7" />
+      <path d="M1.2 12.4h11.6M4 4.6h1.6M4 6.8h1.6M4 9h1.6M9.6 7.4h.4M9.6 9.4h.4" />
     </svg>
   );
 }

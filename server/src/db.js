@@ -142,6 +142,15 @@ CREATE TABLE IF NOT EXISTS agent_messages (
   how TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS agent_messages_to ON agent_messages (to_user, status);
+CREATE TABLE IF NOT EXISTS syncs (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  week TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  minutes INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL,
+  result TEXT NOT NULL DEFAULT '[]'
+);
 CREATE TABLE IF NOT EXISTS upstream_tokens (
   user_id TEXT PRIMARY KEY REFERENCES users(id),
   provider_id TEXT NOT NULL,
@@ -354,6 +363,16 @@ class Store {
   forgetMessagesBefore(at) {
     this.run('DELETE FROM messages WHERE at < ?', at);
     this.run('DELETE FROM agent_messages WHERE created_at < ?', at);
+  }
+
+  // --- what was loaded into Timelogbook -------------------------------------------
+  addSync({ userId, week, minutes, status, result }) {
+    const id = crypto.randomUUID();
+    this.run('INSERT INTO syncs (id, user_id, week, at, minutes, status, result) VALUES (?, ?, ?, ?, ?, ?, ?)', id, userId, week, this.now(), minutes, status, JSON.stringify(result));
+    return id;
+  }
+  syncsOf(userId, limit = 20) {
+    return this.all('SELECT * FROM syncs WHERE user_id = ? ORDER BY at DESC LIMIT ?', userId, limit);
   }
 
   // --- a provider's refresh token, sealed: Timelogbook, to reach its MCP --------------

@@ -43,7 +43,7 @@
 </style>
 <div class="page" id="page"><p class="dim">Loading…</p></div>
 <script>
-  var state = { overview: null, stats: null, days: 7, server: '', providers: null, orgName: '', busy: false, waiting: false, error: '' };
+  var state = { placed: {}, picks: {}, weekShift: 0, week: null, questions: null, targets: null, loadResults: null, overview: null, stats: null, days: 7, server: '', providers: null, orgName: '', busy: false, waiting: false, error: '' };
   var $ = function (id) { return document.getElementById(id); };
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
   function call(name, args) {
@@ -125,6 +125,7 @@
     if (state.error) html += '<p class="bad">' + esc(state.error) + '</p>';
 
     html += drawActivity();
+    html += drawWeek();
     html += drawStats();
 
     var r = o.lastReport;
@@ -192,6 +193,56 @@
   function hm(m) { return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0'); }
 
   var FROM = { link: 'linked', branch: 'from the branch', title: 'from the title', commit: 'from a commit' };
+
+  /** Review my week: place the time with no task, check each task's timesheet, and load the draft. */
+  function drawWeek() {
+    var w = state.week;
+    var html = '<div class="card"><div class="row"><h2 style="margin:0">Review my week</h2><span class="spacer"></span>' +
+      '<button class="btn" data-act="week" data-shift="-7">Previous</button><button class="btn" data-act="week" data-shift="0">This week</button>' +
+      '<button class="btn" data-act="week" data-shift="7">Next</button></div>';
+    if (!w) return html + '<p class="dim">Open it to see your hours of the week, by day and task, before they go to Timelogbook.</p><div class="row"><button class="btn primary" data-act="week" data-shift="0">Open my week</button></div></div>';
+    html += '<p class="dim small">Week of ' + esc(w.monday) + ' · counted ' + (w.source === 'server' ? 'across your computers' : 'on this computer') + (w.loadedAt ? ' · loaded ' + esc(ago(w.loadedAt)) : '') + '</p>';
+    var rows = [];
+    w.days.forEach(function (d) {
+      var tasks = w.byDay[d] || {};
+      Object.keys(tasks).forEach(function (t) { rows.push('<tr><td>' + esc(d) + '</td><td><span class="chip">' + esc(t) + '</span></td><td>' + hm(tasks[t]) + '</td><td class="faint small">' + esc((state.targets && state.targets[t] && state.targets[t].name) || '') + '</td></tr>'); });
+    });
+    html += rows.length ? '<table><thead><tr><th>Day</th><th>Task</th><th>Hours</th><th>Timesheet</th></tr></thead><tbody>' + rows.join('') + '</tbody></table>' : '<p class="dim">No hours with a task this week.</p>';
+    if (w.unplaced.length) {
+      html += '<p><strong>Time with no task.</strong> <span class="dim">Put it on a task, or leave it out.</span></p>' + w.unplaced.map(function (u) {
+        var v = state.placed[u.day];
+        return '<div class="row"><span style="min-width:90px">' + esc(u.day) + '</span><span style="min-width:50px">' + hm(u.minutes) + '</span>' +
+          '<input class="input" data-place="' + esc(u.day) + '" placeholder="KBK-12 or T-7" value="' + esc(v || '') + '" style="width:130px">' +
+          '<label class="small"><input type="checkbox" data-leave="' + esc(u.day) + '"' + (v === '' ? ' checked' : '') + '> leave out</label></div>';
+      }).join('');
+    }
+    (state.questions || []).forEach(function (q) {
+      html += '<div class="row"><span class="chip">' + esc(q.task) + '</span><span class="dim small">' + esc(q.why) + '</span>' +
+        (q.options.length ? '<select data-pick="' + esc(q.task) + '"><option value="">Pick a timesheet</option>' + q.options.map(function (o, i) {
+          return '<option value="' + i + '">' + esc(o.project + ' · ' + o.name) + '</option>';
+        }).join('') + '</select>' : '') + '</div>';
+    });
+    (state.loadResults || []).forEach(function (r) {
+      html += '<p class="small ' + (r.status === 'refused' ? 'bad' : '') + '">' + esc(r.name || r.timesheetId) + ': ' + esc(r.status === 'loaded' ? 'in the draft' : r.status === 'warnings' ? 'in the draft, with warnings: ' + (r.warnings.concat(r.skipped)).join('; ') : r.error) + '</p>';
+    });
+    html += '<div class="row"><button class="btn" data-act="resolveWeek"' + (state.busy ? ' disabled' : '') + '>Check timesheets</button>' +
+      '<button class="btn primary" data-act="loadWeek"' + (state.busy ? ' disabled' : '') + '>Load into my draft</button></div>' +
+      '<p class="faint small">This puts the hours in your draft in Timelogbook\'s Log hours, as you; nothing is sent. You review and send the week there. Your agents\' time is not hours.</p>';
+    return html + '</div>';
+  }
+
+  function weekDay() {
+    var d = new Date(); d.setDate(d.getDate() + (state.weekShift || 0));
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function weekArgs() {
+    var picks = {};
+    (state.questions || []).forEach(function (q) { var i = state.picks[q.task]; if (i != null && q.options[i]) picks[q.task] = { projectId: q.options[i].projectId, timesheetId: q.options[i].timesheetId, name: q.options[i].project + ' · ' + q.options[i].name }; });
+    return { day: weekDay(), placed: state.placed, picks: picks };
+  }
+  function loadWeekView() {
+    return call('reviewWeek', weekArgs()).then(function (w) { state.week = w; draw(); }, function (e) { state.error = e.message; draw(); });
+  }
 
   /** My activity: today on this machine, measured here, before anything is synced anywhere. */
   function drawActivity() {
@@ -270,6 +321,15 @@
     else if (what === 'cancel') call('cancelSignIn');
     else if (what === 'pause') act(call('pause', { paused: !state.overview.paused }));
     else if (what === 'acceptNotice') act(call('acceptNotice'));
+    else if (what === 'week') { var sh = Number(b.getAttribute('data-shift')); state.weekShift = sh === 0 ? 0 : (state.weekShift || 0) + sh; state.questions = null; state.loadResults = null; loadWeekView(); }
+    else if (what === 'resolveWeek') { state.busy = true; draw(); call('resolveWeek', weekArgs()).then(function (r) { state.week = r; state.questions = r.questions; state.targets = r.targets; }, function (e) { state.error = e.message; }).then(function () { state.busy = false; draw(); }); }
+    else if (what === 'loadWeek') {
+      state.busy = true; state.error = ''; draw();
+      call('loadWeek', weekArgs()).then(function (r) { state.loadResults = r.results; state.questions = null; return loadWeekView(); }, function (e) {
+        state.error = e.message;
+        return call('resolveWeek', weekArgs()).then(function (r) { state.questions = r.questions; state.targets = r.targets; }, function () {});
+      }).then(function () { state.busy = false; draw(); });
+    }
     else if (what === 'send') act(call('sendNow'));
     else if (what === 'addPrivate') act(call('addPrivateFolder'));
     else if (what === 'allowWeb') act(call('allowWeb', { allow: b.getAttribute('data-allow') === '1' }));
@@ -278,6 +338,12 @@
     else if (what === 'logout') act(call('logout').then(function (r) { state.providers = null; return r; }));
     else if (what === 'days') { state.days = Number(b.getAttribute('data-days')); state.stats = null; draw(); load(); }
     else if (what === 'web') call('openWeb', { page: b.getAttribute('data-page') });
+  });
+  document.addEventListener('change', function (event) {
+    var t = event.target;
+    if (t.hasAttribute('data-place')) { state.placed[t.getAttribute('data-place')] = t.value.trim().toUpperCase(); if (!t.value.trim()) delete state.placed[t.getAttribute('data-place')]; }
+    if (t.hasAttribute('data-leave')) { if (t.checked) state.placed[t.getAttribute('data-leave')] = ''; else delete state.placed[t.getAttribute('data-leave')]; loadWeekView(); }
+    if (t.hasAttribute('data-pick')) state.picks[t.getAttribute('data-pick')] = t.value === '' ? null : Number(t.value);
   });
   document.addEventListener('keydown', function (event) {
     if (event.key === 'Enter' && (event.target.id === 'password' || event.target.id === 'email')) document.querySelector('[data-act=password]').click();

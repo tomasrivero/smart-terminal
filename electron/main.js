@@ -13,6 +13,7 @@ const { OrgRelay } = require('./org-relay');
 const { PtySizer } = require('./pty-sizer');
 const { presenceState } = require('./presence');
 const { TeamService } = require('./team-service');
+const { WeekReview } = require('./week-review');
 /** Whether the screen is locked: away, whatever the idle time says. */
 let screenLocked = false;
 const { isPrivate, repoName } = require('./org-report');
@@ -387,6 +388,8 @@ let orgService = null;
 let orgRelay = null;
 /** The team through the company's server: who is there, the chat, agents' messages. */
 let teamService = null;
+/** Review my week, and loading it into Timelogbook's draft. */
+let weekReview = null;
 /** The Code Reviewer's bot: reads what Teams said from the Azure queue, and answers as the bot. */
 let teamsBot = null;
 /** Where the bus's MCP server lives and the socket it talks to, once messaging has opened it. */
@@ -802,6 +805,9 @@ const ORG_VERBS = {
   chat: (_s, args) => teamService.chat(args.to ? String(args.to) : null, String(args.body ?? '')),
   decideAgentMessage: (_s, args) => teamService.decide(String(args.id ?? ''), args.decision === 'approve' ? 'approve' : 'reject'),
   trustPeer: (_s, args) => teamService.setTrust(String(args.user ?? ''), args.trust === true),
+  reviewWeek: (_s, args) => weekReview.review({ day: args.day ? String(args.day) : undefined, placed: args.placed ?? {} }),
+  resolveWeek: (_s, args) => weekReview.resolve({ day: args.day ? String(args.day) : undefined, placed: args.placed ?? {} }),
+  loadWeek: (_s, args) => weekReview.load({ day: args.day ? String(args.day) : undefined, placed: args.placed ?? {}, picks: args.picks ?? {} }),
   allowWeb: (s, args) => s.setAllowWeb(args.allow === true),
   disconnectWeb: (s, args) => {
     orgRelay?.disconnect(args.ch ? String(args.ch) : null);
@@ -3967,6 +3973,20 @@ if (isPrimaryInstance) app.whenReady().then(() => {
       changed: () => send('org:changed', orgService?.overview()),
       log: (line) => console.log(`[team] ${line}`),
     });
+    weekReview = new WeekReview({
+      org: orgService,
+      // This computer's own count, by day and task, when the company's server cannot say.
+      localDays: (from, to) => {
+        if (!activityStore) return [];
+        return activityStore.days().filter((d) => d >= from && d <= to).flatMap((d) => summarize(activityStore.day(d)).tasks.map((t) => ({ day: d, task: t.task, human: t.human, agent: t.agent })));
+      },
+      defaultBase: () => timelogbookService?.setting?.('base') ?? '',
+      fetch: (url, init) => net.fetch(url, init),
+      notify: (title, body) => { if (Notification.isSupported()) new Notification({ title, body }).show(); },
+      log: (line) => console.log(`[hours] ${line}`),
+    });
+    const reminders = setInterval(() => { try { weekReview?.remind(); } catch (error) { console.error('[hours] reminder:', error); } }, 5 * 60_000);
+    reminders.unref?.();
   }
   // Asleep is away: the company sees it now rather than minutes later, and sees the person back on waking.
   const { powerMonitor } = require('electron');

@@ -108,6 +108,8 @@ const DEFAULTS = {
    * whenever the company starts collecting more, so people are asked again.
    */
   noticeVersion: 1,
+  /** Where the app reaches Timelogbook's agent MCP for the hours sync: its API address (https). */
+  timelogbookApi: '',
   /** People may open their own sessions from the browser, when their app allows it too. */
   webTerminal: true,
   /** Who may start a shell on this server: 'off', 'admins' or 'everyone'. Needs ORG_SHELL_COMMAND too. */
@@ -176,7 +178,7 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
   /** What a device is told to do: never a secret. */
   const policy = () => {
     const s = settings();
-    return { orgName: s.orgName, reportEveryMinutes: s.reportEveryMinutes, ticketPattern: s.ticketPattern, sharePaths: s.sharePaths, shareTitles: s.shareTitles !== false, sharePlans: s.sharePlans !== false, noticeVersion: Number(s.noticeVersion) || 1, ticketUrl: s.ticketUrl, webTerminal: s.webTerminal !== false };
+    return { orgName: s.orgName, reportEveryMinutes: s.reportEveryMinutes, ticketPattern: s.ticketPattern, sharePaths: s.sharePaths, shareTitles: s.shareTitles !== false, sharePlans: s.sharePlans !== false, noticeVersion: Number(s.noticeVersion) || 1, timelogbookApi: s.timelogbookApi || '', ticketUrl: s.ticketUrl, webTerminal: s.webTerminal !== false };
   };
   const publicProviders = () => settings().providers.filter((p) => p.enabled !== false && p.clientId)
     .map((p) => ({ id: p.id, label: p.label || (p.type === 'microsoft' ? 'Microsoft' : p.type === 'google' ? 'Google' : p.type === 'timelogbook' ? 'Timelogbook' : 'Single sign-on'), type: p.type }));
@@ -776,6 +778,27 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
       relay.sendToUser(m.from_user, { t: 'agent-message-status', message: view });
       return send(res, 200, { ok: true, message: view });
     }
+    if (method === 'POST' && p === '/api/app/syncs') {
+      // What the person's app loaded into Timelogbook's draft, as Timelogbook answered it.
+      const { user } = await needDevice(req);
+      const body = await readJson(req);
+      const week = /^\d{4}-\d{2}-\d{2}$/.test(String(body.week ?? '')) ? body.week : null;
+      if (!week) throw new HttpError(400, 'Which week (its Monday)?');
+      const result = (Array.isArray(body.result) ? body.result : []).slice(0, 50).map((r) => ({
+        projectId: String(r.projectId ?? '').slice(0, 64), timesheetId: String(r.timesheetId ?? '').slice(0, 64), name: String(r.name ?? '').slice(0, 120),
+        status: ['loaded', 'warnings', 'refused'].includes(r.status) ? r.status : 'refused', minutes: Number(r.minutes) || 0,
+        error: String(r.error ?? '').slice(0, 300), warnings: (Array.isArray(r.warnings) ? r.warnings : []).map((w) => String(w).slice(0, 200)).slice(0, 20),
+      }));
+      const status = result.every((r) => r.status === 'loaded') ? 'loaded' : result.some((r) => r.status !== 'refused') ? 'partly' : 'refused';
+      await store.addSync({ userId: user.id, week, minutes: result.reduce((n, r) => n + r.minutes, 0), status, result });
+      await store.log(user.id, 'hours.loaded', week, `${status}, ${result.length} timesheet${result.length === 1 ? '' : 's'}`);
+      return send(res, 201, { ok: true, status });
+    }
+    if (method === 'GET' && p === '/api/app/syncs') {
+      const { user } = await needDevice(req);
+      const rows = await store.syncsOf(user.id);
+      return send(res, 200, { ok: true, syncs: rows.map((r) => ({ week: r.week, at: Number(r.at), minutes: Number(r.minutes), status: r.status, result: JSON.parse(r.result) })) });
+    }
     if (method === 'POST' && p === '/api/app/notice') {
       // The person read what is collected and said yes, from this device: kept in the log, with the version.
       const { user, token } = await needDevice(req);
@@ -1102,6 +1125,11 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
         const keep = Math.round(Number(body.retentionDays) || 0);
         if (keep !== 0 && (keep < 30 || keep > 3650)) throw new HttpError(400, 'Keep at least 30 days, or 0 to keep everything.');
         next.retentionDays = keep;
+      }
+      if (typeof body.timelogbookApi === 'string') {
+        const t = body.timelogbookApi.trim().replace(/\/+$/, '');
+        if (t && !/^https:\/\/[^/\s]+/.test(t)) throw new HttpError(400, 'Timelogbook\'s API address is an https address.');
+        next.timelogbookApi = t.slice(0, 300);
       }
       if (typeof body.ticketUrl === 'string') {
         const t = body.ticketUrl.trim();

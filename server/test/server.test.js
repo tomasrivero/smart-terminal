@@ -1272,3 +1272,23 @@ test('an agent\'s message nobody answers expires after 24 hours, and both sides 
     await s.close();
   }
 });
+
+test('what a person loaded into Timelogbook is kept with what Timelogbook said', async () => {
+  const s = await boot();
+  try {
+    const admin = await s.webLogin();
+    assert.equal((await s.call('PUT', '/api/admin/settings', { cookie: admin, body: { timelogbookApi: 'http://plain.example' } })).status, 400);
+    await s.call('PUT', '/api/admin/settings', { cookie: admin, body: { timelogbookApi: 'https://api.timelogbook.example/api/' } });
+    const ana = await s.call('POST', '/api/admin/users', { cookie: admin, body: { email: 'ana@acme.com', role: 'member' } });
+    const login = await s.call('POST', '/api/app/login', { body: { email: 'ana@acme.com', password: ana.json.password, device: 'Mac' } });
+    assert.equal(login.json.policy.timelogbookApi, 'https://api.timelogbook.example/api', 'the app is told where');
+    const r = await s.call('POST', '/api/app/syncs', { token: login.json.token, body: { week: '2026-12-14', result: [
+      { projectId: 'p1', timesheetId: 't1', status: 'loaded', minutes: 340 },
+      { projectId: 'p3', timesheetId: 't3', status: 'refused', minutes: 60, error: 'That day is already approved.' },
+    ] } });
+    assert.equal(r.json.status, 'partly');
+    const kept = (await s.call('GET', '/api/app/syncs', { token: login.json.token })).json.syncs;
+    assert.equal(kept[0].minutes, 400);
+    assert.equal(kept[0].result[1].error, 'That day is already approved.');
+  } finally { await s.close(); }
+});

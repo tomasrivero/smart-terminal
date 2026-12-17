@@ -296,6 +296,16 @@ class PgStore {
     await this.run('DELETE FROM agent_messages WHERE created_at < ?', at);
   }
 
+  // --- what was loaded into Timelogbook -------------------------------------------
+  async addSync({ userId, week, minutes, status, result }) {
+    const id = crypto.randomUUID();
+    await this.run('INSERT INTO syncs (id, user_id, week, at, minutes, status, result) VALUES (?, ?, ?, ?, ?, ?, ?)', id, userId, week, this.now(), minutes, status, JSON.stringify(result));
+    return id;
+  }
+  syncsOf(userId, limit = 20) {
+    return this.all('SELECT * FROM syncs WHERE user_id = ? ORDER BY at DESC LIMIT ?', userId, limit);
+  }
+
   // --- a provider's refresh token, sealed: Timelogbook, to reach its MCP --------------
   async putUpstream(userId, providerId, sealed) {
     await this.run('INSERT INTO upstream_tokens (user_id, provider_id, refresh_sealed, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET provider_id = excluded.provider_id, refresh_sealed = excluded.refresh_sealed, updated_at = excluded.updated_at',

@@ -104,6 +104,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoHandoff: true,
   defaultProfileId: null,
   recordConversations: true,
+  conversationRetentionDays: null,
   recordCommandOutput: true,
   autocompact: '',
   limitPattern:
@@ -1735,6 +1736,7 @@ export const useStore = create<State>((set, get) => ({
     sayGroups(get());
 
     window.api.history.setRecordDefault(settings.recordConversations);
+    window.api.history.setRetention(settings.conversationRetentionDays ?? null);
     get().refreshAllAuth();
     // Asked again now and then, not only at startup. This runs while a restored
     // workspace is spawning every one of its sessions, and a check that loses
@@ -3488,6 +3490,9 @@ export const useStore = create<State>((set, get) => ({
     }
     if (after.recordConversations !== before.recordConversations) {
       window.api.history.setRecordDefault(after.recordConversations);
+    }
+    if (after.conversationRetentionDays !== before.conversationRetentionDays) {
+      window.api.history.setRetention(after.conversationRetentionDays ?? null);
     }
     if (after.limitCores !== before.limitCores || after.limitMemoryGb !== before.limitMemoryGb) {
       void window.api.resources.limits({ cores: Math.max(0, after.limitCores), memoryGb: Math.max(0, after.limitMemoryGb) });

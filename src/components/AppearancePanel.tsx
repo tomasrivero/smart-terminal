@@ -1565,7 +1565,14 @@ function ConversationsSection() {
     textBytes: number;
     commandBytes: number;
     snapshotBytes: number;
+    retention: { ok: boolean; removed?: number; copies?: number; error?: string; at: number; days: number } | null;
+    retentionRunning: boolean;
+    compactOnQuit: boolean;
   } | null>(null);
+  const retentionDays = settings.conversationRetentionDays ?? null;
+  const preset = retentionDays === null ? 'forever' : [30, 60, 90, 180].includes(retentionDays) ? String(retentionDays) : 'custom';
+  const [custom, setCustom] = useState(preset === 'custom' ? String(retentionDays) : '');
+  const [customOpen, setCustomOpen] = useState(preset === 'custom');
   const [confirming, setConfirming] = useState(false);
 
   const load = () => window.api.history.storage().then(setStats);
@@ -1601,6 +1608,78 @@ function ConversationsSection() {
         checked={settings.recordCommandOutput}
         onChange={(recordCommandOutput) => updateSettings({ recordCommandOutput })}
       />
+
+      <div className="retention">
+        <div className="retention-head">
+          <span className="retention-label">Keep conversations for</span>
+          <div className="segmented" role="radiogroup" aria-label="Keep conversations for">
+            {(['30', '60', '90', '180'] as const).map((days) => (
+              <button
+                key={days}
+                role="radio"
+                aria-checked={preset === days && !customOpen}
+                className={preset === days && !customOpen ? 'is-on' : ''}
+                onClick={() => {
+                  setCustomOpen(false);
+                  updateSettings({ conversationRetentionDays: Number(days) });
+                }}
+              >
+                {days} days
+              </button>
+            ))}
+            <button
+              role="radio"
+              aria-checked={customOpen || preset === 'custom'}
+              className={customOpen || preset === 'custom' ? 'is-on' : ''}
+              onClick={() => setCustomOpen(true)}
+            >
+              Custom
+            </button>
+            <button
+              role="radio"
+              aria-checked={preset === 'forever' && !customOpen}
+              className={preset === 'forever' && !customOpen ? 'is-on' : ''}
+              onClick={() => {
+                setCustomOpen(false);
+                updateSettings({ conversationRetentionDays: null });
+              }}
+            >
+              Forever
+            </button>
+          </div>
+        </div>
+        {customOpen && (
+          <div className="retention-custom">
+            <input
+              type="number"
+              min={1}
+              max={3650}
+              value={custom}
+              placeholder="days"
+              autoFocus
+              onChange={(event) => setCustom(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') (event.target as HTMLInputElement).blur();
+              }}
+              onBlur={() => {
+                const days = Math.round(Number(custom));
+                if (Number.isFinite(days) && days >= 1 && days <= 3650) updateSettings({ conversationRetentionDays: days });
+              }}
+            />
+            <span>days</span>
+          </div>
+        )}
+        <p className="form-hint">
+          {retentionDays === null
+            ? 'Everything is kept. With a limit, what is older — the conversation, its search entries and its saved copy — is removed in the background, and again every six hours; a session still open keeps its copy.'
+            : `Older than ${retentionDays} days is removed in the background, and again every six hours; a session still open keeps its copy.`}
+          {stats?.retentionRunning && ' Removing now…'}
+          {!stats?.retentionRunning && stats?.retention?.ok &&
+            ` Last pass ${new Date(stats.retention.at).toLocaleString()}: ${stats.retention.removed ?? 0} entries and ${stats.retention.copies ?? 0} saved copies removed.`}
+          {!stats?.retentionRunning && stats?.retention && !stats.retention.ok && ` The last pass failed: ${stats.retention.error}.`}
+          {stats?.compactOnQuit && ' The database file shrinks the next time the app quits (once, a few seconds).'}
+        </p>
+      </div>
 
       <div className={`storage${heavy ? ' is-heavy' : ''}`}>
         <div className="storage-figure">

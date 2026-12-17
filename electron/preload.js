@@ -152,6 +152,7 @@ contextBridge.exposeInMainWorld('api', {
     storage: () => ipcRenderer.invoke('db:storage'),
     setCommandOutput: (withCommands) => ipcRenderer.send('db:command-output', withCommands),
     setRecordDefault: (enabled) => ipcRenderer.send('db:record-default', enabled),
+    setRetention: (days) => ipcRenderer.send('db:retention', days),
     forgetAllTranscripts: () => ipcRenderer.invoke('db:forget-all-transcripts'),
     rename: (sessionId, title) => ipcRenderer.send('db:rename', { sessionId, title }),
     setResumeCommand: (sessionId, on) => ipcRenderer.send('db:resume-command', { sessionId, on }),

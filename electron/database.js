@@ -42,6 +42,8 @@ class Database {
     this.db = new DatabaseSync(file);
     // WAL means an abrupt exit loses at most the last transaction, not the file.
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
+    // The retention pass writes from a worker, briefly: a write here waits for it rather than failing.
+    this.db.exec('PRAGMA busy_timeout = 3000;');
     this.#migrate();
   }
 

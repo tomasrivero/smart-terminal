@@ -542,6 +542,8 @@ export interface Settings {
   recordConversations: boolean;
   /** Include what each command printed. This is most of what the copies weigh. */
   recordCommandOutput: boolean;
+  /** Days a conversation is kept; null keeps everything. Older rows and saved copies are removed. */
+  conversationRetentionDays: number | null;
   /** Interface appearance. `system` follows the OS setting. */
   theme: 'system' | 'light' | 'dark';
   /**

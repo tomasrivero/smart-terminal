@@ -42,6 +42,12 @@ const DEVICE_DAYS = 90;
 const WEB_DAYS = 1;
 const ONLINE_MS = 5 * 60_000;
 const MINUTES_KEPT_DAYS = 90;
+/** The team's chat and agents' messages are kept a year. */
+const MESSAGES_KEPT_DAYS = 365;
+const CHAT_MAX = 4 * 1024;
+const AGENT_MESSAGE_MAX = 8 * 1024;
+const AGENT_MESSAGES_PER_HOUR = 20;
+const AGENT_MESSAGE_TTL_MS = 24 * 3600_000;
 const MINUTE_STATES = { active: 0, elsewhere: 1, idle: 2, away: 3 };
 const TASK_FROM = new Set(['link', 'branch', 'title', 'commit']);
 const TASK_KEY = /^[A-Z0-9][A-Z0-9_-]{0,39}$/;
@@ -183,6 +189,7 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
   async function applyRetention() {
     // Minute by minute is kept 90 days at most; the day totals stay.
     await store.forgetMinutesBefore(now() - MINUTES_KEPT_DAYS * 86_400_000);
+    await store.forgetMessagesBefore(now() - MESSAGES_KEPT_DAYS * 86_400_000);
     const keep = Number(settings().retentionDays) || 0;
     if (!keep) return 0;
     return store.forgetBefore(day(now() - keep * 86_400_000));
@@ -258,7 +265,10 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
     now,
     log: (line) => console.log(line),
   });
-  const relaySweep = setInterval(() => relay.sweep(), 30_000);
+  const relaySweep = setInterval(() => {
+    relay.sweep();
+    expireAgentMessages().catch((error) => console.error('[org] agent messages:', error));
+  }, 30_000);
   relaySweep.unref?.();
 
   const shells = createShells({ command: shellCommand, spawnPty, store, now, log: (line) => console.log(line) });
@@ -371,6 +381,46 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
       }
     }
     return user;
+  }
+
+  // --- the team: who is there, their sessions, the chat, and agents' messages -----------
+  const chatLimit = limiter({ limit: 60, windowMs: 60_000, now });
+  const publicMessage = (m, names) => ({ id: m.id, from: m.from_user, fromName: names.get(m.from_user) ?? '', to: m.to_user ?? null, body: m.body, at: Number(m.at) });
+  const publicAgentMessage = (m, names) => ({
+    id: m.id, status: m.status, how: m.how, at: Number(m.created_at), decidedAt: m.decided_at == null ? null : Number(m.decided_at),
+    from: { user: m.from_user, name: names.get(m.from_user) ?? '', session: m.from_session, title: m.from_title },
+    to: { user: m.to_user, name: names.get(m.to_user) ?? '', device: m.to_device, session: m.to_session, title: m.to_title },
+    body: m.body,
+  });
+  async function namesOf() {
+    return new Map((await store.users()).map((u) => [u.id, u.name || u.email]));
+  }
+
+  /** Everybody in the company who may be on the team: an account in use, its notice accepted. */
+  async function team() {
+    const t = now();
+    const present = relay.presence();
+    const users = (await store.users()).filter((u) => !u.disabled_at && accepted(u));
+    const snaps = await store.snapshots();
+    return users.map((u) => {
+      // What their computers last said: sessions in never-shared folders were never in it.
+      const live = snaps.filter((s) => s.user_id === u.id && t - s.at < ONLINE_MS && !s.payload.gone && !s.payload.paused);
+      const sessions = live.flatMap((s) => s.payload.sessions.filter((x) => x.id).map((x) => ({
+        device: s.token_id, deviceLabel: s.label ?? '', id: x.id, kind: x.kind, title: x.title, repo: x.repo, branch: x.branch, folder: x.folder, busy: x.busy, tickets: x.tickets ?? [],
+      })));
+      return { id: u.id, name: u.name || u.email, email: u.email, team: u.team ?? '', online: present.has(u.id), presence: present.get(u.id) ?? null, sessions };
+    });
+  }
+
+  async function expireAgentMessages() {
+    const gone = await store.expireAgentMessages(now() - AGENT_MESSAGE_TTL_MS);
+    if (!gone.length) return;
+    const names = await namesOf();
+    for (const m of gone) {
+      const view = publicAgentMessage({ ...m, status: 'expired', how: 'nobody answered in 24 hours' }, names);
+      relay.sendToUser(m.from_user, { t: 'agent-message-status', message: view });
+      relay.sendToUser(m.to_user, { t: 'agent-message-status', message: view });
+    }
   }
 
   // --- Timelogbook: the refresh token kept here, access tokens handed to the app for its MCP --
@@ -641,6 +691,90 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
       const from = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('from') ?? '') ? url.searchParams.get('from') : to;
       const totals = await store.dayTotalsOf(user.id, from, to);
       return send(res, 200, { ok: true, from, to, days: totals.map((t) => ({ day: t.day, task: t.task || null, human: Number(t.human_min), agent: Number(t.agent_min) })) });
+    }
+    if (method === 'GET' && p === '/api/app/team') {
+      const { user } = await needDevice(req);
+      if (!accepted(user)) return send(res, 428, { ok: false, error: 'Accept the notice first.', policy: policy() });
+      return send(res, 200, { ok: true, you: user.id, people: await team() });
+    }
+    if (method === 'GET' && p === '/api/app/messages') {
+      const { user } = await needDevice(req);
+      const other = url.searchParams.get('with') || null;
+      if (other && !(await store.user(other))) throw new HttpError(404, 'No such person.');
+      const before = Number(url.searchParams.get('before')) || null;
+      const names = await namesOf();
+      const rows = await store.messagesWith(user.id, other, { limit: 50, before });
+      return send(res, 200, { ok: true, messages: rows.map((m) => publicMessage(m, names)) });
+    }
+    if (method === 'POST' && p === '/api/app/messages') {
+      const { user } = await needDevice(req);
+      if (!accepted(user)) return send(res, 428, { ok: false, error: 'Accept the notice first.', policy: policy() });
+      if (!chatLimit.allow(user.id)) throw new HttpError(429, 'That is a lot of messages. Wait a minute.');
+      const body = await readJson(req);
+      const text = String(body.body ?? '').trim();
+      if (!text) throw new HttpError(400, 'A message needs something in it.');
+      if (Buffer.byteLength(text) > CHAT_MAX) throw new HttpError(413, 'A message is 4 KB at most.');
+      const to = body.to ? String(body.to) : null;
+      if (to) {
+        const other = await store.user(to);
+        if (!other || other.disabled_at) throw new HttpError(404, 'No such person.');
+      }
+      const row = await store.addMessage({ from: user.id, to, body: text });
+      const view = publicMessage(row, await namesOf());
+      if (to) {
+        relay.sendToUser(to, { t: 'chat', message: view });
+        relay.sendToUser(user.id, { t: 'chat', message: view });
+      } else relay.sendToAll({ t: 'chat', message: view });
+      return send(res, 201, { ok: true, message: view });
+    }
+    if (method === 'POST' && p === '/api/app/agent-messages') {
+      // One person's agent, to a session of another, through here. It waits in that session until its person says yes.
+      const { user, token } = await needDevice(req);
+      if (!accepted(user)) return send(res, 428, { ok: false, error: 'Accept the notice first.', policy: policy() });
+      const body = await readJson(req);
+      const text = String(body.body ?? '').trim();
+      if (!text) throw new HttpError(400, 'A message needs something in it.');
+      if (Buffer.byteLength(text) > AGENT_MESSAGE_MAX) throw new HttpError(413, 'A message to another agent is 8 KB at most: a notice or a request, not a dump.');
+      const toDevice = String(body.to?.device ?? '');
+      const toSession = String(body.to?.session ?? '');
+      // Only a session its person's computer is showing right now: never one in a never-shared folder.
+      const target = (await team()).flatMap((p) => p.sessions.map((s) => ({ ...s, user: p.id }))).find((s) => s.device === toDevice && s.id === toSession);
+      if (!target) throw new HttpError(404, 'That session is not open, or is not shared.');
+      if (target.user === user.id && toDevice === token.id) throw new HttpError(400, 'That session is on this computer: use the sessions\' own messages.');
+      if (await store.agentMessagesSentSince(user.id, target.user, now() - 3600_000) >= AGENT_MESSAGES_PER_HOUR) {
+        throw new HttpError(429, `${AGENT_MESSAGES_PER_HOUR} messages an hour to the same person at most, so two agents cannot get into a loop.`);
+      }
+      const row = await store.addAgentMessage({
+        from_user: user.id, from_session: String(body.from?.session ?? '').slice(0, 80), from_title: String(body.from?.title ?? '').slice(0, 120),
+        to_user: target.user, to_device: toDevice, to_session: toSession, to_title: String(target.title ?? '').slice(0, 120), body: text,
+      });
+      await store.log(user.id, 'agent_message.sent', target.title || toSession, `to ${(await store.user(target.user))?.email ?? target.user}`);
+      const view = publicAgentMessage(row, await namesOf());
+      relay.sendToDevice(toDevice, { t: 'agent-message', message: view });
+      return send(res, 201, { ok: true, message: view });
+    }
+    if (method === 'GET' && p === '/api/app/agent-messages') {
+      const { user } = await needDevice(req);
+      const names = await namesOf();
+      const rows = url.searchParams.get('status') === 'pending' ? await store.agentMessagesTo(user.id, 'pending') : await store.agentMessagesOf(user.id);
+      return send(res, 200, { ok: true, messages: rows.map((m) => publicAgentMessage(m, names)) });
+    }
+    const agentMessageMatch = /^\/api\/app\/agent-messages\/([0-9a-f-]{36})$/.exec(p);
+    if (method === 'POST' && agentMessageMatch) {
+      // Only the person it was sent to decides; once.
+      const { user } = await needDevice(req);
+      const m = await store.agentMessage(agentMessageMatch[1]);
+      if (!m || m.to_user !== user.id) throw new HttpError(404, 'No such message for you.');
+      const body = await readJson(req);
+      const status = body.decision === 'approve' ? 'approved' : body.decision === 'reject' ? 'rejected' : null;
+      if (!status) throw new HttpError(400, 'Approve or reject.');
+      if (m.status !== 'pending') throw new HttpError(409, `That message was already ${m.status}.`);
+      const how = body.trusted === true ? 'trusted sender' : 'by hand';
+      const decided = await store.decideAgentMessage(m.id, status, how);
+      await store.log(user.id, `agent_message.${status}`, m.to_title || m.to_session, how);
+      const view = publicAgentMessage(decided, await namesOf());
+      relay.sendToUser(m.from_user, { t: 'agent-message-status', message: view });
+      return send(res, 200, { ok: true, message: view });
     }
     if (method === 'POST' && p === '/api/app/notice') {
       // The person read what is collected and said yes, from this device: kept in the log, with the version.

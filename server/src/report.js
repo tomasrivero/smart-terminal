@@ -25,6 +25,8 @@ function readReport(body) {
       hiddenSessions: body.paused === true ? 0 : Math.max(0, Math.min(100, Math.round(Number(body.hiddenSessions) || 0))),
       intervalSeconds: Math.max(0, Math.min(3600, Number(body.intervalSeconds) || 0)),
       sessions: body.paused === true ? [] : sessions.filter((s) => s && typeof s === 'object').map((s) => ({
+        // The app's own id for the session: how a teammate's agent addresses it. Opaque, nothing else.
+        id: text(s.id, 80),
         kind: s.kind === 'claude' ? 'claude' : 'shell',
         title: text(s.title, 120),
         folder: text(s.folder, 120),

@@ -26,7 +26,7 @@ test('tickets come from the branch in any case, and from titles as written', () 
 test('the report says what each session is in, and nothing more', () => {
   const report = buildReport({
     sessions: [
-      { kind: 'claude', title: 'totals', cwd: '/Users/ana/acme/api', profileName: 'Kubrik', lastWorkedAt: NOW - 30_000, lastOutputAt: NOW - 5_000 },
+      { id: 'sess-1', kind: 'claude', title: 'totals', cwd: '/Users/ana/acme/api', profileName: 'Kubrik', lastWorkedAt: NOW - 30_000, lastOutputAt: NOW - 5_000 },
       { kind: 'shell', title: 'zsh', cwd: '/Users/ana/notes', profileName: 'Kubrik', lastWorkedAt: NOW - 3_600_000 },
     ],
     repos: new Map([['/Users/ana/acme/api', { root: '/Users/ana/acme/api', remote: 'git@github.com:acme/api.git', branch: 'feature/KS-142-totals', subject: 'Totals TLB-9' }]]),
@@ -38,7 +38,7 @@ test('the report says what each session is in, and nothing more', () => {
     intervalSeconds: 120,
   });
   assert.deepEqual(report.sessions[0], {
-    kind: 'claude', title: 'totals', folder: 'api', path: '', repo: 'acme/api', branch: 'feature/KS-142-totals',
+    id: 'sess-1', kind: 'claude', title: 'totals', folder: 'api', path: '', repo: 'acme/api', branch: 'feature/KS-142-totals',
     tickets: ['KS-142', 'TLB-9'], account: 'Kubrik', busy: true, active: true,
   });
   assert.equal(report.sessions[1].active, false, 'an hour without anything is not active');

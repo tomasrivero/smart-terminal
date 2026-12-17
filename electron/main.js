@@ -494,6 +494,7 @@ async function gatherForOrg() {
   const sessions = rows.map((row) => {
     const full = db.getSession(row.id);
     return {
+      id: row.id,
       kind: row.kind,
       title: row.title,
       cwd: row.cwd,

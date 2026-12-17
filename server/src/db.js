@@ -118,6 +118,30 @@ CREATE TABLE IF NOT EXISTS day_totals (
   agent_min INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, day, task)
 );
+CREATE TABLE IF NOT EXISTS messages (
+  id TEXT PRIMARY KEY,
+  from_user TEXT NOT NULL REFERENCES users(id),
+  to_user TEXT REFERENCES users(id),
+  body TEXT NOT NULL,
+  at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS messages_to ON messages (to_user, at);
+CREATE TABLE IF NOT EXISTS agent_messages (
+  id TEXT PRIMARY KEY,
+  from_user TEXT NOT NULL REFERENCES users(id),
+  from_session TEXT NOT NULL DEFAULT '',
+  from_title TEXT NOT NULL DEFAULT '',
+  to_user TEXT NOT NULL REFERENCES users(id),
+  to_device TEXT NOT NULL,
+  to_session TEXT NOT NULL,
+  to_title TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'expired')),
+  created_at INTEGER NOT NULL,
+  decided_at INTEGER,
+  how TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS agent_messages_to ON agent_messages (to_user, status);
 CREATE TABLE IF NOT EXISTS upstream_tokens (
   user_id TEXT PRIMARY KEY REFERENCES users(id),
   provider_id TEXT NOT NULL,
@@ -283,6 +307,53 @@ class Store {
   forgetMinutesBefore(at) {
     this.run('DELETE FROM minutes WHERE minute < ?', at);
     this.run('DELETE FROM agent_minutes WHERE minute < ?', at);
+  }
+
+  // --- the team: chat, and messages between agents -------------------------------
+  addMessage({ from, to = null, body }) {
+    const row = { id: crypto.randomUUID(), from_user: from, to_user: to, body, at: this.now() };
+    this.run('INSERT INTO messages (id, from_user, to_user, body, at) VALUES (?, ?, ?, ?, ?)', row.id, row.from_user, row.to_user, row.body, row.at);
+    return row;
+  }
+  /** A direct conversation between two people, or the general channel (with = null), newest last. */
+  messagesWith(me, other, { limit = 50, before = null } = {}) {
+    const cut = before ?? this.now() + 1;
+    const rows = other
+      ? this.all('SELECT * FROM messages WHERE at < ? AND ((from_user = ? AND to_user = ?) OR (from_user = ? AND to_user = ?)) ORDER BY at DESC LIMIT ?', cut, me, other, other, me, limit)
+      : this.all('SELECT * FROM messages WHERE at < ? AND to_user IS NULL ORDER BY at DESC LIMIT ?', cut, limit);
+    return rows.reverse();
+  }
+  addAgentMessage(m) {
+    const row = { id: crypto.randomUUID(), status: 'pending', created_at: this.now(), decided_at: null, how: '', ...m };
+    this.run(`INSERT INTO agent_messages (id, from_user, from_session, from_title, to_user, to_device, to_session, to_title, body, status, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, row.id, row.from_user, row.from_session, row.from_title, row.to_user, row.to_device, row.to_session, row.to_title, row.body, row.status, row.created_at);
+    return row;
+  }
+  agentMessage(id) { return this.get('SELECT * FROM agent_messages WHERE id = ?', id); }
+  /** Decided once: a message no longer pending is not decided again. */
+  decideAgentMessage(id, status, how) {
+    this.run('UPDATE agent_messages SET status = ?, decided_at = ?, how = ? WHERE id = ? AND status = \'pending\'', status, this.now(), how, id);
+    return this.agentMessage(id);
+  }
+  agentMessagesTo(userId, status) {
+    return this.all('SELECT * FROM agent_messages WHERE to_user = ? AND status = ? ORDER BY created_at', userId, status);
+  }
+  agentMessagesOf(userId, limit = 50) {
+    return this.all('SELECT * FROM agent_messages WHERE from_user = ? OR to_user = ? ORDER BY created_at DESC LIMIT ?', userId, userId, limit);
+  }
+  agentMessagesSentSince(from, to, since) {
+    const row = this.get('SELECT COUNT(*) AS n FROM agent_messages WHERE from_user = ? AND to_user = ? AND created_at >= ?', from, to, since);
+    return Number(row?.n) || 0;
+  }
+  /** Pending for too long: expired, and the ones that just were, returned. */
+  expireAgentMessages(before) {
+    const rows = this.all('SELECT * FROM agent_messages WHERE status = \'pending\' AND created_at < ?', before);
+    this.run('UPDATE agent_messages SET status = \'expired\', decided_at = ?, how = \'nobody answered in 24 hours\' WHERE status = \'pending\' AND created_at < ?', this.now(), before);
+    return rows;
+  }
+  forgetMessagesBefore(at) {
+    this.run('DELETE FROM messages WHERE at < ?', at);
+    this.run('DELETE FROM agent_messages WHERE created_at < ?', at);
   }
 
   // --- a provider's refresh token, sealed: Timelogbook, to reach its MCP --------------

@@ -121,6 +121,7 @@ function buildReport({ sessions, repos, accounts, policy, appVersion, paused, no
     sessions: shared.map((s) => {
       const git = repos.get(s.cwd) ?? {};
       return {
+        id: String(s.id ?? '').slice(0, 80),
         kind: s.kind === 'claude' ? 'claude' : 'shell',
         title: policy.shareTitles === false ? '' : String(s.title ?? '').slice(0, 120),
         folder: folderName(s.cwd),

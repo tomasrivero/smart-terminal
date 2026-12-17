@@ -229,6 +229,22 @@ function createRelay({ store, live = null, enabled, webUser, sameOrigin, accepte
       }
       return byUser;
     },
+    /** Something for every device a person has connected now; how many were told. */
+    sendToUser(userId, message) {
+      let told = 0;
+      for (const d of devices.values()) if (d.userId === userId) { json(d.conn, message); told += 1; }
+      return told;
+    },
+    /** Something for one device, if it is connected. */
+    sendToDevice(deviceId, message) {
+      const d = devices.get(deviceId);
+      if (d) json(d.conn, message);
+      return Boolean(d);
+    },
+    /** Every connected device of everybody: the general channel. */
+    sendToAll(message) {
+      for (const d of devices.values()) json(d.conn, message);
+    },
     /** Devices that went silent without closing (a laptop lid, a dropped network) are let go. */
     sweep() {
       for (const d of [...devices.values()]) if (now() - d.heardAt > SILENT_MS) d.conn.close(4002, 'Nothing heard from this device for a while.');

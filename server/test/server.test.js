@@ -1168,3 +1168,107 @@ test('the server keeps to what a minute may say, and on its own clock', async ()
     assert.equal(kept[0].repo.length, 200);
   } finally { await s.close(); }
 });
+
+// ── the team: who is there, chat, agents' messages ───────────────────────────
+async function teamOf(s, wsBase, names) {
+  const admin = await s.webLogin();
+  const people = {};
+  for (const name of names) {
+    const made = await s.call('POST', '/api/admin/users', { cookie: admin, body: { email: `${name}@acme.com`, name, role: 'member' } });
+    const token = (await s.call('POST', '/api/app/login', { body: { email: `${name}@acme.com`, password: made.json.password, device: `${name} Mac` } })).json.token;
+    const d = socket(`${wsBase}/api/app/relay`);
+    await d.ready;
+    d.send({ t: 'hello', token });
+    assert.equal((await d.next()).t, 'welcome');
+    people[name] = { id: made.json.user.id, token, socket: d, device: token.split('.')[0] };
+  }
+  return { admin, people };
+}
+const report = (sessions) => ({ appVersion: '0.9', sessions, accounts: [] });
+
+test('the team sees who is there and the sessions each computer shows, and chats directly or in the general channel', async () => {
+  const s = await boot();
+  const wsBase = `ws://127.0.0.1:${s.server.address().port}`;
+  const { people: { ana, bruno } } = await teamOf(s, wsBase, ['ana', 'bruno']);
+  try {
+    await s.call('POST', '/api/app/report', { token: bruno.token, body: report([{ id: 'b1', kind: 'claude', title: 'API totals', repo: 'acme/api', branch: 'feature/KS-1', tickets: ['KS-1'], busy: true }]) });
+    const view = (await s.call('GET', '/api/app/team', { token: ana.token })).json;
+    const b = view.people.find((p) => p.name === 'bruno');
+    assert.equal(b.online, true);
+    assert.deepEqual(b.sessions.map((x) => [x.id, x.title, x.device]), [['b1', 'API totals', bruno.device]]);
+
+    const dm = await s.call('POST', '/api/app/messages', { token: ana.token, body: { to: bruno.id, body: 'Can you look at KS-1?' } });
+    assert.equal(dm.status, 201);
+    assert.deepEqual((await bruno.socket.next()).message.body, 'Can you look at KS-1?');
+    assert.equal((await ana.socket.next()).t, 'chat', 'the sender\'s other devices see it too');
+    await s.call('POST', '/api/app/messages', { token: bruno.token, body: { body: 'Deploy at 3' } });
+    assert.equal((await ana.socket.next()).message.body, 'Deploy at 3', 'the general channel reaches everybody');
+    const history = (await s.call('GET', `/api/app/messages?with=${bruno.id}`, { token: ana.token })).json.messages;
+    assert.deepEqual(history.map((m) => m.body), ['Can you look at KS-1?']);
+    assert.equal((await s.call('POST', '/api/app/messages', { token: ana.token, body: { body: 'x'.repeat(5000) } })).status, 413);
+  } finally {
+    for (const p of [ana, bruno]) p.socket.ws.close();
+    s.server.closeAllConnections?.();
+    await s.close();
+  }
+});
+
+test('an agent\'s message waits in the other session until its person says yes, and only to a session that is shown', async () => {
+  const s = await boot();
+  const wsBase = `ws://127.0.0.1:${s.server.address().port}`;
+  const { admin, people: { ana, bruno } } = await teamOf(s, wsBase, ['ana', 'bruno']);
+  try {
+    await s.call('POST', '/api/app/report', { token: bruno.token, body: report([{ id: 'b1', kind: 'claude', title: 'API totals' }]) });
+    const hidden = await s.call('POST', '/api/app/agent-messages', { token: ana.token, body: { to: { device: bruno.device, session: 'private-1' }, body: 'hi' } });
+    assert.equal(hidden.status, 404, 'a session not shown (a never-shared folder) cannot be reached');
+
+    const sent = await s.call('POST', '/api/app/agent-messages', { token: ana.token, body: { from: { session: 'a1', title: 'Front' }, to: { device: bruno.device, session: 'b1' }, body: 'The totals endpoint now returns cents.' } });
+    assert.equal(sent.status, 201);
+    assert.equal(sent.json.message.status, 'pending');
+    const arrived = await bruno.socket.next();
+    assert.equal(arrived.t, 'agent-message');
+    assert.equal(arrived.message.from.name, 'ana');
+    assert.equal(arrived.message.to.session, 'b1');
+
+    assert.equal((await s.call('POST', `/api/app/agent-messages/${sent.json.message.id}`, { token: ana.token, body: { decision: 'approve' } })).status, 404, 'the sender does not decide');
+    const ok = await s.call('POST', `/api/app/agent-messages/${sent.json.message.id}`, { token: bruno.token, body: { decision: 'approve' } });
+    assert.equal(ok.json.message.status, 'approved');
+    const told = await ana.socket.next();
+    assert.equal(told.t, 'agent-message-status');
+    assert.equal(told.message.status, 'approved');
+    assert.equal((await s.call('POST', `/api/app/agent-messages/${sent.json.message.id}`, { token: bruno.token, body: { decision: 'reject' } })).status, 409, 'decided once');
+
+    assert.equal((await s.call('POST', '/api/app/agent-messages', { token: ana.token, body: { to: { device: bruno.device, session: 'b1' }, body: 'x'.repeat(9000) } })).status, 413);
+    for (let i = 0; i < 19; i++) await s.call('POST', '/api/app/agent-messages', { token: ana.token, body: { to: { device: bruno.device, session: 'b1' }, body: `n${i}` } });
+    const loop = await s.call('POST', '/api/app/agent-messages', { token: ana.token, body: { to: { device: bruno.device, session: 'b1' }, body: 'one more' } });
+    assert.equal(loop.status, 429, '20 an hour from one person to another');
+    const log = (await s.call('GET', '/api/admin/audit', { cookie: admin })).json.entries;
+    assert.ok(log.some((e) => e.action === 'agent_message.approved'));
+  } finally {
+    for (const p of [ana, bruno]) p.socket.ws.close();
+    s.server.closeAllConnections?.();
+    await s.close();
+  }
+});
+
+test('an agent\'s message nobody answers expires after 24 hours, and both sides are told', async () => {
+  let t = Date.now();
+  const s = await boot(null, { now: () => t });
+  const wsBase = `ws://127.0.0.1:${s.server.address().port}`;
+  const { people: { ana, bruno } } = await teamOf(s, wsBase, ['ana', 'bruno']);
+  try {
+    await s.call('POST', '/api/app/report', { token: bruno.token, body: report([{ id: 'b1', kind: 'claude', title: 'API' }]) });
+    const sent = await s.call('POST', '/api/app/agent-messages', { token: ana.token, body: { to: { device: bruno.device, session: 'b1' }, body: 'Still there?' } });
+    await bruno.socket.next();
+    t += 25 * 3600_000;
+    const gone = await s.store.expireAgentMessages(t - 24 * 3600_000);
+    assert.equal(gone.length, 1);
+    assert.equal((await s.store.agentMessage(sent.json.message.id)).status, 'expired');
+    const pending = (await s.call('GET', '/api/app/agent-messages?status=pending', { token: bruno.token })).json.messages;
+    assert.equal(pending.length, 0, 'an old request never reaches the session days later');
+  } finally {
+    for (const p of [ana, bruno]) p.socket.ws.close();
+    s.server.closeAllConnections?.();
+    await s.close();
+  }
+});

@@ -410,3 +410,36 @@ test('a session nobody follows any more is let go of, even when it was the last 
   monitor.sweep();
   assert.deepEqual([...monitor.parsed.keys()], [], 'and so is the last one, which used to pin everything');
 });
+
+/*
+ * Read on a worker thread: the same verdict as read here, the same things
+ * filed, and the main thread given only the answers.
+ */
+test('on a worker thread the verdict, the brief and the filing are the same as read here', async () => {
+  const { workerReader } = require('../electron/session-monitor.js');
+  const file = transcript('worker', 60, { read: 50000 });
+  const filed = (kind) => {
+    const calls = [];
+    return { calls, saveStats: (id, v) => calls.push(['stats', id, v.requests]), noteHistory: () => calls.push(['history']), saveBrief: () => calls.push(['brief']), compactionTimes: () => [], noteCompaction: () => calls.push(['compaction']) };
+  };
+  const hereDb = filed();
+  const here = new SessionMonitor({ context: fakeContext({ s: file }), db: hereDb });
+  const there = filed();
+  const reader = workerReader(path.join(__dirname, '..', 'electron', 'session-monitor-worker.js'));
+  const away = new SessionMonitor({ context: fakeContext({ s: file }), db: there, reader });
+  try {
+    const a = here.read('s', { force: true });
+    const b = await away.readAsync('s', { force: true });
+    assert.equal(b.ok, true);
+    const strip = (v) => { const { readAt, ...rest } = v; return JSON.parse(JSON.stringify(rest)); };
+    assert.deepEqual(strip(b), strip(a), 'the same verdict');
+    assert.deepEqual(there.calls.map((c) => c[0]), hereDb.calls.map((c) => c[0]), 'the same things filed');
+    // read() itself does not wait: the last verdict now.
+    assert.equal(away.read('s'), away.peek('s'));
+    // Two asks at once are one reading.
+    const [x, y] = await Promise.all([away.readAsync('s', { force: true }), away.readAsync('s', { force: true })]);
+    assert.equal(x, y);
+  } finally {
+    away.stop();
+  }
+});

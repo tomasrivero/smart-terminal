@@ -231,13 +231,19 @@ async function saveMemorySnapshot() {
       cpuPercent: Math.round((one.cpu?.percentCPUUsage ?? 0) * 10) / 10,
     }));
     const frames = win ? win.webContents.mainFrame.framesInSubtree.map((frame) => ({ pid: frame.osProcessId, url: String(frame.url).slice(0, 120), name: frame.name })) : [];
-    fs.writeFileSync(metricsFile, JSON.stringify({ at: new Date().toISOString(), version: app.getVersion(), windows: BrowserWindow.getAllWindows().length, processes: metrics, frames }, null, 2));
+    const mem = process.memoryUsage();
+    const mb = (bytes) => Math.round(bytes / 1048576);
+    const main = { rssMB: mb(mem.rss), heapUsedMB: mb(mem.heapUsed), heapTotalMB: mb(mem.heapTotal), externalMB: mb(mem.external), arrayBuffersMB: mb(mem.arrayBuffers) };
+    fs.writeFileSync(metricsFile, JSON.stringify({ at: new Date().toISOString(), version: app.getVersion(), windows: BrowserWindow.getAllWindows().length, main, processes: metrics, frames }, null, 2));
     if (win) await win.webContents.takeHeapSnapshot(heapFile);
+    // And the main process's own heap — where the sessions, the databases and every service live.
+    const mainFile = path.join(dir, `smart-terminal-${stamp}-main.heapsnapshot`);
+    require('v8').writeHeapSnapshot(mainFile);
     shell.showItemInFolder(win ? heapFile : metricsFile);
     await dialog.showMessageBox(win ?? undefined, {
       type: 'info',
       message: 'Memory snapshot saved',
-      detail: `In your Downloads:\n${path.basename(metricsFile)}\n${win ? path.basename(heapFile) : ''}\n\nThe .heapsnapshot opens in Chrome DevTools (Memory → Load).`,
+      detail: `In your Downloads:\n${path.basename(metricsFile)}\n${win ? path.basename(heapFile) + '\n' : ''}smart-terminal-${stamp}-main.heapsnapshot\n\nA .heapsnapshot opens in Chrome DevTools (Memory → Load).`,
     });
   } catch (error) {
     dialog.showErrorBox('The memory snapshot could not be saved', String(error?.message ?? error));

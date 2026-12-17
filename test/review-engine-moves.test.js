@@ -897,7 +897,8 @@ test('a branch only behind its target is updated through the forge; a conflict t
   await service.engine.loadPr(repo.id, 7);
   let view = await service.call('pr', { repoId: repo.id, prId: 7 });
   assert.equal(view.mergeHold?.reason, 'behind');
-  assert.deepEqual(view.branchUpdate, { behind: true, required: true, how: 'clone', styles: ['merge'], count: null }, 'a forge without the API: done in a copy');
+  // Merged in a copy, or rebased in one: a forge without the API offers both through the clone.
+  assert.deepEqual(view.branchUpdate, { behind: true, required: true, how: 'clone', styles: ['merge', 'rebase'], count: null }, 'a forge without the API: done in a copy');
   const asked = [];
   client.updateBranch = async (prId, options) => {
     asked.push({ prId, ...options });
@@ -958,9 +959,9 @@ test('a forge with no update API: the target merged in a copy and pushed when it
   assert.equal(git(w.root, '--git-dir', w.origin, 'rev-list', '--parents', '-n', '1', 'feature').split(' ').length, 3, 'a merge commit');
   assert.doesNotThrow(() => git(w.root, '--git-dir', w.origin, 'merge-base', '--is-ancestor', mainTip, 'feature'));
   assert.equal(fs.existsSync(service.conflicts.dirFor(repo, 7)), false, 'the copy is not kept');
-  // Rebase cannot be done that way: said.
-  done = await service.call('updateBranch', { repoId: repo.id, prId: 7, style: 'rebase' });
-  assert.match(done.error, /only be updated by merging/);
+  // A rebase is done in a copy too, with a lease on the head: offered, whether or not it is behind.
+  const offered = (await service.call('pr', { repoId: repo.id, prId: 7 })).branchRefresh;
+  assert.deepEqual(offered?.styles, ['merge', 'rebase']);
   // Up to date now.
   forgeState.prs[0].headSha = pushed;
   service.store.upsertPr(repo.id, forgeState.prs[0]);
@@ -1002,7 +1003,7 @@ test('how far behind its target is counted in the clone at the conflict check, o
   assert.equal(board.stats.blocked, 0);
   // Offered on the PR screen though the forge (Bitbucket here) never says "behind".
   let view = await service.call('pr', { repoId: repo.id, prId: 7 });
-  assert.deepEqual(view.branchUpdate, { behind: true, required: false, how: 'clone', styles: ['merge'], count: 2 });
+  assert.deepEqual(view.branchUpdate, { behind: true, required: false, how: 'clone', styles: ['merge', 'rebase'], count: 2 });
   // The merge was refused for it: in the "Can't merge" list, with Update the branch as its step.
   const head = service.store.pr(repo.id, 7).headSha;
   service.store.setMergeRefusal(repo.id, 7, { reason: 'behind', message: 'main requires the branch to be up to date.', headSha: head, at: new Date().toISOString() });

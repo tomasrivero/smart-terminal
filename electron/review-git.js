@@ -48,6 +48,26 @@ function personKey(name) {
   return String(name ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
+/*
+ * Fetches into one clone, one at a time.
+ *
+ * A sweep reading the branches, a conflict check and "Update the branch" each
+ * fetch, and two of them at once in the same clone race on the same
+ * remote-tracking ref: the second fails with "cannot lock ref … is at X but
+ * expected Y", and what failed was the person's update. Queued per folder,
+ * the second simply waits for the first.
+ */
+const fetchTails = new Map();
+function fetchInTurn(dir, work) {
+  const key = String(dir ?? '');
+  const before = fetchTails.get(key) ?? Promise.resolve();
+  const mine = before.catch(() => {}).then(work);
+  const tail = mine.catch(() => {});
+  fetchTails.set(key, tail);
+  tail.then(() => { if (fetchTails.get(key) === tail) fetchTails.delete(key); });
+  return mine;
+}
+
 class ReviewGit {
   constructor({ resolvePath } = {}) {
     this.resolvePath = resolvePath ?? (async () => process.env.PATH ?? '');
@@ -103,7 +123,13 @@ class ReviewGit {
         : `${odd ?? remote} is not a name git can be given safely.`;
       return { ok: false, stdout: '', output, code: 1 };
     }
-    return this.run(dir, ['fetch', remote, ...names]);
+    return fetchInTurn(dir, async () => {
+      const first = await this.run(dir, ['fetch', remote, ...names]);
+      // Another git updating the same ref at that moment (a terminal, an IDE): once more, when it is done.
+      if (first.ok || !/cannot lock ref|unable to update local ref|\.lock': File exists/i.test(first.output)) return first;
+      await new Promise((r) => setTimeout(r, 400));
+      return this.run(dir, ['fetch', remote, ...names]);
+    });
   }
 
   /**

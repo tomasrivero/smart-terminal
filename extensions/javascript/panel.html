@@ -93,6 +93,17 @@
   .center { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; height: 100%; padding: 30px; text-align: center; color: var(--text-faint); line-height: 1.6; }
   .center b { color: var(--text-dim); }
   .dock-actions { display: inline-flex; margin-left: 4px; }
+  /* Starting: a spinner and the seconds on the chip, a running bar under the toolbar, and the phase the console last said. */
+  .spin { width: 10px; height: 10px; border: 1.6px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; flex: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .starting { position: relative; display: flex; align-items: center; gap: 10px; padding: 6px 14px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--warn, #d9a441) 7%, var(--bg-panel)); font-size: 12px; color: var(--text-dim); overflow: hidden; }
+  .starting::after { content: ''; position: absolute; left: 0; bottom: 0; height: 2px; width: 30%; background: linear-gradient(90deg, transparent, var(--warn, #d9a441), transparent); animation: sweep 1.4s ease-in-out infinite; }
+  @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(400%); } }
+  .starting .phase { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, Menlo, monospace; color: var(--text); }
+  .starting .el { margin-left: auto; color: var(--text-faint); font-variant-numeric: tabular-nums; flex: none; }
+  .glyph.busy svg { animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .45; } }
+  main.has-starting { grid-template-rows: auto auto minmax(0, 1fr); }
 </style>
 
 <div id="app">
@@ -111,7 +122,7 @@
     root: null, showing: true, started: false, loading: false, error: null,
     apps: [], others: [], configs: {}, runs: {}, consoles: {},
     selected: null, tab: 'console', filter: '', follow: true, adding: false, folded: {},
-    docked: false, navWidth: 250, starting: {},
+    docked: false, navWidth: 250, starting: {}, phase: {},
   };
   var MAX_LINES = 5000;
   var KINDS = [
@@ -180,6 +191,16 @@
     out += esc(text.slice(last));
     while (open) { out += '</span>'; open -= 1; }
     return out;
+  }
+  /** What a starting server is doing, from a console line: Angular's "- Generating … (phase: setup)…", Vite's, Nest's. */
+  function phaseOf(line) {
+    var t = plain(line).replace(/^[\s\-–•⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏|/\\✔✓ℹ>]+/, '').trim();
+    if (!t || /^\$ /.test(t) || t.length < 4) return null;
+    // What it is doing, not what it warns about: a progress line, or a short line that is not a warning.
+    var progress = /(generating|building|compiling|bundling|optimi[sz]ing|starting|initiali[sz]ing|loading|phase:|transforming|waiting|watching|rebuilding|\d+%)/i.test(t);
+    if (!progress) return null;
+    if (/^(Warning|WARNING|One or more browsers|Ignored browsers|https?:\/\/)/.test(t) || /\bset to\b|deprecated|is not supported/i.test(t)) return null;
+    return t.length > 160 ? t.slice(0, 157) + '…' : t;
   }
   function plain(text) { return String(text).replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07/g, ''); }
 
@@ -314,12 +335,15 @@
       ib('toEnd', 'toEnd', 'Follow the end of the console', state.follow ? 'on' : '') +
       ib('clear', 'trash', 'Forget this run and its console', '', !run || live) +
       '<span class="tabs"><button class="tab' + (state.tab === 'console' ? ' on' : '') + '" data-tab="console">Console</button><button class="tab' + (state.tab === 'config' ? ' on' : '') + '" data-tab="config">Configuration</button></span>' +
-      '<span class="title">' + icon(k.icon, 14) + '<b>' + esc(app.name) + '</b><span class="chip ' + cls + '">' + esc(statusWords(run)) + '</span>' + (run && run.port && live ? '<span class="faint">:' + run.port + '</span>' : '') + '</span>' +
+      '<span class="title">' + icon(k.icon, 14) + '<b>' + esc(app.name) + '</b><span class="chip ' + cls + '">' + (run && run.status === 'starting' ? '<i class="spin"></i>Starting · <span id="elapsed">' + elapsed(run) + '</span>' : esc(statusWords(run))) + '</span>' + (run && run.port && live ? '<span class="faint">:' + run.port + '</span>' : '') + '</span>' +
       '<span class="spacer"></span></div>' +
+      (run && run.status === 'starting' ? '<div class="starting"><i class="spin"></i><span class="phase" id="phase">' + esc(state.phase[run.id] || 'Starting ' + planWords(app) + '…') + '</span><span class="el" id="elapsed2">' + elapsed(run) + '</span></div>' : '') +
       (state.tab === 'console'
         ? '<div class="wrap"><div class="find"><input id="filter" placeholder="Filter the console" value="' + esc(state.filter) + '"></div><div id="console"></div></div>'
         : '<div class="page" id="config"></div>');
+    main.classList.toggle('has-starting', Boolean(run && run.status === 'starting'));
     addDock();
+    tickStarting(run);
     if (state.tab === 'console') {
       drawConsole(app, run);
       $('filter').addEventListener('input', function (event) { state.filter = event.target.value; drawConsole(app, run); });
@@ -366,6 +390,21 @@
       var app = appById(run.appId);
       if (app && state.selected === app.id) drawConsole(app, run);
     }).catch(function () { state.consoles[run.id] = []; });
+  }
+
+  function elapsed(run) {
+    var s = Math.max(0, Math.round((Date.now() - run.startedAt) / 1000));
+    return s < 60 ? s + 's' : Math.floor(s / 60) + 'm ' + (s % 60) + 's';
+  }
+  /** The seconds on the chip and the strip, every second while it starts; nothing else is redrawn. */
+  function tickStarting(run) {
+    clearInterval(state.startTimer);
+    if (!run || run.status !== 'starting') return;
+    state.startTimer = setInterval(function () {
+      var now = state.runs[run.id];
+      if (!now || now.status !== 'starting') { clearInterval(state.startTimer); return; }
+      ['elapsed', 'elapsed2'].forEach(function (id) { var el = $(id); if (el) el.textContent = elapsed(now); });
+    }, 1000);
   }
 
   function planWords(app) {
@@ -541,6 +580,12 @@
       if (!run) return;
       var lines = state.consoles[payload.id] || (state.consoles[payload.id] = []);
       Array.prototype.push.apply(lines, payload.lines || []);
+      if (run.status === 'starting') {
+        for (var p = (payload.lines || []).length - 1; p >= 0; p -= 1) {
+          var said = phaseOf(payload.lines[p]);
+          if (said) { state.phase[run.id] = said; var ph = $('phase'); if (ph && state.selected === run.appId) ph.textContent = said; break; }
+        }
+      }
       if (lines.length > MAX_LINES) lines.splice(0, lines.length - MAX_LINES);
       appendLines(run, payload.lines || []);
       return;

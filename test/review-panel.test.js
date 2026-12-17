@@ -891,7 +891,7 @@ test('a redraw keeps the file list where it was, not only the first column that 
 // A fake of the little DOM the scroll keeper touches: sections with a key and a scrollTop.
 function scrollers(entries) {
   const els = entries.map(([key, top]) => ({ scrollTop: top, getAttribute: (name) => (name === 'data-scroll-key' ? key : null) }));
-  return { els, root: { querySelectorAll: (sel) => (sel === 'section[data-scroll-key]' ? els : []) } };
+  return { els, root: { querySelectorAll: (sel) => (sel === '[data-scroll-key]' ? els : []) } };
 }
 
 test('a redraw keeps the place in the file being read, and a new file starts at its top', () => {
@@ -905,6 +905,11 @@ test('a redraw keeps the place in the file being read, and a new file starts at 
   const other = scrollers([['code:src/app/app.routes.ts', 0]]);
   S.putPlacesBack(other.root, places);
   assert.equal(other.els[0].scrollTop, 0, 'another file starts at its top');
+});
+
+test('a fix\'s prompt and its steps keep their place while the fix runs and the panel redraws', () => {
+  assert.match(source, /<pre class="mono ws-log" data-scroll-key="ws-sent-' \+ esc\(fix\.id\)/);
+  assert.match(source, /<pre class="mono ws-log" data-scroll-key="ws-log-' \+ esc\(fix\.id\)/);
 });
 
 test('the code and commit diffs are keyed by what they show', () => {
@@ -1841,4 +1846,21 @@ test('the branch can always take its target in again: up to date or not known, U
   assert.match(html, /Update from develop/);
   assert.doesNotMatch(M.branchSyncHtml(v({ branchRefresh: null })), /data-act="update-branch"/, 'no way from here: nothing offered');
   assert.equal(M.branchSyncHtml(v({ pr: { id: 3, state: 'MERGED', targetBranch: 'develop' } })), '');
+});
+
+test('running now is a strip of one height: one line a run, the steps behind a switch, folded to its heading', () => {
+  const M = fromPanel(['esc', 'runLabel', 'drawRuns', 'drawRunsStrip']);
+  Object.assign(M, { when: () => '1 min ago', state: {} });
+  const run = (prId, kind) => ({ key: `k${prId}`, kind, repoId: 'r', repoName: 'shop', prId, title: `PR ${prId}`, startedAt: 0, lines: ['· Read: a.js', '· Grep: x'] });
+  let html = M.drawRunsStrip([run(1, 'fix'), run(2, 'review')]);
+  assert.equal((html.match(/class="run-line"/g) || []).length, 2);
+  assert.match(html, /Grep: x/, 'the last step on the line');
+  assert.doesNotMatch(html, /class="lines"/, 'no step lists until asked');
+  assert.match(M.drawRunsStrip([]), /Nothing running/, 'the strip stays, empty');
+  M.state.runsSteps = true;
+  assert.match(M.drawRunsStrip([run(1, 'fix')]), /is-steps[\s\S]*class="lines"/);
+  M.state.runsFolded = true;
+  html = M.drawRunsStrip([run(1, 'fix')]);
+  assert.match(html, /is-folded/);
+  assert.doesNotMatch(html, /runs-body/);
 });

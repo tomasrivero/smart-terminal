@@ -2,13 +2,13 @@
 name: code-review-bus
 description: Coordinate with whoever else is writing in the same repository — the Code Reviewer's fixes and the other Smart Terminal sessions. Use when you are about to change code in a repository the Code Reviewer knows, before editing files another branch or session may also be changing, before creating a numbered database migration (V<n>__name.sql), and when you change something others depend on — a type, a table, an endpoint, a signature.
 allowed-tools:
-  - mcp__code-review__peers
-  - mcp__code-review__inbox
-  - mcp__code-review__notify
-  - mcp__code-review__claim
-  - mcp__code-review__who_touched
-  - mcp__code-review__release
-  - mcp__code-review__migration_number
+  - mcp__smart-terminal__review_peers
+  - mcp__smart-terminal__review_inbox
+  - mcp__smart-terminal__review_notify
+  - mcp__smart-terminal__review_claim
+  - mcp__smart-terminal__review_who_touched
+  - mcp__smart-terminal__review_release
+  - mcp__smart-terminal__review_migration_number
 ---
 
 # The Code Reviewer's bus

@@ -17,6 +17,7 @@ import {
 import { RESOURCE_DEFAULT_SHARE, defaultLimits } from '../lib/housekeeping';
 import type { Settings } from '../state/types';
 import { CodeStyleSection, LanguagesSection } from './CodeStyleSection';
+import { TITLE_BAR_ITEMS } from '../lib/titleBarItems';
 
 /**
  * Monospaced fonts worth offering. Only the ones actually installed are shown —
@@ -184,13 +185,13 @@ function savePending() {
 
 /** What each section changes: what Restore Defaults puts back for it. */
 const SECTION_KEYS: Record<Section, Array<keyof Settings>> = {
-  look: ['theme', 'darkTheme', 'lightTheme', 'accent', 'uiScale', 'corners'],
+  look: ['theme', 'darkTheme', 'lightTheme', 'accent', 'uiScale', 'corners', 'titleBar'],
   terminal: ['fontFamily', 'fontSize', 'editorFontSize', 'cursorBlink', 'cursorStyle', 'terminalFontWeight', 'terminalLetterSpacing', 'terminalLineHeight', 'terminalPalette', 'terminalOverrides', 'terminalFeaturesOff'],
   files: ['fileIcons', 'folderColour', 'folderStyle', 'tree', 'previewScripts'],
   code: ['codeStyle', 'editorFontSize'],
   languages: ['languageConfig', 'languagesOff'],
   sessions: ['askSessionName', 'nameMaxChars', 'sessionMessaging', 'sessionSuggestions', 'sessionAlerts', 'tellSessions', 'autocompact', 'advisorProfileId'],
-  resources: ['limitCores', 'limitMemoryGb', 'maxRunningClaude', 'pauseOnMinimize', 'scrollback'],
+  resources: ['limitCores', 'limitMemoryGb', 'maxRunningClaude', 'pauseOnMinimize', 'scrollback', 'hibernateMinutes'],
   conversations: ['recordConversations', 'recordCommandOutput'],
 };
 
@@ -443,6 +444,16 @@ function ResourcesSection() {
     <>
       <ResourceLimits />
       <Group title="Memory">
+        <Row
+          label="Let hidden panels go"
+          hint="An extension's panel behind another tab — Services, Kubernetes, the Code Reviewer — is a process of its own, 90 to 170 MB. After this long out of sight it is let go, and drawn again where it was when you look at it. Databases is always kept, for its open transactions."
+        >
+          <Segmented
+            value={settings.hibernateMinutes ?? 5}
+            options={[[2, '2 min'], [5, '5 min'], [15, '15 min'], [60, '1 hour'], [0, 'Never']]}
+            onChange={(hibernateMinutes) => updateSettings({ hibernateMinutes })}
+          />
+        </Row>
         <Toggle
           label="Pause Claude sessions when minimized"
           hint="A minimized tab gives its process back and comes back on the same conversation when restored. One mid-turn finishes first. A group can say otherwise from its own menu."
@@ -777,6 +788,18 @@ function LookSection() {
             />
           </label>
         </div>
+      </Group>
+
+      <Group title="Title bar" hint="Which readings it shows. Right-click them in the title bar for the same switches.">
+        {TITLE_BAR_ITEMS.map(([key, label, what]) => (
+          <Toggle
+            key={key}
+            label={label}
+            hint={what.charAt(0).toUpperCase() + what.slice(1) + '.'}
+            checked={settings.titleBar[key]}
+            onChange={(on) => updateSettings({ titleBar: { ...settings.titleBar, [key]: on } })}
+          />
+        ))}
       </Group>
 
       <Group title="Layout">

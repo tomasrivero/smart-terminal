@@ -1072,7 +1072,7 @@ class ReviewStore {
       const target = this.get('SELECT target FROM cr_pr WHERE repo_id = ? AND pr_id = ?', repoId, prId)?.target;
       if (target) this.staleConflictsInto(repoId, target, prId);
     }
-    return gone.length;
+    return gone;
   }
 
   setPrMeta(repoId, { etag, fetchedAt, sweptAt } = {}) {

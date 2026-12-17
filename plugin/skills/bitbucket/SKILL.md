@@ -2,11 +2,11 @@
 name: bitbucket
 description: Pull requests on Bitbucket, GitHub and Forgejo from a Smart Terminal session. Use when the user asks whether a branch or worktree already has a pull request, whether its PRs were merged, what a PR says or who approved it, or asks you to open a pull request for the work in a branch — including when Housekeeping handed you a worktree to finish.
 allowed-tools:
-  - mcp__bitbucket__repositories
-  - mcp__bitbucket__repo_for_cwd
-  - mcp__bitbucket__pull_requests
-  - mcp__bitbucket__pull_request
-  - mcp__bitbucket__create_pull_request
+  - mcp__smart-terminal__forge_repositories
+  - mcp__smart-terminal__forge_repo_for_cwd
+  - mcp__smart-terminal__forge_pull_requests
+  - mcp__smart-terminal__forge_pull_request
+  - mcp__smart-terminal__forge_create_pull_request
 ---
 
 # Pull requests from a Smart Terminal session

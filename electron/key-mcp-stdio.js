@@ -43,10 +43,10 @@ const POLL_MS = Math.max(200, Number(process.env.SMART_TERMINAL_RELAY_POLL_MS) |
 const PROTOCOL_VERSION = '2025-06-18';
 const SUPPORTED_PROTOCOLS = new Set(['2024-11-05', '2025-03-26', '2025-06-18']);
 
-function ask(tool, args, timeoutMs = TIMEOUT_MS) {
+function ask(tool, args, timeoutMs = TIMEOUT_MS, relay = RELAY) {
   return new Promise((resolve) => {
     if (!BRIDGE || !SESSION_ID) {
-      resolve({ ok: false, error: `This Claude is not connected to Smart Terminal, so there is no ${PRODUCT.name} to ask.` });
+      resolve({ ok: false, error: `This Claude is not connected to Smart Terminal, so there is no ${PRODUCTS[relay].name} to ask.` });
       return;
     }
     let settled = false;
@@ -64,7 +64,7 @@ function ask(tool, args, timeoutMs = TIMEOUT_MS) {
     };
     const timer = setTimeout(() => done({ ok: false, error: 'Smart Terminal did not answer.' }), timeoutMs);
     timer.unref?.();
-    socket.on('connect', () => socket.write(`${JSON.stringify({ op: RELAY, tool, args, from: SESSION_ID, secret: SECRET })}\n`));
+    socket.on('connect', () => socket.write(`${JSON.stringify({ op: relay, tool, args, from: SESSION_ID, secret: SECRET })}\n`));
     let buffer = '';
     socket.on('data', (chunk) => {
       buffer += chunk.toString('utf8');
@@ -171,4 +171,28 @@ if (require.main === module) {
   lines.on('close', () => process.exit(0));
 }
 
-module.exports = { handle };
+/**
+ * One product's relay inside another server — the session's single
+ * `smart-terminal` server, which carries every product beside the sessions'
+ * own tools: what it offers, how a call is made, and what to tell the model.
+ */
+function relayFor(relay) {
+  const product = PRODUCTS[relay];
+  if (!product) throw new Error(`No such product: ${relay}`);
+  return {
+    name: product.name,
+    async available() {
+      const reply = await ask('_available', {}, 30_000, relay);
+      if (!reply.ok || !Array.isArray(reply.tools)) return { tools: [], message: null };
+      return { tools: reply.tools, message: reply.enabled === false && typeof reply.message === 'string' ? reply.message : null };
+    },
+    async callTool(name, args = {}) {
+      if (typeof name !== 'string' || !/^[a-z]+_[a-z0-9_]+$/.test(name)) return text(`No such tool: ${String(name).slice(0, 60)}`, true);
+      const reply = await ask(name, args, TIMEOUT_MS, relay);
+      return reply.ok ? text(reply.text) : text(reply.error, true);
+    },
+    instructions: product.instructions,
+  };
+}
+
+module.exports = { handle, relayFor, PRODUCTS };

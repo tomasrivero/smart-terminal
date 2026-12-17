@@ -134,21 +134,32 @@ async function overview() {
     return { ...project, containers: mine.map((one) => one.id), running, total: mine.length, health: unhealthy ? 'unhealthy' : starting ? 'starting' : healthy ? 'healthy' : null };
   });
   projects.sort((a, b) => a.name.localeCompare(b.name));
+  return { ok: true, containers, projects, counts: await counts() };
+}
+
+/*
+ * How many images, networks and volumes there are: asked at most once a
+ * minute. The containers are what changes while somebody watches; these three
+ * lists were three more docker processes on every refresh, every five seconds,
+ * for a number in grey beside a heading. Anything that changes them from here
+ * forgets the count, so it is never stale after an action.
+ */
+const COUNTS_FOR_MS = 60000;
+let countsKept = null;
+async function counts() {
+  if (countsKept && Date.now() - countsKept.at < COUNTS_FOR_MS) return countsKept.value;
   const [images, networks, volumes] = await Promise.all([
-    run(['images', '--format', '{{json .}}']),
-    run(['network', 'ls', '--format', '{{json .}}']),
-    run(['volume', 'ls', '--format', '{{json .}}']),
+    run(['images', '-q']),
+    run(['network', 'ls', '-q']),
+    run(['volume', 'ls', '-q']),
   ]);
-  return {
-    ok: true,
-    containers,
-    projects,
-    counts: {
-      images: images.ok ? lines(images.stdout).length : null,
-      networks: networks.ok ? lines(networks.stdout).length : null,
-      volumes: volumes.ok ? lines(volumes.stdout).length : null,
-    },
-  };
+  const count = (answer) => (answer.ok ? String(answer.stdout).split('\n').filter((line) => line.trim()).length : null);
+  const value = { images: count(images), networks: count(networks), volumes: count(volumes) };
+  countsKept = { at: Date.now(), value };
+  return value;
+}
+function forgetCounts() {
+  countsKept = null;
 }
 
 async function images() {
@@ -265,17 +276,21 @@ async function composeAction({ project, action, configFiles = [] }) {
   const files = (Array.isArray(configFiles) ? configFiles : []).map(String).filter((file) => file.startsWith('/'));
   // Up needs the files; the others work by project name alone when the files are gone.
   if (action === 'up' && !files.length) return { ok: false, error: `Where ${name}'s compose file is is not known, so it cannot be brought up from here.` };
+  forgetCounts();
   const args = ['compose', '-p', name, ...files.flatMap((file) => ['-f', file]), ...verb];
   return run(args, { timeout: LONG, cwd: files[0] ? require('path').dirname(files[0]) : undefined });
 }
 
 async function removeImage({ id, force = false }) {
+  forgetCounts();
   return run(['rmi', ...(force ? ['-f'] : []), checked(id, 'image')], { timeout: LONG });
 }
 async function removeVolume({ name }) {
+  forgetCounts();
   return run(['volume', 'rm', checked(name, 'volume')], { timeout: LONG });
 }
 async function removeNetwork({ id }) {
+  forgetCounts();
   return run(['network', 'rm', checked(id, 'network')], { timeout: LONG });
 }
 
@@ -283,6 +298,7 @@ async function removeNetwork({ id }) {
 async function prune({ what }) {
   const args = { images: ['image', 'prune', '-f'], volumes: ['volume', 'prune', '-f'], networks: ['network', 'prune', '-f'], containers: ['container', 'prune', '-f'] }[what];
   if (!args) return { ok: false, error: 'Not something to prune.' };
+  forgetCounts();
   const answer = await run(args, { timeout: LONG });
   if (!answer.ok) return answer;
   const reclaimed = /Total reclaimed space:\s*(.+)/.exec(answer.stdout)?.[1]?.trim() ?? null;
@@ -303,6 +319,8 @@ module.exports = {
   health,
   container,
   overview,
+  counts,
+  forgetCounts,
   images,
   networks,
   volumes,

@@ -14,9 +14,8 @@
  * No Electron, no network and no secrets in here: it is loaded by a plain
  * `node` the Claude CLI spawns.
  *
- * Names carry no `jenkins_` prefix. The server is called `jenkins`, so a
- * session sees `mcp__jenkins__builds` — a second `jenkins` in the middle of
- * that reads as a stutter, and the prefix is what the server name is for.
+ * Names carry no `jenkins_` prefix here: the session's one server (session-mcp.js)
+ * adds it, so a session sees `mcp__smart-terminal__jenkins_builds`.
  */
 
 /** A call that cannot be made: its message is for the model, in plain words. */

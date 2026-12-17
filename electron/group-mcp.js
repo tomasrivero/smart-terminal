@@ -346,6 +346,7 @@ async function handle(message) {
   return fail(id, -32601, `Method not found: ${method}`);
 }
 
+if (require.main === module) {
 const lines = readline.createInterface({ input: process.stdin });
 lines.on('line', (line) => {
   const trimmed = line.trim();
@@ -363,3 +364,6 @@ lines.on('line', (line) => {
   });
 });
 lines.on('close', () => process.exit(0));
+}
+
+module.exports = { TOOLS, callTool };

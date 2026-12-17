@@ -83,6 +83,12 @@ CREATE TABLE IF NOT EXISTS identities (
   PRIMARY KEY (issuer, subject)
 );
 CREATE INDEX IF NOT EXISTS identities_user ON identities (user_id);
+CREATE TABLE IF NOT EXISTS upstream_tokens (
+  user_id TEXT PRIMARY KEY REFERENCES users(id),
+  provider_id TEXT NOT NULL,
+  refresh_sealed TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 `;
 
 const sha256 = (text) => crypto.createHash('sha256').update(String(text)).digest('hex');
@@ -197,6 +203,14 @@ class Store {
   linkIdentity(userId, issuer, subject) {
     this.run('INSERT INTO identities (issuer, subject, user_id, created_at) VALUES (?, ?, ?, ?)', issuer, subject, userId, this.now());
   }
+
+  // --- a provider's refresh token, sealed: Timelogbook, to reach its MCP --------------
+  putUpstream(userId, providerId, sealed) {
+    this.run('INSERT INTO upstream_tokens (user_id, provider_id, refresh_sealed, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET provider_id = excluded.provider_id, refresh_sealed = excluded.refresh_sealed, updated_at = excluded.updated_at',
+      userId, providerId, sealed, this.now());
+  }
+  upstream(userId) { return this.get('SELECT * FROM upstream_tokens WHERE user_id = ?', userId); }
+  dropUpstream(userId) { this.run('DELETE FROM upstream_tokens WHERE user_id = ?', userId); }
   devices() {
     return this.all("SELECT * FROM tokens WHERE kind = 'device' AND revoked_at IS NULL AND expires_at > ? ORDER BY last_seen_at DESC", this.now());
   }

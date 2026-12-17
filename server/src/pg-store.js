@@ -204,6 +204,14 @@ class PgStore {
   async linkIdentity(userId, issuer, subject) {
     await this.run('INSERT INTO identities (issuer, subject, user_id, created_at) VALUES (?, ?, ?, ?)', issuer, subject, userId, this.now());
   }
+
+  // --- a provider's refresh token, sealed: Timelogbook, to reach its MCP --------------
+  async putUpstream(userId, providerId, sealed) {
+    await this.run('INSERT INTO upstream_tokens (user_id, provider_id, refresh_sealed, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET provider_id = excluded.provider_id, refresh_sealed = excluded.refresh_sealed, updated_at = excluded.updated_at',
+      userId, providerId, sealed, this.now());
+  }
+  upstream(userId) { return this.get('SELECT * FROM upstream_tokens WHERE user_id = ?', userId); }
+  async dropUpstream(userId) { await this.run('DELETE FROM upstream_tokens WHERE user_id = ?', userId); }
   devices() {
     return this.all("SELECT * FROM tokens WHERE kind = 'device' AND revoked_at IS NULL AND expires_at > ? ORDER BY last_seen_at DESC", this.now());
   }

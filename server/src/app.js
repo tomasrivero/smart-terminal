@@ -22,6 +22,7 @@ const { PgStore } = require('./pg-store');
 const { hashPassword, checkPassword, makePassword, passwordProblem, limiter } = require('./auth');
 const oidc = require('./oidc');
 const { createLiveSockets } = require('./live');
+const sealing = require('./seal');
 const { readReport, minutesFrom } = require('./report');
 const { createRelay } = require('./relay');
 const { createShells } = require('./shells');
@@ -40,6 +41,8 @@ const STATIC = {
 const DEVICE_DAYS = 90;
 const WEB_DAYS = 1;
 const ONLINE_MS = 5 * 60_000;
+/** Timelogbook roles that make a person an administrator here, unless the company names others. */
+const DEFAULT_ADMIN_ROLES = ['ROLE_ADMIN'];
 const DEFAULTS = {
   orgName: 'Your company',
   ticketUrl: '',
@@ -108,10 +111,12 @@ const emailOk = (email) => /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{1,63}$/.test(Str
 const day = (at) => new Date(at).toISOString().slice(0, 10);
 const sha256 = (text) => crypto.createHash('sha256').update(String(text)).digest('hex');
 
-function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publicUrl, fetch = globalThis.fetch, now = Date.now, trustProxy = false, shellCommand = '', spawnPty = null } = {}) {
+function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publicUrl, fetch = globalThis.fetch, now = Date.now, trustProxy = false, shellCommand = '', spawnPty = null, secretKey = '' } = {}) {
   // PostgreSQL when there is a connection string; the SQLite file otherwise, for trying it out on one machine.
   const store = givenStore ?? (databaseUrl ? new PgStore({ url: databaseUrl, now }) : new Store(dbFile, { now }));
   const sso = oidc.client({ fetch, now });
+  /** What seals the refresh tokens this server keeps (ORG_SECRET_KEY). Without it, none are kept. */
+  const sealKey = sealing.keyFrom(secretKey);
   const logins = limiter({ limit: 10, windowMs: 15 * 60_000, now });
   const base = String(publicUrl || '').replace(/\/+$/, '');
 
@@ -122,7 +127,7 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
     return { orgName: s.orgName, reportEveryMinutes: s.reportEveryMinutes, ticketPattern: s.ticketPattern, sharePaths: s.sharePaths, shareTitles: s.shareTitles !== false, sharePlans: s.sharePlans !== false, ticketUrl: s.ticketUrl, webTerminal: s.webTerminal !== false };
   };
   const publicProviders = () => settings().providers.filter((p) => p.enabled !== false && p.clientId)
-    .map((p) => ({ id: p.id, label: p.label || (p.type === 'microsoft' ? 'Microsoft' : p.type === 'google' ? 'Google' : 'Single sign-on'), type: p.type }));
+    .map((p) => ({ id: p.id, label: p.label || (p.type === 'microsoft' ? 'Microsoft' : p.type === 'google' ? 'Google' : p.type === 'timelogbook' ? 'Timelogbook' : 'Single sign-on'), type: p.type }));
   const provider = (id) => settings().providers.find((p) => p.id === id && p.enabled !== false && p.clientId) ?? null;
   const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, team: u.team ?? '', leads: leadsOf(u), disabled: Boolean(u.disabled_at), hasPassword: Boolean(u.pass_hash) });
 
@@ -289,11 +294,15 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
       if (user && (await store.identityOf(user.id, who.issuer))) throw new HttpError(403, `${who.email} is already tied to another sign-in at this provider. Ask an administrator.`);
     }
     if (user?.disabled_at) throw new HttpError(403, 'That account is disabled.');
+    // Timelogbook says who administers: one of the roles the company named, in the company this server is for.
+    const fromTimelogbook = p.type === 'timelogbook';
+    const role = fromTimelogbook && who.roles.some((r) => (p.adminRoles?.length ? p.adminRoles : DEFAULT_ADMIN_ROLES).includes(r)) ? 'admin' : 'member';
     if (!user) {
       const domain = who.email.split('@')[1];
       const allowed = (p.allowDomains ?? []).map((d) => String(d).toLowerCase());
-      if (!allowed.includes(domain)) throw new HttpError(403, `${who.email} has no account here. Ask an administrator to add it.`);
-      user = await store.createUser({ email: who.email, name: who.name, role: 'member' });
+      // Timelogbook only signs in people of the company its client is for: that is the allow-list.
+      if (!fromTimelogbook && !allowed.includes(domain)) throw new HttpError(403, `${who.email} has no account here. Ask an administrator to add it.`);
+      user = await store.createUser({ email: who.email, name: who.name, role: fromTimelogbook ? role : 'member' });
     } else if (!user.name && who.name) {
       await store.updateUser(user.id, { name: who.name });
     }
@@ -301,7 +310,61 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
       await store.linkIdentity(user.id, who.issuer, who.subject);
       await store.log(user.id, 'identity.linked', user.email, who.issuer);
     }
+    if (fromTimelogbook && user.role !== role && p.syncRoles !== false) {
+      // The role follows Timelogbook, sign-in after sign-in; the last administrator is never demoted this way.
+      const admins = (await store.users()).filter((u) => u.role === 'admin' && !u.disabled_at);
+      if (role === 'admin' || admins.length > 1) {
+        await store.updateUser(user.id, { role });
+        await store.log(null, 'account.role', user.email, `${role === 'admin' ? 'administrator' : 'developer'}, from Timelogbook`);
+        user = await store.user(user.id);
+      }
+    }
     return user;
+  }
+
+  // --- Timelogbook: the refresh token kept here, access tokens handed to the app for its MCP --
+  /** userId → { accessToken, expiresAt } */
+  const upstreamAccess = new Map();
+  /** userId → the refresh in flight: two at once would each spend the same refresh token. */
+  const upstreamBusy = new Map();
+
+  async function keepUpstream(user, prov, who) {
+    if (prov.type !== 'timelogbook' || !who.tokens?.refreshToken) return;
+    if (!sealKey) {
+      console.warn('[org] ORG_SECRET_KEY is not set: the Timelogbook sign-in is not kept, so the app cannot reach its MCP.');
+      return;
+    }
+    await store.putUpstream(user.id, prov.id, sealing.seal(sealKey, who.tokens.refreshToken));
+    if (who.tokens.accessToken) upstreamAccess.set(user.id, { accessToken: who.tokens.accessToken, expiresAt: now() + who.tokens.expiresIn * 1000 });
+  }
+
+  async function timelogbookAccess(user) {
+    if (!sealKey) throw new HttpError(503, 'This server keeps no Timelogbook sign-ins: ORG_SECRET_KEY is not set.');
+    const held = upstreamAccess.get(user.id);
+    if (held && held.expiresAt - now() > 60_000) return held;
+    if (upstreamBusy.has(user.id)) return upstreamBusy.get(user.id);
+    const work = (async () => {
+      const row = await store.upstream(user.id);
+      const prov = row ? provider(row.provider_id) : null;
+      if (!row || !prov || prov.type !== 'timelogbook') throw new HttpError(409, 'Sign in with Timelogbook again to sync with it.');
+      let refreshed;
+      try {
+        refreshed = await sso.refresh(prov, sealing.open(sealKey, row.refresh_sealed));
+      } catch (error) {
+        if (error.ended || /Not something this server sealed|unable to authenticate/i.test(String(error.message))) {
+          await store.dropUpstream(user.id);
+          await store.log(user.id, 'timelogbook.ended', user.email, String(error.message).slice(0, 200));
+          throw new HttpError(409, 'Your Timelogbook sign-in ended. Sign in with Timelogbook again to sync with it.');
+        }
+        throw new HttpError(502, 'Timelogbook did not answer. Try again in a moment.');
+      }
+      await store.putUpstream(user.id, row.provider_id, sealing.seal(sealKey, refreshed.refreshToken));
+      const fresh = { accessToken: refreshed.accessToken, expiresAt: now() + (refreshed.expiresIn || 300) * 1000 };
+      upstreamAccess.set(user.id, fresh);
+      return fresh;
+    })();
+    upstreamBusy.set(user.id, work);
+    try { return await work; } finally { upstreamBusy.delete(user.id); }
   }
 
   async function deviceAnswer(user, label) {
@@ -492,6 +555,12 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
       await store.log(user.id, 'signin.app', String(body.device ?? 'a device'), 'single sign-on');
       return send(res, 200, await deviceAnswer(user, String(body.device ?? 'a device')));
     }
+    if (method === 'POST' && p === '/api/app/timelogbook/token') {
+      // A short-lived token for Timelogbook's MCP, for this person: the refresh token never leaves the server.
+      const { user } = await needDevice(req);
+      const { accessToken, expiresAt } = await timelogbookAccess(user);
+      return send(res, 200, { ok: true, accessToken, expiresAt });
+    }
     if (method === 'GET' && p === '/api/app/me') {
       const { user } = await needDevice(req);
       return send(res, 200, { ok: true, user: publicUser(user), policy: policy() });
@@ -575,6 +644,7 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
         throw new HttpError(401, String(error?.message ?? error).slice(0, 300));
       });
       const user = await userForSso(prov, who);
+      await keepUpstream(user, prov, who);
       if (held.forApp) {
         const code = crypto.randomBytes(24).toString('base64url');
         await store.putPending(code, 'app-code', { userId: user.id, challenge: held.challenge }, 2 * 60_000);
@@ -739,6 +809,8 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
         await store.setDisabled(target.id, body.disabled === true);
         if (body.disabled === true) {
           live.dropUser(target.id, 'The account was disabled.');
+          await store.dropUpstream(target.id);
+          upstreamAccess.delete(target.id);
           shells.endWhere((id) => id === target.id, 'The account was disabled.');
         }
         await store.log(me.id, body.disabled === true ? 'account.disabled' : 'account.enabled', target.email);
@@ -811,11 +883,14 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
       }
       if (Array.isArray(body.providers)) {
         next.providers = body.providers.slice(0, 6).map((raw, i) => {
-          const type = ['microsoft', 'google', 'oidc'].includes(raw.type) ? raw.type : 'oidc';
+          const type = ['microsoft', 'google', 'oidc', 'timelogbook'].includes(raw.type) ? raw.type : 'oidc';
           const id = String(raw.id || type).toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40) || `sso${i}`;
           const kept = current.providers.find((p) => p.id === id);
           const issuer = String(raw.issuer ?? '').trim();
-          if (type === 'oidc' && !/^https:\/\//.test(issuer)) throw new HttpError(400, 'A generic provider needs an https issuer URL.');
+          if ((type === 'oidc' || type === 'timelogbook') && !/^https:\/\//.test(issuer)) throw new HttpError(400, 'This provider needs an https issuer URL.');
+          if (type === 'timelogbook' && !/^smart-terminal-[0-9a-f]{24}$/.test(String(raw.clientId ?? '').trim())) {
+            throw new HttpError(400, 'A Timelogbook client id looks like smart-terminal-<your company id>. Timelogbook gives it when the server is registered.');
+          }
           const tenant = String(raw.tenant ?? '').trim();
           if (type === 'microsoft' && !oidc.TENANT_ID.test(tenant)) throw new HttpError(400, 'Microsoft sign-in needs your tenant id (a GUID), so only your company\'s accounts get in.');
           return {
@@ -827,6 +902,8 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
             clientSecret: raw.clientSecret ? String(raw.clientSecret).slice(0, 500) : kept?.clientSecret ?? '',
             tenant: tenant.slice(0, 100),
             issuer,
+            adminRoles: (Array.isArray(raw.adminRoles) ? raw.adminRoles : String(raw.adminRoles ?? '').split(','))
+              .map((r) => String(r).trim()).filter((r) => /^[A-Za-z0-9_.-]{1,60}$/.test(r)).slice(0, 10),
             allowDomains: (Array.isArray(raw.allowDomains) ? raw.allowDomains : String(raw.allowDomains ?? '').split(','))
               .map((d) => String(d).trim().toLowerCase()).filter((d) => /^[a-z0-9.-]+\.[a-z]{2,}$/.test(d)).slice(0, 20),
             enabled: raw.enabled !== false,

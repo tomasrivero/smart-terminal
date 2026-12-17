@@ -71,7 +71,8 @@ function client({ fetch, now = Date.now }) {
       nonce,
       code_challenge: challenge,
       code_challenge_method: 'S256',
-      prompt: 'select_account',
+      // Timelogbook keeps its own session and has no account picker to show.
+      ...(provider.type === 'timelogbook' ? {} : { prompt: 'select_account' }),
     }).toString();
     return { url: url.toString(), state, keep: { nonce, verifier, redirectUri } };
   }
@@ -102,7 +103,40 @@ function client({ fetch, now = Date.now }) {
     // The person is the provider's own id for them: Microsoft's object id in the tenant, everyone else's sub.
     const subject = provider.type === 'microsoft' ? String(claims.oid || '') : String(claims.sub || '');
     if (!subject) throw new Error('The provider did not say who this is.');
-    return { email, name: String(claims.name || '').slice(0, 120), issuer: String(claims.iss), subject };
+    // Timelogbook's gate only lets in people of the company the client belongs to, and says which.
+    if (provider.type === 'timelogbook' && !claims.company_id) throw new Error('Timelogbook did not say which company this is for.');
+    return {
+      email,
+      name: String(claims.name || '').slice(0, 120),
+      issuer: String(claims.iss),
+      subject,
+      roles: Array.isArray(claims.roles) ? claims.roles.map(String).slice(0, 50) : [],
+      companyId: claims.company_id ? String(claims.company_id) : '',
+      // What the provider handed this server: kept (sealed) only for Timelogbook, to reach its MCP later.
+      tokens: { refreshToken: tokens.refresh_token ? String(tokens.refresh_token) : '', accessToken: String(tokens.access_token || ''), expiresIn: Number(tokens.expires_in) || 0 },
+    };
+  }
+
+  /** A new access token from a refresh token; the provider rotates the refresh token as it goes. */
+  async function refresh(provider, refreshToken) {
+    const doc = await discover(provider);
+    const res = await fetch(doc.token_endpoint, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        accept: 'application/json',
+        authorization: `Basic ${Buffer.from(`${encodeURIComponent(provider.clientId)}:${encodeURIComponent(provider.clientSecret || '')}`).toString('base64')}`,
+      },
+      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken }).toString(),
+    });
+    const tokens = await res.json().catch(() => ({}));
+    if (!res.ok || !tokens.access_token) {
+      const error = new Error(tokens.error_description || tokens.error || `the provider answered ${res.status}`);
+      // The sign-in is over at the provider: signed out, revoked, or no longer of the company.
+      error.ended = res.status === 400 || res.status === 401;
+      throw error;
+    }
+    return { accessToken: String(tokens.access_token), refreshToken: tokens.refresh_token ? String(tokens.refresh_token) : refreshToken, expiresIn: Number(tokens.expires_in) || 0 };
   }
 
   async function verifyIdToken(doc, provider, token, nonce) {
@@ -132,7 +166,7 @@ function client({ fetch, now = Date.now }) {
     return claims;
   }
 
-  return { start, finish, verifyIdToken, discover };
+  return { start, finish, refresh, verifyIdToken, discover };
 }
 
 module.exports = { client, issuerFor, pkce, TENANT_ID };

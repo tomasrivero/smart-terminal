@@ -16,6 +16,8 @@
  *   ORG_TRUST_PROXY "1" behind a reverse proxy that sets X-Forwarded-Proto/For
  *   ORG_INSECURE_HTTP "1" to serve plain http on an address other than this machine's,
  *                   for a test on a private network; never for real use
+ *   ORG_SECRET_KEY  32 characters or more: seals the Timelogbook sign-ins the server keeps, so the app
+ *                   can reach Timelogbook's MCP. Unset: none are kept
  *   ORG_SHELL_COMMAND what a shell on the server runs, {user} being the person's id
  *                   (unset: no shells). A container per person, not a bare shell — see the README.
  *   ORG_SHELL_HOME  the folder a shell starts in                         ($HOME)
@@ -45,7 +47,7 @@ async function main() {
       // Only needed for shells on the server, so it is optional: everything else runs without it.
       try { spawnPty = require('node-pty').spawn; } catch { console.warn('ORG_SHELL_COMMAND is set but node-pty is not installed; shells stay off.'); }
     }
-    const { server, ready } = createServer({ dbFile: db, databaseUrl, publicUrl, trustProxy: process.env.ORG_TRUST_PROXY === '1', shellCommand, spawnPty });
+    const { server, ready } = createServer({ dbFile: db, databaseUrl, publicUrl, trustProxy: process.env.ORG_TRUST_PROXY === '1', shellCommand, spawnPty, secretKey: process.env.ORG_SECRET_KEY || '' });
     await ready;
     server.listen(port, host, () => console.log(`Smart Terminal organization server on ${publicUrl} (listening on ${host}:${port}, data in ${databaseUrl ? 'PostgreSQL' : db})`));
     return;

@@ -467,6 +467,7 @@ const pages = {
           el('button', { type: 'button', onclick: async () => { await navigator.clipboard.writeText(s.callbackUrl); toast('Redirect URI copied.'); } }, icon(ICONS.copy), 'Copy'))),
       providers,
       el('div', { class: 'button-row' },
+        el('button', { type: 'button', onclick: () => addProvider({ type: 'timelogbook', id: 'timelogbook', label: 'Timelogbook' }) }, 'Add Timelogbook'),
         el('button', { type: 'button', onclick: () => addProvider({ type: 'microsoft', id: 'microsoft', label: 'Microsoft' }) }, 'Add Microsoft'),
         el('button', { type: 'button', onclick: () => addProvider({ type: 'google', id: 'google', label: 'Google' }) }, 'Add Google'),
         el('button', { type: 'button', onclick: () => addProvider({ type: 'oidc', id: `sso${Date.now() % 1000}`, label: '' }) }, 'Add another provider'))),
@@ -493,7 +494,7 @@ function providerCard(p) {
   const type = p.type || 'oidc';
   const card = el('div', { class: 'provider' },
     el('div', { class: 'provider-head' },
-      el('h3', {}, type === 'microsoft' ? 'Microsoft Entra ID' : type === 'google' ? 'Google' : 'OpenID Connect provider'),
+      el('h3', {}, type === 'microsoft' ? 'Microsoft Entra ID' : type === 'google' ? 'Google' : type === 'timelogbook' ? 'Timelogbook' : 'OpenID Connect provider'),
       el('button', { type: 'button', class: 'quiet danger', onclick: () => card.remove() }, 'Remove')),
     el('input', { type: 'hidden', name: 'type', value: type }),
     el('input', { type: 'hidden', name: 'id', value: p.id || type }),
@@ -503,9 +504,12 @@ function providerCard(p) {
     el('label', { class: 'field' }, el('span', {}, 'Client secret'), el('input', { name: 'clientSecret', type: 'password', autocomplete: 'off', placeholder: p.hasSecret ? 'Saved. Type a new one to replace it.' : '' })),
     type === 'microsoft' ? el('label', { class: 'field' }, el('span', {}, 'Tenant ID'), el('input', { name: 'tenant', value: p.tenant ?? '' }),
       el('small', {}, 'Your directory’s ID, so only your organization can sign in.')) : el('input', { type: 'hidden', name: 'tenant', value: '' }),
-    type === 'oidc' ? el('label', { class: 'field' }, el('span', {}, 'Issuer URL'), el('input', { name: 'issuer', value: p.issuer ?? '', placeholder: 'https://login.example.com' })) : el('input', { type: 'hidden', name: 'issuer', value: '' }),
-    el('label', { class: 'field' }, el('span', {}, 'Let in anyone from these domains'), el('input', { name: 'allowDomains', value: (p.allowDomains ?? []).join(', '), placeholder: 'acme.com' }),
-      el('small', {}, 'Empty means only the accounts you add can sign in this way. Anyone else from a listed domain joins as a developer.')));
+    type === 'oidc' || type === 'timelogbook' ? el('label', { class: 'field' }, el('span', {}, 'Issuer URL'), el('input', { name: 'issuer', value: p.issuer ?? '', placeholder: type === 'timelogbook' ? 'Timelogbook\'s sign-in address (its oauth2.issuer)' : 'https://login.example.com' })) : el('input', { type: 'hidden', name: 'issuer', value: '' }),
+    type === 'timelogbook'
+      ? el('label', { class: 'field' }, el('span', {}, 'Timelogbook roles that administer this server'), el('input', { name: 'adminRoles', value: (p.adminRoles ?? []).join(', '), placeholder: 'ROLE_ADMIN' }),
+        el('small', {}, 'Everyone in your Timelogbook company can sign in; these roles make them administrators here, sign-in after sign-in. The client ID and secret are the ones Timelogbook gave when this server was registered.'))
+      : el('label', { class: 'field' }, el('span', {}, 'Let in anyone from these domains'), el('input', { name: 'allowDomains', value: (p.allowDomains ?? []).join(', '), placeholder: 'acme.com' }),
+        el('small', {}, 'Empty means only the accounts you add can sign in this way. Anyone else from a listed domain joins as a developer.')));
   return card;
 }
 

@@ -18,6 +18,8 @@ const { hashPassword } = require('../src/auth');
 function fakeIdp({ issuer = 'https://idp.example', email = 'dev@acme.com', verified = true, aud = 'client-1', badSig = false } = {}) {
   /** Claims a test changes between sign-ins: who the provider says this is. */
   const extra = { sub: 'u1' };
+  /** The refresh tokens still good, and how many refreshes were asked for. */
+  const refreshes = { live: new Set(), calls: 0 };
   const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' };
   const codes = new Map();
@@ -35,11 +37,24 @@ function fakeIdp({ issuer = 'https://idp.example', email = 'dev@acme.com', verif
     if (url === `${issuer}/jwks`) return json({ keys: [jwk] });
     if (url === `${issuer}/token`) {
       const form = new URLSearchParams(init.body);
+      if (form.get('grant_type') === 'refresh_token') {
+        refreshes.calls += 1;
+        const was = form.get('refresh_token');
+        if (!refreshes.live.has(was)) return json({ error: 'invalid_grant' }, 400);
+        // Not reused: each one is spent, and a new one comes back.
+        refreshes.live.delete(was);
+        const next = `rt-${crypto.randomBytes(4).toString('hex')}`;
+        refreshes.live.add(next);
+        return json({ access_token: `at-${refreshes.calls}`, refresh_token: next, expires_in: 900, token_type: 'Bearer' });
+      }
       const held = codes.get(form.get('code'));
       if (!held) return json({ error: 'invalid_grant' }, 400);
       const challenge = crypto.createHash('sha256').update(form.get('code_verifier')).digest('base64url');
       if (challenge !== held.challenge) return json({ error: 'invalid_grant', error_description: 'PKCE' }, 400);
-      return json({ id_token: sign({ iss: issuer, aud, email, email_verified: verified, name: 'Dev One', ...extra, nonce: held.nonce, exp: Math.floor(Date.now() / 1000) + 600 }) });
+      const refresh = `rt-${crypto.randomBytes(4).toString('hex')}`;
+      refreshes.live.add(refresh);
+      return json({ id_token: sign({ iss: issuer, aud, email, email_verified: verified, name: 'Dev One', ...extra, nonce: held.nonce, exp: Math.floor(Date.now() / 1000) + 600 }),
+        access_token: 'at-first', refresh_token: refresh, expires_in: 900 });
     }
     return json({}, 404);
   };
@@ -50,7 +65,7 @@ function fakeIdp({ issuer = 'https://idp.example', email = 'dev@acme.com', verif
     codes.set(code, { nonce: u.searchParams.get('nonce'), challenge: u.searchParams.get('code_challenge') });
     return { code, state: u.searchParams.get('state'), redirect: u.searchParams.get('redirect_uri') };
   };
-  return { fetch, authorize, issuer, extra, sign };
+  return { fetch, authorize, issuer, extra, sign, refreshes };
 }
 
 /** The cookie a sign-in's start leaves in the browser that started it. */
@@ -965,4 +980,97 @@ test('a person is as present as their most present device, and offline the momen
     s.server.closeAllConnections?.();
     await s.close();
   }
+});
+
+// ── Timelogbook: sign-in, roles, and access tokens for its MCP ───────────────
+const SECRET = 'a test secret that is long enough to seal with';
+const TLB_CLIENT = 'smart-terminal-6760e1b2c4a5d6e7f8091a2b';
+
+async function withTimelogbook({ secretKey = SECRET, roles = ['ROLE_USER'], now } = {}) {
+  const idp = fakeIdp({ email: 'ana@kubrik.io', aud: TLB_CLIENT });
+  Object.assign(idp.extra, { sub: 'profile-ana', company_id: '6760e1b2c4a5d6e7f8091a2b', roles });
+  const s = await boot(idp, { secretKey, now });
+  const cookie = await s.webLogin();
+  const set = await s.call('PUT', '/api/admin/settings', { cookie, body: { providers: [{ id: 'tlb', type: 'timelogbook', issuer: idp.issuer, clientId: TLB_CLIENT, clientSecret: 's' }] } });
+  assert.equal(set.status, 200, set.text);
+  const appSignIn = async () => {
+    const verifier = crypto.randomBytes(32).toString('base64url');
+    const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+    const start = await s.call('GET', `/auth/tlb/start?for=app&state=st&challenge=${challenge}&redirect=${encodeURIComponent('http://127.0.0.1:53111/callback')}`);
+    const at = idp.authorize(start.headers.get('location'));
+    const back = await s.call('GET', `/auth/callback?code=${at.code}&state=${at.state}`, { cookie: ssoCookie(start) });
+    assert.equal(back.status, 302, back.text);
+    const code = new URL(back.headers.get('location')).searchParams.get('code');
+    const done = await s.call('POST', '/api/app/exchange', { body: { code, verifier, device: 'Mac' } });
+    assert.equal(done.status, 200, done.text);
+    return done.json.token;
+  };
+  return { s, idp, cookie, appSignIn };
+}
+
+test('Timelogbook signs its company\'s people in without an allow-list, and its roles decide who administers', async () => {
+  const { s, idp, appSignIn } = await withTimelogbook({ roles: ['ROLE_ADMIN'] });
+  try {
+    await appSignIn();
+    const ana = await s.store.userByEmail('ana@kubrik.io');
+    assert.equal(ana.role, 'admin');
+    // A sign-in later, Timelogbook no longer says so: the role follows.
+    idp.extra.roles = ['ROLE_USER'];
+    await appSignIn();
+    assert.equal((await s.store.userByEmail('ana@kubrik.io')).role, 'member');
+  } finally { await s.close(); }
+});
+
+test('the app gets Timelogbook access tokens from the server; the refresh token stays sealed there and is spent once', async () => {
+  let t = Date.now();
+  const { s, idp, appSignIn } = await withTimelogbook({ now: () => t });
+  try {
+    const token = await appSignIn();
+    const ana = await s.store.userByEmail('ana@kubrik.io');
+    const kept = await s.store.upstream(ana.id);
+    assert.match(kept.refresh_sealed, /^v1\./);
+    assert.ok(![...idp.refreshes.live].some((r) => kept.refresh_sealed.includes(r)), 'never kept as itself');
+
+    const first = await s.call('POST', '/api/app/timelogbook/token', { token, body: {} });
+    assert.equal(first.status, 200);
+    assert.equal(first.json.accessToken, 'at-first', 'the one from the sign-in, while it lasts');
+    assert.equal(idp.refreshes.calls, 0);
+
+    t += 15 * 60_000;
+    const [a, b] = await Promise.all([
+      s.call('POST', '/api/app/timelogbook/token', { token, body: {} }),
+      s.call('POST', '/api/app/timelogbook/token', { token, body: {} }),
+    ]);
+    assert.equal(a.json.accessToken, 'at-1');
+    assert.equal(b.json.accessToken, 'at-1', 'two at once share one refresh');
+    assert.equal(idp.refreshes.calls, 1);
+
+    // Revoked at Timelogbook (left the company, signed out): the app is told to sign in again, and nothing is kept.
+    idp.refreshes.live.clear();
+    t += 15 * 60_000;
+    const ended = await s.call('POST', '/api/app/timelogbook/token', { token, body: {} });
+    assert.equal(ended.status, 409);
+    assert.match(ended.json.error, /sign in with Timelogbook again/i);
+    assert.ok(!(await s.store.upstream(ana.id)), "nothing kept");
+  } finally { await s.close(); }
+});
+
+test('without ORG_SECRET_KEY no Timelogbook sign-in is kept, and the app is told why', async () => {
+  const { s, appSignIn } = await withTimelogbook({ secretKey: '' });
+  try {
+    const token = await appSignIn();
+    const r = await s.call('POST', '/api/app/timelogbook/token', { token, body: {} });
+    assert.equal(r.status, 503);
+    assert.match(r.json.error, /ORG_SECRET_KEY/);
+  } finally { await s.close(); }
+});
+
+test('a Timelogbook provider needs the client Timelogbook registered for this company', async () => {
+  const s = await boot();
+  try {
+    const cookie = await s.webLogin();
+    const r = await s.call('PUT', '/api/admin/settings', { cookie, body: { providers: [{ id: 'tlb', type: 'timelogbook', issuer: 'https://auth.timelogbook.com', clientId: 'client_tlog_webapp', clientSecret: 's' }] } });
+    assert.equal(r.status, 400);
+    assert.match(r.json.error, /smart-terminal-/);
+  } finally { await s.close(); }
 });

@@ -60,6 +60,7 @@ docker exec org node bin/org-server.js backup /data/backup.db
 | `ORG_HOST` | `127.0.0.1` | put a TLS reverse proxy in front; the app refuses plain http unless the server is on the same machine |
 | `ORG_PUBLIC_URL` | `http://localhost:8787` | how people reach it; used in sign-in redirects |
 | `ORG_TRUST_PROXY` | off | `1` behind a proxy that sets `X-Forwarded-Proto` / `X-Forwarded-For` |
+| `ORG_SECRET_KEY` | unset | 32 characters or more. Seals the Timelogbook sign-ins the server keeps, so the app can sync with Timelogbook's MCP. Changing it ends those sign-ins |
 | `ORG_INSECURE_HTTP` | off | `1` lets the server listen off this machine without an https `ORG_PUBLIC_URL`; for a test on a private network only |
 | `ORG_SHELL_COMMAND` | unset | what a shell on the server runs; unset, there are none (see below) |
 | `ORG_SHELL_HOME` | `$HOME` | the folder a shell on the server starts in |

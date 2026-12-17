@@ -26,8 +26,8 @@
 const RETRY_MIN_MS = 2000;
 const RETRY_MAX_MS = 60_000;
 const OFF_RETRY_MS = 5 * 60_000;
-/** Presence is said when it changes, and at least this often, so the server knows the device is still there. */
-const PRESENCE_EVERY_MS = 60_000;
+/** Presence is said when it changes, and at least this often: the server knows the device is still there, and the ALB in front (60 s idle) never closes a quiet connection. */
+const PRESENCE_EVERY_MS = 25_000;
 
 class OrgRelay {
   /**

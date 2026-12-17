@@ -5782,3 +5782,12 @@ body.is-col-resizing { cursor: col-resize; user-select: none; }
 .swatch-custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .files-row .files-hint:has(+ .files-where) { flex: 0 1 auto; }
 .files-row .files-where { flex: 1 1 auto; margin-left: 6px; }
+
+/* How long conversations are kept: the choice, a number when it is custom, and what the last pass did. */
+.retention { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 10px; }
+.retention-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.retention-label { font-size: var(--fs-sm); color: var(--text); }
+.retention .segmented { flex-wrap: wrap; }
+.retention .segmented button { flex: none; padding: 3px 9px; }
+.retention-custom { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-muted); }
+.retention-custom input { width: 80px; padding: 3px 6px; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--r-sm); color: var(--text); }

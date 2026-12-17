@@ -1280,9 +1280,13 @@ declare global {
           recording: number;
           onDisk: number;
           snapshotBytes: number;
+          retention: { ok: boolean; removed?: number; copies?: number; error?: string; at: number; days: number } | null;
+          retentionRunning: boolean;
+          compactOnQuit: boolean;
         }>;
         setCommandOutput(withCommands: boolean): void;
         setRecordDefault(enabled: boolean): void;
+        setRetention(days: number | null): void;
         forgetAllTranscripts(): Promise<{ entries: number; snapshots: number }>;
         rename(sessionId: string, title: string | null): void;
         setResumeCommand(sessionId: string, on: boolean): void;

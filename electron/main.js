@@ -28,7 +28,8 @@ const { buildMenu } = require('./menu');
 const { WorktreeCleanup } = require('./worktree-cleanup');
 const { createOffer } = require('./worktree-offer');
 const { CwdWatcher, worthRemembering } = require('./cwd-watcher');
-const { ContextStore, transcriptPath, locateTranscript, readTurnState } = require('./context-store');
+const { ContextStore, transcriptPath, locateTranscript, readTurnState, snapshotRoot } = require('./context-store');
+const { TranscriptRetention } = require('./transcript-retention');
 const { Housekeeping } = require('./housekeeping');
 const { remoteIsRepo } = require('./review-forge');
 const { HousekeepingStore } = require('./housekeeping-store');
@@ -343,6 +344,8 @@ const windowByPty = new Map();
 let recordByDefault = true;
 let context = null;
 let db = null;
+/** How long conversations are kept, and the pass that keeps to it. */
+let retention = null;
 /**
  * The Code Reviewer extension's engine: reviews, fixes and the automatic sweep.
  *
@@ -3838,6 +3841,7 @@ function registerIpc() {
   ipcMain.on('db:record-default', (_e, enabled) => {
     recordByDefault = enabled;
   });
+  ipcMain.on('db:retention', (_e, days) => retention?.setDays(days));
   ipcMain.handle('db:storage', () => {
     const stats = db.storageStats();
     const file = path.join(app.getPath('userData'), 'smart-terminal.db');
@@ -3849,7 +3853,7 @@ function registerIpc() {
         /* the wal and shm files only exist while the database is open */
       }
     }
-    return { ...stats, onDisk, snapshotBytes: context.diskUsage() };
+    return { ...stats, onDisk, snapshotBytes: context.diskUsage(), retention: retention?.last ?? null, retentionRunning: Boolean(retention?.running), compactOnQuit: Boolean(retention?.compactOnQuit) };
   });
   ipcMain.handle('db:forget-all-transcripts', () => {
     const removed = db.forgetAllTranscripts();
@@ -4058,6 +4062,17 @@ if (isPrimaryInstance) app.whenReady().then(() => {
 
   profiles = new ProfileStore();
   db = new Database();
+  // How long conversations are kept: nothing happens until the settings name a limit.
+  retention = new TranscriptRetention({
+    file: db.file,
+    snapshotRoot: snapshotRoot(),
+    workerFile: path.join(__dirname, 'transcript-retention.js').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`),
+    liveIds: () => [...(context?.tracked?.keys() ?? [])],
+    done: (result) => {
+      if (result.ok) console.log(`[db] retention: ${result.removed} old conversation rows and ${result.copies} saved copies removed`);
+      else console.warn(`[db] retention pass failed: ${result.error}`);
+    },
+  });
   // Anything still marked running belongs to a previous launch that did not get
   // to close cleanly; the rows are closed so their duration is not open-ended.
   const crashed = db.closeStaleSessions();
@@ -5105,6 +5120,17 @@ app.on('will-quit', () => {
   if (!springStopped) springRuns.stopAll({ grace: 0 });
   jsRuns.stopAll();
   buildTasks.stopAll();
+  /*
+   * The database file given back its space, once: after old conversations
+   * went and before incremental vacuum was on. The windows are gone and the
+   * main connection closed by now, so the seconds it takes are seen by nobody.
+   */
+  retention?.stop();
+  try {
+    if (retention?.compactNow()) console.log('[db] compacted after removing old conversations');
+  } catch (error) {
+    console.warn(`[db] compacting failed: ${error?.message ?? error}`);
+  }
 });
 
 /*

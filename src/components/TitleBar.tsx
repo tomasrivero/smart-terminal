@@ -8,10 +8,13 @@ import { CiBell } from './CiNotices';
 import { legible } from '../lib/looks';
 import { sessionLabel } from '../lib/labels';
 import { Popover } from './Popover';
+import { TITLE_BAR_ITEMS } from '../lib/titleBarItems';
 import { openSettingsOn } from './AppearancePanel';
 import type { Session } from '../state/types';
 
 export function TitleBar() {
+  const shown = useStore((s) => s.settings.titleBar);
+  const [itemsMenu, setItemsMenu] = useState<{ x: number; y: number } | null>(null);
   const settings = useStore((s) => s.settings);
   const updateSettings = useStore((s) => s.updateSettings);
   const splitActive = useStore((s) => s.splitActive);
@@ -84,10 +87,11 @@ export function TitleBar() {
         whatever happens to be to its left. It is the one thing here you look at
         rather than press, and the middle is where the eye goes.
       */}
-      <div className="titlebar-centre">
-        {gaugeProfile && <UsageGauge profileId={gaugeProfile.id} />}
+      <div className="titlebar-centre" onContextMenu={(event) => { event.preventDefault(); setItemsMenu({ x: event.clientX, y: event.clientY }); }}>
+        {gaugeProfile && shown.week && <UsageGauge profileId={gaugeProfile.id} />}
         <SystemVitals />
         <PerformanceMonitor />
+        {itemsMenu && <TitleBarItemsMenu at={itemsMenu} onClose={() => setItemsMenu(null)} />}
       </div>
 
       <div className="titlebar-actions">
@@ -263,7 +267,8 @@ function PerformanceMonitor() {
   const goTo = useStore((s) => s.goToSession);
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  if (!usage) return null;
+  const shown = useStore((s) => s.settings.titleBar);
+  if (!usage || !(shown.cpuGraph || shown.cpu || shown.ram)) return null;
   const gb = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)}`;
   const { used, limits, machine, over } = usage;
   const coreTop = Math.max(limits.cores || 0, ...history.map((one) => one.cores), 1);
@@ -285,20 +290,20 @@ function PerformanceMonitor() {
         aria-expanded={open}
         title={`The sessions are using ${used.cores.toFixed(1)} of ${limits.cores || machine.cores} cores and ${gb(used.memoryBytes)} of ${gb(memTop)} GB${limits.cores || limits.memoryBytes ? ' (your limits)' : ''}.\nClick for each session.`}
       >
-        <svg className="perf-spark" width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
+        {shown.cpuGraph && <svg className="perf-spark" width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
           {limits.cores > 0 && (
             <line className="perf-limit" x1="0" x2={W} y1={H - 1 - (limits.cores / coreTop) * (H - 2)} y2={H - 1 - (limits.cores / coreTop) * (H - 2)} />
           )}
           <polyline points={sparkPoints(history.map((one) => one.cores), coreTop, W, H)} />
-        </svg>
-        <span className={`titlebar-vital${over.cores ? ' is-limit' : ''}`}>
+        </svg>}
+        {shown.cpu && <span className={`titlebar-vital${over.cores ? ' is-limit' : ''}`}>
           <small>CPU</small> {used.cores.toFixed(1)}
           <em>/{limits.cores || machine.cores}</em>
-        </span>
-        <span className={`titlebar-vital${over.memory ? ' is-limit' : ''}`}>
+        </span>}
+        {shown.ram && <span className={`titlebar-vital${over.memory ? ' is-limit' : ''}`}>
           <small>RAM</small> {gb(used.memoryBytes)}
           <em>/{gb(memTop).replace(/\.0$/, '')} GB</em>
-        </span>
+        </span>}
       </button>
       {open && (
         <Popover anchorEl={anchor.current} onClose={() => setOpen(false)}>
@@ -362,6 +367,7 @@ function SystemVitals() {
   const open = useStore((s) => s.openHousekeeping);
   const cap = useStore((s) => s.settings.maxRunningClaude);
   // The renderer knows what the main process cannot: which running sessions are on screen and which are set aside.
+  const shown = useStore((s) => s.settings.titleBar);
   const counts = useStore(
     useShallow((s) => {
       const away = new Set([...s.minimized.map((m) => m.sessionId), ...s.minimizedSections.flatMap((m) => m.tabs)]);
@@ -384,6 +390,8 @@ function SystemVitals() {
     }),
   );
   if (!vitals) return null;
+  const anyVital = shown.sessions || shown.mem || shown.swap || shown.disk || shown.load || shown.today;
+  if (!anyVital) return null;
   const gb = (n: number | null) => (n === null ? '—' : n >= 100 * 1024 ** 3 ? `${Math.round(n / 1024 ** 3)} GB` : `${(n / 1024 ** 3).toFixed(1)} GB`);
   const level = (value: number | null, warn: number, bad: number, below = false) => {
     if (value === null) return '';
@@ -405,26 +413,26 @@ function SystemVitals() {
       ].join('\n')}
       aria-label="System vitals"
     >
-      <span
+      {shown.sessions && <span
         className={`titlebar-vital${cap && counts.running > cap ? ' is-attention' : ''}`}
         title={`${counts.running} Claude session${counts.running === 1 ? '' : 's'} running: ${counts.visible} on screen, ${counts.minimized} minimized${counts.paused ? `; ${counts.paused} paused` : ''}${counts.shells ? `; ${counts.shells} shell${counts.shells === 1 ? '' : 's'}` : ''}${cap ? `; cap ${cap}` : ''}\nThey hold ${gb(vitals.sessionsRss)} of memory`}
       >
         <small>SESSIONS</small> {counts.running}
         {counts.minimized ? <em> ({counts.visible} active)</em> : null} · {gb(vitals.sessionsRss)}
-      </span>
-      <span className={`titlebar-vital${level(vitals.memUsedPct, 85, 93)}`}>
+      </span>}
+      {shown.mem && <span className={`titlebar-vital${level(vitals.memUsedPct, 85, 93)}`}>
         <small>MEM</small> {vitals.memUsedPct ?? '—'}%
-      </span>
-      <span className={`titlebar-vital${level(vitals.swapPct, 50, 80)}`}>
+      </span>}
+      {shown.swap && <span className={`titlebar-vital${level(vitals.swapPct, 50, 80)}`}>
         <small>SWAP</small> {vitals.swapPct ?? '—'}%
-      </span>
-      <span className={`titlebar-vital${level(vitals.diskFreePct, 15, 8, true)}`}>
+      </span>}
+      {shown.disk && <span className={`titlebar-vital${level(vitals.diskFreePct, 15, 8, true)}`}>
         <small>DISK</small> {gb(vitals.diskFree)}
-      </span>
-      <span className={`titlebar-vital${level(vitals.load, 1, 2)}`}>
+      </span>}
+      {shown.load && <span className={`titlebar-vital${level(vitals.load, 1, 2)}`}>
         <small>LOAD</small> {vitals.load ?? '—'}
-      </span>
-      {(vitals.todayFreed > 0 || (vitals.todayConsumed ?? 0) > 0) && (
+      </span>}
+      {shown.today && (vitals.todayFreed > 0 || (vitals.todayConsumed ?? 0) > 0) && (
         <span
           className={`titlebar-vital titlebar-today${vitals.todayUsedDelta !== null && vitals.todayUsedDelta < 0 ? ' is-good' : vitals.todayUsedDelta !== null && vitals.todayUsedDelta > 0 ? ' is-warm' : ''}`}
           title={`Today: ${gb(vitals.todayFreed)} freed by housekeeping, ${vitals.todayConsumed === null ? '—' : gb(vitals.todayConsumed)} consumed; used space ${vitals.todayUsedDelta === null ? 'not measured yet' : `${vitals.todayUsedDelta >= 0 ? 'up' : 'down'} ${gb(Math.abs(vitals.todayUsedDelta))}`}${vitals.todayUsedPct !== null ? ` (${vitals.todayUsedPct > 0 ? '+' : ''}${vitals.todayUsedPct}%)` : ''}`}
@@ -434,5 +442,26 @@ function SystemVitals() {
         </span>
       )}
     </button>
+  );
+}
+
+/** Right-click on the title bar's readings: each one on or off, at once. */
+function TitleBarItemsMenu({ at, onClose }: { at: { x: number; y: number }; onClose(): void }) {
+  const shown = useStore((s) => s.settings.titleBar);
+  const updateSettings = useStore((s) => s.updateSettings);
+  return (
+    <Popover anchorPoint={at} menu onClose={onClose}>
+      <div className="popover-header"><span>Show in the title bar</span></div>
+      {TITLE_BAR_ITEMS.map(([key, label, what]) => (
+        <button key={key} className={`menu-item menu-check${shown[key] ? ' is-on' : ''}`} title={what} onClick={() => updateSettings({ titleBar: { ...shown, [key]: !shown[key] } })}>
+          <span>{shown[key] ? <i className="check">✓</i> : <i className="check" style={{ visibility: 'hidden' }}>✓</i>} {label}</span>
+          <kbd>{what}</kbd>
+        </button>
+      ))}
+      <div className="menu-separator" />
+      <button className="menu-item" onClick={() => { updateSettings({ titleBar: Object.fromEntries(TITLE_BAR_ITEMS.map(([key]) => [key, true])) as unknown as import('../state/types').TitleBarItems }); onClose(); }}>
+        <span>Show everything</span>
+      </button>
+    </Popover>
   );
 }

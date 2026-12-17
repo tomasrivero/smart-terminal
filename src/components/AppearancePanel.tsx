@@ -17,6 +17,7 @@ import {
 import { RESOURCE_DEFAULT_SHARE, defaultLimits } from '../lib/housekeeping';
 import type { Settings } from '../state/types';
 import { CodeStyleSection, LanguagesSection } from './CodeStyleSection';
+import { TITLE_BAR_ITEMS } from '../lib/titleBarItems';
 
 /**
  * Monospaced fonts worth offering. Only the ones actually installed are shown —
@@ -184,7 +185,7 @@ function savePending() {
 
 /** What each section changes: what Restore Defaults puts back for it. */
 const SECTION_KEYS: Record<Section, Array<keyof Settings>> = {
-  look: ['theme', 'darkTheme', 'lightTheme', 'accent', 'uiScale', 'corners'],
+  look: ['theme', 'darkTheme', 'lightTheme', 'accent', 'uiScale', 'corners', 'titleBar'],
   terminal: ['fontFamily', 'fontSize', 'editorFontSize', 'cursorBlink', 'cursorStyle', 'terminalFontWeight', 'terminalLetterSpacing', 'terminalLineHeight', 'terminalPalette', 'terminalOverrides', 'terminalFeaturesOff'],
   files: ['fileIcons', 'folderColour', 'folderStyle', 'tree', 'previewScripts'],
   code: ['codeStyle', 'editorFontSize'],
@@ -777,6 +778,18 @@ function LookSection() {
             />
           </label>
         </div>
+      </Group>
+
+      <Group title="Title bar" hint="Which readings it shows. Right-click them in the title bar for the same switches.">
+        {TITLE_BAR_ITEMS.map(([key, label, what]) => (
+          <Toggle
+            key={key}
+            label={label}
+            hint={what.charAt(0).toUpperCase() + what.slice(1) + '.'}
+            checked={settings.titleBar[key]}
+            onChange={(on) => updateSettings({ titleBar: { ...settings.titleBar, [key]: on } })}
+          />
+        ))}
       </Group>
 
       <Group title="Layout">

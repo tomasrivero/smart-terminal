@@ -5,7 +5,6 @@ What has shipped, what is next, and what is waiting on a decision. Kept next to 
 ## Next
 
 - **Performance testing.** Measure startup, memory and CPU, the renderer's frame time, and the cost of the background pollers: Docker, git watchers, the Code Reviewer sweep and the title bar's stats. Then fix what the numbers point at.
-- **Title bar: choose what it shows.** A setting for each item of the top bar: WEEK, SESSIONS, MEM, SWAP, DISK, LOAD, TODAY, the CPU graph and RAM.
 - **Commit view across a project's repositories.** IntelliJ's Commit view groups changes by repository and commits to all of them with one message. The branch widget already updates, fetches and pushes them together; committing is the missing part.
 
 ## Waiting on a decision
@@ -18,7 +17,13 @@ What has shipped, what is next, and what is waiting on a decision. Kept next to 
   - a rate limit that `X-Forwarded-For` bypasses;
   - its overlap with develop's RemoteServer.
 
-## On the branch, not yet released (0.8.87)
+## On the branch, not yet released
+
+- **Title bar: choose what it shows.** Week, Sessions, Memory, Swap, Disk, Load, Today, the CPU graph, CPU and RAM can each be turned off, in Settings → Look or by right-clicking the title bar.
+
+## Shipped
+
+### 0.8.87
 
 - **Services: Kubernetes.**
   - Every kubeconfig context, with its namespace, and the current one marked.
@@ -38,8 +43,6 @@ What has shipped, what is next, and what is waiting on a decision. Kept next to 
   - Each runs with the folder's package manager.
   - The console reads the port and the compile state.
   - Each application has its own configuration.
-
-## Shipped
 
 ### 0.8.86
 - **Project git:** a branch widget for every repository the build names. Update, Fetch, Push and New Branch run across all of them, and branches they share can be checked out together.

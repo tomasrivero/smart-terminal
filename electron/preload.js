@@ -358,6 +358,9 @@ contextBridge.exposeInMainWorld('api', {
     call: (name, args) => ipcRenderer.invoke('rdb:call', { name, args }),
   },
   /** Port Forward: saved forwards, and one stream of "this one changed state". */
+  docker: {
+    call: (name, args) => ipcRenderer.invoke('docker:call', { name, args }),
+  },
   pf: {
     call: (name, args) => ipcRenderer.invoke('pf:call', { name, args }),
     onEvent: (handler) => on('pf:event', handler),

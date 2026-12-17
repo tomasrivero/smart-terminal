@@ -415,6 +415,74 @@
   .kv .v { word-break: break-all; font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; line-height: 1.6; }
   .bean-link { color: #5a8fe8; cursor: pointer; }
   .bean-link:hover { text-decoration: underline; }
+  /* Kubernetes and Docker under the Run Dashboard. */
+  nav .infra { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 4px; }
+  nav .infra-head .run-root { display: inline-flex; }
+  nav .xn { display: flex; align-items: center; gap: 6px; height: 24px; padding-right: 8px; cursor: default; font-size: 12.5px; white-space: nowrap; overflow: hidden; }
+  nav .xn[data-xsel], nav .xn[data-xfoldrow], nav .xn.is-link { cursor: pointer; }
+  nav .xn:hover { background: var(--bg-elevated); }
+  nav .xn.is-selected { background: var(--accent-soft); }
+  nav .xn.is-link .xl { color: var(--text-dim); }
+  nav .xn.is-link:hover .xl { color: #5a8fe8; text-decoration: underline; }
+  nav .xn .caret, nav .xn .caret-gap { width: 18px; height: 18px; flex: none; margin-left: -4px; display: inline-flex; align-items: center; justify-content: center; border-radius: 3px; color: var(--text-dim); transition: transform 0.12s ease; cursor: pointer; }
+  nav .xn .caret:hover { color: var(--text); background: var(--bg-elevated); }
+  nav .xn .caret.is-folded, nav .tree-head .caret.is-folded { transform: rotate(-90deg); }
+  nav .xn .xi { display: inline-flex; flex: none; color: var(--text-dim); }
+  nav .xn .xl { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+  nav .xn .xf { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-faint); font-size: 12px; }
+  nav .xnote { padding: 4px 10px 6px; color: var(--text-faint); font-size: 12px; line-height: 1.5; white-space: normal; }
+  nav .xnote.bad { color: var(--danger); }
+  nav .small-empty { padding: 14px 16px; text-align: left; font-size: 12px; }
+  .cglyph { position: relative; display: inline-flex; color: var(--text-dim); }
+  .sdot { position: absolute; right: -2px; bottom: -1px; width: 6px; height: 6px; border-radius: 50%; border: 1px solid var(--bg-panel); background: var(--text-faint); }
+  .xtable .sdot, .xtitle .sdot { position: static; display: inline-block; vertical-align: middle; border: 0; }
+  .sdot.up { background: #4fa356; } .sdot.busy { background: var(--warn, #d9a441); } .sdot.bad { background: var(--danger); } .sdot.off { background: var(--text-faint); opacity: .6; }
+  .h-ok { color: #4fa356; } .h-bad { color: var(--danger); } .h-busy { color: var(--warn, #d9a441); }
+  .xport { color: #5a8fe8; }
+  .xtag { display: inline-block; padding: 0 5px; border-radius: 999px; border: 1px solid var(--border); font-size: 10.5px; line-height: 15px; color: var(--text-faint); }
+  .xtag.cur { color: #5a8fe8; border-color: color-mix(in srgb, #5a8fe8 45%, var(--border)); }
+  .ev { font-size: 11px; color: var(--warn, #d9a441); width: 14px; text-align: center; }
+  .xspin { width: 10px; height: 10px; border: 1.5px solid var(--border-strong); border-top-color: var(--accent); border-radius: 50%; animation: xspin .8s linear infinite; margin-left: 4px; }
+  @keyframes xspin { to { transform: rotate(360deg); } }
+  /* Their pages. */
+  main:has(> .xbar) { grid-template-rows: auto minmax(0, 1fr); }
+  .xbar { gap: 6px; }
+  /* Actions first, as the Spring Boot console and IntelliJ have them; what it is follows them. */
+  .xbar > .xtitle { order: 1; margin-left: 6px; }
+  .xbar > .faint { order: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .xbar > .spacer { order: 3; }
+  .xbar > .dock-actions { order: 4; }
+  .xtitle { display: inline-flex; align-items: center; gap: 7px; min-width: 0; white-space: nowrap; }
+  .xtitle b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  .xbtn { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border: 1px solid var(--border-strong); border-radius: 5px; background: transparent; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+  .xbtn:hover { background: var(--bg-elevated); }
+  .xbtn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); }
+  .xbtn.is-danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 60%, var(--border)); background: color-mix(in srgb, var(--danger) 12%, transparent); }
+  .ib.is-busy { opacity: .5; }
+  .tabs { display: inline-flex; gap: 2px; margin-left: 6px; }
+  .xtab { height: 24px; padding: 0 10px; border: 0; border-radius: 5px; background: transparent; color: var(--text-dim); font: inherit; font-size: 12px; cursor: pointer; }
+  .xtab.on { color: var(--text); background: var(--accent-soft); }
+  .xpage { padding: 14px 16px; overflow: auto; min-height: 0; }
+  .kv-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; font-size: 12.5px; margin-bottom: 14px; }
+  .kv-grid .k { color: var(--text-faint); }
+  .kv-grid .v { overflow-wrap: anywhere; }
+  .kgroups { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+  .kgroup { padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-panel); }
+  .kgroup-t { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--text-faint); margin-bottom: 7px; }
+  .kchip { margin: 0 5px 5px 0; padding: 2px 9px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+  .kchip:hover { border-color: #326ce5; color: #5a8fe8; }
+  .xhint { margin-top: 14px; font-size: 12px; }
+  .xh { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: var(--text-dim); }
+  .xtable { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .xtable th { text-align: left; font-weight: 500; color: var(--text-faint); padding: 4px 8px; border-bottom: 1px solid var(--border); }
+  .xtable td { padding: 4px 8px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); vertical-align: middle; overflow-wrap: anywhere; }
+  .xtable tr.click { cursor: pointer; }
+  .xtable tr.click:hover td { background: var(--bg-elevated); }
+  .xlogwrap { position: relative; min-height: 0; display: flex; flex-direction: column; flex: 1; }
+  .xfind { position: absolute; top: 6px; right: 18px; z-index: 2; }
+  .xlog { flex: 1; overflow: auto; padding: 38px 12px 10px; font-family: var(--mono, ui-monospace, Menlo, monospace); font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .xl-line.is-err { color: var(--danger); } .xl-line.is-warn { color: var(--warn, #d9a441); }
+  .xl-at { color: var(--text-faint); margin-right: 10px; user-select: none; }
   .center-note { display: flex; align-items: center; justify-content: center; height: 100%; color: var(--text-faint); padding: 30px; text-align: center; line-height: 1.6; }
 </style>
 
@@ -762,6 +830,582 @@
   }
 
   /* ---------------------------------------------------------------------- *
+   * Kubernetes and Docker, under the Run Dashboard — as IntelliJ's Services
+   * window has them.
+   *
+   * Kubernetes is a way in: each context of kubeconfig, its namespace beside
+   * it, and under it the kinds of resource; picking one opens the app's own
+   * Kubernetes tab for that cluster, at that kind — it already does far more
+   * than a tree could. Docker is here whole: what a developer does with it
+   * between runs — compose stacks up and down, a container restarted, its
+   * log read, a shell in it, and the clean-up nobody does often enough.
+   * ---------------------------------------------------------------------- */
+
+  var KUBE_GROUPS = [
+    { id: 'workloads', title: 'Workloads', kinds: [['pods', 'Pods'], ['deployments', 'Deployments'], ['statefulsets', 'Stateful Sets'], ['daemonsets', 'Daemon Sets'], ['jobs', 'Jobs'], ['cronjobs', 'Cron Jobs']] },
+    { id: 'network', title: 'Network', kinds: [['services', 'Services'], ['ingresses', 'Ingresses'], ['endpoints', 'Endpoints'], ['networkpolicies', 'Network Policies']] },
+    { id: 'config', title: 'Configuration', kinds: [['configmaps', 'Config Maps'], ['secrets', 'Secrets'], ['horizontalpodautoscalers', 'Autoscalers'], ['resourcequotas', 'Resource Quotas']] },
+    { id: 'storage', title: 'Storage', kinds: [['persistentvolumeclaims', 'Volume Claims'], ['persistentvolumes', 'Volumes'], ['storageclasses', 'Storage Classes']] },
+    { id: 'cluster', title: 'Cluster', kinds: [['nodes', 'Nodes'], ['namespaces', 'Namespaces']] },
+  ];
+
+  var INFRA_ICONS = {
+    k8s: '<path d="M8 1.6 13.6 4.3l1.4 6-3.9 4.9H4.9L1 10.3l1.4-6z" fill="#326ce5"/><circle cx="8" cy="8.4" r="2.2" fill="none" stroke="#fff" stroke-width="1.1"/><path d="M8 4.4v1.8M8 10.6v1.8M4.4 8.4h1.8M9.8 8.4h1.8" stroke="#fff" stroke-width="1" stroke-linecap="round"/>',
+    docker: '<path d="M1.5 8.2h11.3c.4-1 1.4-1.6 2.2-1.4-.2 1.1-.9 1.7-1.7 1.8-.8 3-3.4 5-6.9 5-3 0-4.9-2-4.9-5.4z" fill="#2496ed"/><path d="M3 6.8h1.7v1.3H3zM4.9 6.8h1.7v1.3H4.9zM6.8 6.8h1.7v1.3H6.8zM4.9 5.2h1.7v1.3H4.9zM6.8 5.2h1.7v1.3H6.8zM8.7 6.8h1.7v1.3H8.7zM6.8 3.6h1.7v1.3H6.8z" fill="#2496ed"/>',
+    compose: '<rect x="2" y="2.5" width="12" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M2 6.2h12M2 9.8h12M6 2.5v11" stroke="currentColor" stroke-width="1.1"/>',
+    box: '<path d="M8 1.8 13.5 4.6v6.8L8 14.2 2.5 11.4V4.6z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M2.5 4.6 8 7.4l5.5-2.8M8 7.4v6.8" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/>',
+    image: '<rect x="2" y="3" width="12" height="3" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="2" y="7" width="12" height="3" rx="1" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".75"/><rect x="2" y="11" width="12" height="2.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".5"/>',
+    network: '<circle cx="8" cy="3.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="3.5" cy="12" r="1.8" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="12.5" cy="12" r="1.8" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M7 5 4.4 10.4M9 5l2.6 5.4M5.3 12h5.4" stroke="currentColor" stroke-width="1.1"/>',
+    volume: '<ellipse cx="8" cy="4" rx="5" ry="1.9" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M3 4v8c0 1 2.2 1.9 5 1.9s5-.9 5-1.9V4" fill="none" stroke="currentColor" stroke-width="1.2"/>',
+    devc: '<path d="M8 1.8 13.5 4.6v6.8L8 14.2 2.5 11.4V4.6z" fill="none" stroke="#5a8fe8" stroke-width="1.2" stroke-linejoin="round"/><path d="m6.4 6.8-1.6 1.6 1.6 1.6M9.6 6.8l1.6 1.6-1.6 1.6" fill="none" stroke="#5a8fe8" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>',
+    group: '<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="9" y="9" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/>',
+    kind: '<circle cx="8" cy="8" r="2.4" fill="currentColor" opacity=".8"/>',
+    shell: '<rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="m4.5 6.5 2 1.8-2 1.8M8 10.5h3.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>',
+    open: '<path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
+    up: '<path d="M8 13V4M4.5 7.5 8 4l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
+    down: '<path d="M8 3v9M4.5 8.5 8 12l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
+    pause: '<path d="M5.5 3.5v9M10.5 3.5v9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+    broom: '<path d="M10.8 2.2 7.6 7.6M5 8.3l5.3 3.1-1.7 2.9c-1.9-.4-4.5-2-5.8-3.4z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
+  };
+
+  function ii(name, size) {
+    var n = size || 15;
+    return '<svg width="' + n + '" height="' + n + '" viewBox="0 0 16 16" aria-hidden="true">' + (INFRA_ICONS[name] || ICONS[name] || '') + '</svg>';
+  }
+
+  var infra = {
+    kube: { contexts: null, current: null, error: null, loading: false, at: 0 },
+    docker: { data: null, error: null, down: false, loading: false, at: 0, lists: {}, listErr: {}, logs: {}, inspect: {}, tab: 'log', filter: '', follow: true, confirm: null, busy: {} },
+    timer: null,
+    logTimer: null,
+  };
+
+  /** Folded unless opened: the infra nodes start closed, like IntelliJ's, so the Run Dashboard stays on top. */
+  function infraOpen(key, byDefault) {
+    var value = state.folded['x:' + key];
+    return value === undefined ? Boolean(byDefault) : !value;
+  }
+  function infraToggle(key, byDefault) {
+    state.folded['x:' + key] = infraOpen(key, byDefault);
+    remember();
+  }
+
+  function caret(key, open, byDefault) {
+    return '<span class="caret' + (open ? '' : ' is-folded') + '" data-xfold="' + esc(key) + '" data-xdef="' + (byDefault ? 1 : 0) + '"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5 6 7.5 9 4.5"/></svg></span>';
+  }
+  function noCaret() { return '<span class="caret-gap"></span>'; }
+
+  /** One row of the infra tree: its depth, a fold if it has children, an icon, a name and what is faint beside it. */
+  function xrow(opts) {
+    var sel = opts.sel && state.selected === opts.sel;
+    return '<div class="xn' + (sel ? ' is-selected' : '') + (opts.cls ? ' ' + opts.cls : '') + '" style="padding-left:' + (10 + opts.depth * 16) + 'px"' +
+      (opts.sel ? ' data-xsel="' + esc(opts.sel) + '"' : '') + (opts.title ? ' title="' + esc(opts.title) + '"' : '') + (opts.attrs || '') + '>' +
+      (opts.fold ? caret(opts.fold, opts.open, opts.byDefault) : noCaret()) +
+      '<span class="xi">' + opts.icon + '</span><span class="xl">' + opts.label + '</span>' +
+      (opts.faint ? '<span class="xf">' + opts.faint + '</span>' : '') + '</div>';
+  }
+
+  function healthWord(h) { return h === 'healthy' ? '<span class="h-ok">healthy</span>' : h === 'unhealthy' ? '<span class="h-bad">unhealthy</span>' : h === 'starting' ? '<span class="h-busy">starting</span>' : ''; }
+
+  function stateDot(c) {
+    var cls = c.state === 'running' ? (c.health === 'unhealthy' ? 'bad' : c.health === 'starting' ? 'busy' : 'up') : c.state === 'paused' ? 'busy' : c.state === 'restarting' ? 'busy' : c.state === 'exited' && /Exited \((?!0\))/.test(c.status || '') ? 'bad' : 'off';
+    return '<i class="sdot ' + cls + '"></i>';
+  }
+
+  function containerRow(c, depth, prefix) {
+    var label = esc(prefix && c.service ? c.service : c.name);
+    var portText = (c.ports || []).slice(0, 2).map(function (p) { return ':' + p.host; }).join(' ');
+    return xrow({ depth: depth, sel: 'dk:c:' + c.id, icon: '<span class="cglyph">' + ii('box', 14) + stateDot(c) + '</span>', label: label,
+      faint: (portText ? '<span class="xport">' + esc(portText) + '</span> ' : '') + (c.health ? healthWord(c.health) : esc(c.state !== 'running' ? c.state : '')) + (c.testcontainers ? ' <span class="xtag">testcontainers</span>' : ''),
+      title: c.name + ' · ' + c.image + ' · ' + c.status });
+  }
+
+  function kubeTree() {
+    var k = infra.kube;
+    var open = infraOpen('k8s', true);
+    var count = k.contexts ? k.contexts.length : 0;
+    var html = '<div class="tree-head is-root infra-head" data-xfold="k8s" data-xdef="1">' + caret('k8s', open, true) + '<span class="run-root">' + ii('k8s', 15) + '</span><span>Kubernetes</span>' + (count && !open ? '<span class="faint fold-count">' + count + '</span>' : '') + '</div>';
+    if (!open) return html;
+    if (k.loading && !k.contexts) return html + '<div class="xnote" style="padding-left:42px">Reading kubeconfig…</div>';
+    if (k.error) return html + '<div class="xnote bad" style="padding-left:42px">' + esc(k.error) + '</div>';
+    if (!count) return html + '<div class="xnote" style="padding-left:42px">No cluster in kubeconfig. <button class="link" data-xact="k8s-add">Add one…</button></div>';
+    k.contexts.forEach(function (ctx) {
+      var key = 'k8s:' + ctx.name;
+      var ctxOpen = infraOpen(key, false);
+      html += xrow({ depth: 1, sel: key, fold: key, open: ctxOpen, icon: ii('k8s', 14), label: esc(ctx.name), faint: '[' + esc(ctx.namespace || 'default') + ']' + (ctx.name === k.current ? ' <span class="xtag cur" title="What a plain kubectl uses">current</span>' : ''), title: ctx.cluster + (ctx.user ? ' · ' + ctx.user : '') });
+      if (!ctxOpen) return;
+      KUBE_GROUPS.forEach(function (g) {
+        var gkey = key + ':' + g.id;
+        var gOpen = infraOpen(gkey, false);
+        html += xrow({ depth: 2, fold: gkey, open: gOpen, icon: ii('group', 13), label: esc(g.title), attrs: ' data-xfoldrow="' + esc(gkey) + '"' });
+        if (gOpen) g.kinds.forEach(function (kind) {
+          html += xrow({ depth: 3, icon: ii('kind', 10), label: esc(kind[1]), cls: 'is-link', attrs: ' data-kopen="' + esc(ctx.name) + '" data-kind="' + kind[0] + '"', title: 'Open ' + kind[1] + ' of ' + ctx.name + ' in its Kubernetes tab' });
+        });
+      });
+      html += xrow({ depth: 2, icon: '<span class="ev">⚡</span>', label: 'Events', cls: 'is-link', attrs: ' data-kopen="' + esc(ctx.name) + '" data-kind="events"', title: 'What the cluster said lately' });
+    });
+    return html;
+  }
+
+  function dockerTree() {
+    var d = infra.docker;
+    var open = infraOpen('docker', true);
+    var html = '<div class="tree-head is-root infra-head" data-xfold="docker" data-xdef="1">' + caret('docker', open, true) + '<span class="run-root">' + ii('docker', 15) + '</span><span>Docker</span>' + (d.loading ? '<span class="xspin"></span>' : '') + '</div>';
+    if (!open) return html;
+    if (d.down) return html + '<div class="xnote" style="padding-left:42px">' + esc(d.error || 'Docker is not running.') + ' <button class="link" data-xact="dk-refresh">Try again</button></div>';
+    if (d.error && !d.data) return html + '<div class="xnote bad" style="padding-left:42px">' + esc(d.error) + '</div>';
+    if (!d.data) return html + '<div class="xnote" style="padding-left:42px">Asking Docker…</div>';
+    var data = d.data;
+    var byId = {};
+    data.containers.forEach(function (c) { byId[c.id] = c; });
+    data.projects.forEach(function (p) {
+      var key = 'dk:p:' + p.name;
+      var pOpen = infraOpen(key, false);
+      var up = p.running > 0;
+      html += xrow({ depth: 1, sel: key, fold: p.total ? key : null, open: pOpen, icon: '<span class="cglyph">' + ii('compose', 14) + '<i class="sdot ' + (up ? (p.health === 'unhealthy' ? 'bad' : 'up') : 'off') + '"></i></span>', label: 'Docker-compose: ' + esc(p.name),
+        faint: p.health ? healthWord(p.health) : up ? esc(p.running + '/' + p.total + ' up') : esc(p.total ? 'stopped' : 'no containers'), title: (p.configFiles || []).join('\n') || p.name });
+      if (pOpen) p.containers.forEach(function (id) { if (byId[id]) html += containerRow(byId[id], 2, true); });
+    });
+    var dev = data.containers.filter(function (c) { return c.devcontainer; });
+    var devKey = 'dk:dev';
+    var devOpen = infraOpen(devKey, false);
+    html += xrow({ depth: 1, fold: dev.length ? devKey : null, open: devOpen, icon: ii('devc', 14), label: 'Dev Containers', faint: dev.length ? String(dev.length) : '', attrs: ' data-xfoldrow="' + devKey + '"' });
+    if (devOpen) dev.forEach(function (c) { html += containerRow(c, 2); });
+    var plain = data.containers.filter(function (c) { return !c.project && !c.devcontainer; });
+    var cKey = 'dk:containers';
+    var cOpen = infraOpen(cKey, false);
+    html += xrow({ depth: 1, sel: 'dk:g:containers', fold: plain.length ? cKey : null, open: cOpen, icon: ii('box', 14), label: 'Containers', faint: plain.length + (plain.some(function (c) { return c.state === 'running'; }) ? ' · ' + plain.filter(function (c) { return c.state === 'running'; }).length + ' running' : '') });
+    if (cOpen) plain.forEach(function (c) { html += containerRow(c, 2); });
+    [['images', 'Images', 'image'], ['networks', 'Networks', 'network'], ['volumes', 'Volumes', 'volume']].forEach(function (g) {
+      html += xrow({ depth: 1, sel: 'dk:g:' + g[0], icon: ii(g[2], 14), label: g[1], faint: data.counts[g[0]] === null ? '' : String(data.counts[g[0]]) });
+    });
+    return html;
+  }
+
+  function infraTree() {
+    return '<div class="infra">' + kubeTree() + dockerTree() + '</div>';
+  }
+
+  /* --- reading ------------------------------------------------------------ */
+
+  function loadKube(fresh) {
+    var k = infra.kube;
+    k.loading = true;
+    return call('kube.contexts', fresh ? { fresh: true } : {}).then(function (answer) {
+      k.contexts = (answer && answer.contexts) || [];
+      k.current = (answer && answer.current) || null;
+      k.error = null;
+    }).catch(function (error) {
+      k.error = String(error.message || error);
+    }).then(function () {
+      k.loading = false;
+      k.at = Date.now();
+      drawNav();
+    });
+  }
+
+  function loadDocker() {
+    var d = infra.docker;
+    if (d.loading) return Promise.resolve();
+    d.loading = true;
+    return call('docker.overview').then(function (answer) {
+      d.data = answer;
+      d.error = null;
+      d.down = false;
+    }).catch(function (error) {
+      var text = String(error.message || error);
+      d.error = text;
+      d.down = /not running|not installed|Cannot connect/.test(text);
+    }).then(function () {
+      d.loading = false;
+      d.at = Date.now();
+      drawNav();
+      if (isInfra(state.selected)) drawInfraMainSoft();
+    });
+  }
+
+  function loadList(what) {
+    var d = infra.docker;
+    var verb = { images: 'docker.images', networks: 'docker.networks', volumes: 'docker.volumes' }[what];
+    if (!verb) return Promise.resolve();
+    return call(verb).then(function (answer) {
+      d.lists[what] = answer[what] || [];
+      d.listErr[what] = null;
+    }).catch(function (error) {
+      d.listErr[what] = String(error.message || error);
+    }).then(function () { if (state.selected === 'dk:g:' + what) drawInfraMain(); });
+  }
+
+  /** While the window is in front and Docker's node is open: its state every few seconds, and the shown log every two. */
+  function infraTick() {
+    clearInterval(infra.timer);
+    infra.timer = setInterval(function () {
+      if (!state.showing || !infraOpen('docker', true)) return;
+      loadDocker();
+    }, 5000);
+  }
+
+  function isInfra(sel) { return typeof sel === 'string' && (sel.indexOf('dk:') === 0 || sel.indexOf('k8s:') === 0); }
+
+  /* --- the right side ------------------------------------------------------ */
+
+  function containerById(id) {
+    var data = infra.docker.data;
+    if (!data) return null;
+    for (var i = 0; i < data.containers.length; i += 1) if (data.containers[i].id === id) return data.containers[i];
+    return null;
+  }
+
+  function xbtn(act, name, title, cls, extra) {
+    var busy = infra.docker.busy[act + (extra ? ':' + extra : '')];
+    return '<button class="ib' + (cls ? ' ' + cls : '') + (busy ? ' is-busy' : '') + '" data-xact="' + act + '"' + (extra ? ' data-xarg="' + esc(extra) + '"' : '') + ' title="' + esc(title) + '"' + (busy ? ' disabled' : '') + '>' + ii(name, 16) + '</button>';
+  }
+
+  /** A button that asks once more before it does something that cannot be taken back. */
+  function confirmBtn(act, arg, label, title) {
+    var asking = infra.docker.confirm === act + ':' + (arg || '');
+    return '<button class="xbtn' + (asking ? ' is-danger' : '') + '" data-xact="' + act + '"' + (arg ? ' data-xarg="' + esc(arg) + '"' : '') + ' title="' + esc(title) + '">' + (asking ? 'Sure? ' + esc(label) : esc(label)) + '</button>';
+  }
+
+  function drawInfraMainSoft() {
+    // A refresh does not rebuild a log being read, or a field being typed in.
+    var sel = state.selected;
+    if (sel && sel.indexOf('dk:c:') === 0 && infra.docker.tab === 'log' && $('xlog')) { drawContainerHead(); return; }
+    if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#main input')) return;
+    drawInfraMain();
+  }
+
+  function drawInfraMain() {
+    var main = $('main');
+    var sel = state.selected;
+    $('body').classList.remove('is-empty');
+    main.classList.remove('is-empty');
+    clearInterval(infra.logTimer);
+    if (sel.indexOf('k8s:') === 0) { drawKubeContext(sel.slice(4)); return; }
+    if (sel.indexOf('dk:p:') === 0) { drawProject(sel.slice(5)); return; }
+    if (sel.indexOf('dk:c:') === 0) { drawContainer(sel.slice(5)); return; }
+    if (sel.indexOf('dk:g:') === 0) { drawDockerList(sel.slice(5)); return; }
+    main.innerHTML = '<div class="center-note">Pick something on the left.</div>';
+    addDock();
+  }
+
+  function drawKubeContext(name) {
+    var main = $('main');
+    var ctx = (infra.kube.contexts || []).filter(function (c) { return c.name === name; })[0];
+    if (!ctx) { main.innerHTML = '<div class="center-note">That context is no longer in kubeconfig.</div>'; addDock(); return; }
+    var kinds = KUBE_GROUPS.map(function (g) {
+      return '<div class="kgroup"><div class="kgroup-t">' + esc(g.title) + '</div>' + g.kinds.map(function (k) {
+        return '<button class="kchip" data-kopen="' + esc(ctx.name) + '" data-kind="' + k[0] + '">' + esc(k[1]) + '</button>';
+      }).join('') + '</div>';
+    }).join('');
+    main.innerHTML = '<div class="bar xbar"><span class="xtitle">' + ii('k8s', 15) + '<b>' + esc(ctx.name) + '</b></span><span class="spacer"></span>' +
+      '<button class="xbtn primary" data-kopen="' + esc(ctx.name) + '" data-kind="">' + ii('open', 13) + ' Open cluster</button>' +
+      '<button class="xbtn" data-xact="k8s-term" data-xarg="' + esc(ctx.name) + '" title="A terminal where kubectl talks to this context">' + ii('shell', 13) + ' Terminal</button>' +
+      '</div>' +
+      '<div class="xpage"><div class="kv-grid">' +
+      '<span class="k">Cluster</span><span class="v mono">' + esc(ctx.cluster || '—') + '</span>' +
+      '<span class="k">User</span><span class="v mono">' + esc(ctx.user || '—') + '</span>' +
+      '<span class="k">Namespace</span><span class="v mono">' + esc(ctx.namespace || 'default') + '</span>' +
+      '<span class="k">kubectl</span><span class="v">' + (ctx.name === infra.kube.current ? 'the current context: a plain <code>kubectl</code> uses it' : 'not the current context: this app always names it, so nothing else changes') + '</span>' +
+      '</div><div class="kgroups">' + kinds + '</div>' +
+      '<p class="faint xhint">Each opens this cluster\'s own Kubernetes tab at that kind: its lists, logs, shells, port forwards, edits and the map are all there.</p></div>';
+    addDock();
+  }
+
+  function drawProject(name) {
+    var main = $('main');
+    var data = infra.docker.data;
+    var p = data && data.projects.filter(function (one) { return one.name === name; })[0];
+    if (!p) { main.innerHTML = '<div class="center-note">' + (data ? 'That compose project is gone.' : 'Asking Docker…') + '</div>'; addDock(); return; }
+    var mine = p.containers.map(containerById).filter(Boolean);
+    var up = p.running > 0;
+    var files = p.configFiles || [];
+    main.innerHTML = '<div class="bar xbar"><span class="xtitle">' + ii('compose', 15) + '<b>' + esc(p.name) + '</b>' + (p.health ? ' ' + healthWord(p.health) : '') + '</span>' +
+      '<span class="faint">' + esc(p.running + ' of ' + p.total + ' running') + '</span><span class="spacer"></span>' +
+      xbtn('dk-compose', 'rerun', files.length ? 'Up: create and start what is missing (docker compose up -d)' : 'Up needs the compose file, which Docker no longer names', 'go', 'up') +
+      (up ? xbtn('dk-compose', 'stop', 'Stop every container of the project', 'stop', 'stop') : xbtn('dk-compose', 'run', 'Start its containers again', 'go', 'start')) +
+      xbtn('dk-compose', 'refresh', 'Restart every container', '', 'restart') +
+      xbtn('dk-compose', 'down', 'Pull the images again', '', 'pull') +
+      '<span class="sep"></span>' + confirmBtn('dk-down', p.name, 'Down', 'Stop and remove the containers and networks (volumes stay)') +
+      '</div>' +
+      '<div class="xpage">' +
+      (files.length ? '<div class="kv-grid"><span class="k">Compose file' + (files.length > 1 ? 's' : '') + '</span><span class="v mono">' + files.map(esc).join('<br>') + '</span></div>' : '') +
+      '<table class="xtable"><tr><th>Service</th><th>State</th><th>Ports</th><th>Image</th></tr>' +
+      mine.map(function (c) {
+        return '<tr class="click" data-xsel="dk:c:' + esc(c.id) + '"><td>' + stateDot(c) + ' ' + esc(c.service || c.name) + '</td><td>' + esc(c.status) + '</td><td>' + portLinks(c) + '</td><td class="mono faint">' + esc(c.image) + '</td></tr>';
+      }).join('') + '</table>' +
+      (!mine.length ? '<p class="faint">No containers: Up creates them.</p>' : '') + '</div>';
+    addDock();
+  }
+
+  function portLinks(c) {
+    return (c.ports || []).map(function (p) {
+      return '<button class="link mono" data-xact="dk-open-port" data-xarg="' + p.host + '" title="Open http://localhost:' + p.host + ' in the browser">' + p.host + '→' + p.container + '</button>';
+    }).join(' ');
+  }
+
+  function drawContainerHead() {
+    var id = state.selected.slice(5);
+    var c = containerById(id);
+    var head = $('xhead');
+    if (!head || !c) return;
+    var running = c.state === 'running';
+    head.innerHTML = '<span class="xtitle"><span class="cglyph">' + ii('box', 15) + stateDot(c) + '</span><b>' + esc(c.name) + '</b>' + (c.health ? ' ' + healthWord(c.health) : '') + '</span>' +
+      '<span class="faint" title="' + esc(c.image) + '">' + esc(c.status) + '</span><span class="spacer"></span>' +
+      (running ? xbtn('dk-c', 'stop', 'Stop', 'stop', 'stop') : xbtn('dk-c', 'run', 'Start', 'go', 'start')) +
+      xbtn('dk-c', 'rerun', 'Restart', '', 'restart') +
+      (c.state === 'paused' ? xbtn('dk-c', 'run', 'Unpause', '', 'unpause') : running ? xbtn('dk-c', 'pause', 'Pause', '', 'pause') : '') +
+      '<span class="sep"></span>' +
+      (running ? xbtn('dk-shell', 'shell', 'Open a shell in it, in a terminal (docker exec)', '') : '') +
+      ((c.ports || [])[0] ? xbtn('dk-open-port', 'open', 'Open http://localhost:' + c.ports[0].host + ' in the browser', '', String(c.ports[0].host)) : '') +
+      '<span class="sep"></span>' + confirmBtn('dk-rm', c.id, 'Remove', 'Remove the container (forced if it runs)') +
+      '<span class="tabs"><button class="xtab' + (infra.docker.tab === 'log' ? ' on' : '') + '" data-xtab="log">Log</button><button class="xtab' + (infra.docker.tab === 'details' ? ' on' : '') + '" data-xtab="details">Details</button></span>' +
+      '';
+  }
+
+  function drawContainer(id) {
+    var main = $('main');
+    var c = containerById(id);
+    if (!c) { main.innerHTML = '<div class="center-note">' + (infra.docker.data ? 'That container is gone.' : 'Asking Docker…') + '</div>'; addDock(); return; }
+    var d = infra.docker;
+    main.innerHTML = '<div class="bar xbar" id="xhead"></div>' +
+      (d.tab === 'log'
+        ? '<div class="xlogwrap"><div class="find xfind"><input id="xfilter" placeholder="Filter the log" value="' + esc(d.filter) + '"></div><div class="xlog" id="xlog"></div></div>'
+        : '<div class="xpage" id="xdetails"><div class="faint">Reading…</div></div>');
+    drawContainerHead();
+    addDock();
+    if (d.tab === 'log') {
+      drawLog(id);
+      readLog(id);
+      infra.logTimer = setInterval(function () {
+        var now = containerById(id);
+        if (state.showing && state.selected === 'dk:c:' + id && now && now.state === 'running') readLog(id);
+      }, 2000);
+      var input = $('xfilter');
+      input.addEventListener('input', function () { d.filter = input.value; drawLog(id); });
+      $('xlog').addEventListener('scroll', function () {
+        var el = $('xlog');
+        d.follow = el.scrollHeight - el.scrollTop - el.clientHeight < 30;
+      });
+    } else {
+      call('docker.inspect', { id: id }).then(function (answer) {
+        d.inspect[id] = answer.container;
+        if (state.selected === 'dk:c:' + id && d.tab === 'details') drawDetails(id);
+      }).catch(function (error) {
+        var box = $('xdetails');
+        if (box) box.innerHTML = '<div class="bad">' + esc(error.message || error) + '</div>';
+      });
+    }
+  }
+
+  function readLog(id) {
+    var d = infra.docker;
+    return call('docker.logs', { id: id, tail: 800 }).then(function (answer) {
+      d.logs[id] = answer.lines || [];
+      if (state.selected === 'dk:c:' + id && d.tab === 'log') drawLog(id);
+    }).catch(function (error) {
+      d.logs[id] = [{ at: '', text: '[docker] ' + (error.message || error) }];
+      drawLog(id);
+    });
+  }
+
+  /** A docker timestamp (UTC, nanoseconds) as this computer's time of day. */
+  function localTime(at) {
+    var t = Date.parse(String(at || '').replace(/(\.\d{3})\d*/, '$1'));
+    if (isNaN(t)) return '';
+    var d = new Date(t);
+    var two = function (n) { return (n < 10 ? '0' : '') + n; };
+    return two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds());
+  }
+
+  function drawLog(id) {
+    var el = $('xlog');
+    if (!el) return;
+    var d = infra.docker;
+    var lines = d.logs[id];
+    if (!lines) { el.innerHTML = '<div class="faint">Reading the log…</div>'; return; }
+    var q = d.filter.trim().toLowerCase();
+    var shown = q ? lines.filter(function (l) { return l.text.toLowerCase().indexOf(q) >= 0; }) : lines;
+    el.innerHTML = shown.length ? shown.map(function (l) {
+      var tone = /\b(ERROR|FATAL|Exception|panic)\b/.test(l.text) ? ' is-err' : /\bWARN(ING)?\b/.test(l.text) ? ' is-warn' : '';
+      return '<div class="xl-line' + tone + '"><span class="xl-at" title="' + esc(l.at || '') + '">' + esc(localTime(l.at)) + '</span>' + ansiToHtml(l.text) + '</div>';
+    }).join('') : '<div class="faint">' + (q ? 'No line has that.' : 'Nothing in the log yet.') + '</div>';
+    if (d.follow) el.scrollTop = el.scrollHeight;
+  }
+
+  function drawDetails(id) {
+    var box = $('xdetails');
+    var c = infra.docker.inspect[id];
+    if (!box || !c) return;
+    var kv = function (k, v) { return '<span class="k">' + esc(k) + '</span><span class="v">' + v + '</span>'; };
+    box.innerHTML = '<div class="kv-grid">' +
+      kv('Image', '<span class="mono">' + esc(c.image) + '</span>') +
+      kv('Command', '<span class="mono">' + esc(c.command || '—') + '</span>') +
+      kv('State', esc(c.state) + (c.exitCode ? ' · exit ' + c.exitCode : '') + (c.health ? ' · ' + esc(c.health) : '')) +
+      kv('Started', esc(c.started ? new Date(Date.parse(String(c.started).replace(/(\.\d{3})\d*/, '$1'))).toLocaleString() : '—')) +
+      kv('Restarts', esc(String(c.restarts)) + (c.restartPolicy ? ' · policy ' + esc(c.restartPolicy) : '')) +
+      kv('Ports', c.ports.length ? c.ports.map(function (p) { return '<span class="mono">' + esc(p.host) + ' → ' + esc(p.container) + '</span>'; }).join('<br>') : '—') +
+      kv('Networks', esc(c.networks.join(', ') || '—')) +
+      '</div>' +
+      '<h4 class="xh">Environment</h4><table class="xtable">' + c.env.map(function (e) { return '<tr><td class="mono">' + esc(e.key) + '</td><td class="mono">' + (e.secret ? '<span class="faint">hidden — its name says it is a secret</span>' : esc(e.value)) + '</td></tr>'; }).join('') + '</table>' +
+      '<h4 class="xh">Mounts</h4>' + (c.mounts.length ? '<table class="xtable"><tr><th>Type</th><th>Source</th><th>In the container</th><th></th></tr>' + c.mounts.map(function (m) { return '<tr><td>' + esc(m.type) + '</td><td class="mono">' + esc(m.source) + '</td><td class="mono">' + esc(m.target) + '</td><td>' + (m.rw ? '' : 'read-only') + '</td></tr>'; }).join('') + '</table>' : '<p class="faint">None.</p>');
+  }
+
+  function drawDockerList(what) {
+    var main = $('main');
+    var d = infra.docker;
+    var title = { images: 'Images', networks: 'Networks', volumes: 'Volumes', containers: 'Containers' }[what];
+    var list = what === 'containers' ? ((d.data && d.data.containers) || []).filter(function (c) { return !c.project && !c.devcontainer; }) : d.lists[what];
+    if (what !== 'containers' && !list && !d.listErr[what]) loadList(what);
+    var unused = list ? list.filter(function (one) { return what === 'images' ? !one.used : what === 'volumes' ? !one.used : what === 'networks' ? !one.builtIn && !one.project : one.state !== 'running'; }) : [];
+    var pruneWords = { images: 'Remove dangling images', volumes: 'Remove unused volumes', networks: 'Remove unused networks', containers: 'Remove stopped containers' }[what];
+    var head = '<div class="bar xbar"><span class="xtitle">' + ii(what === 'containers' ? 'box' : what === 'images' ? 'image' : what === 'networks' ? 'network' : 'volume', 15) + '<b>' + title + '</b></span>' +
+      (list ? '<span class="faint">' + list.length + (unused.length ? ' · ' + unused.length + (what === 'containers' ? ' stopped' : ' unused') : '') + '</span>' : '') + '<span class="spacer"></span>' +
+      xbtn('dk-list-refresh', 'refresh', 'Read them again', '', what) + '<span class="sep"></span>' +
+      confirmBtn('dk-prune', what, pruneWords, pruneWords + ': nothing in use is touched') + '</div>';
+    var body;
+    if (d.listErr[what]) body = '<div class="bad">' + esc(d.listErr[what]) + '</div>';
+    else if (!list) body = '<div class="faint">Reading…</div>';
+    else if (!list.length) body = '<p class="faint">None.</p>';
+    else if (what === 'images') body = '<table class="xtable"><tr><th>Repository</th><th>Tag</th><th>Size</th><th>Created</th><th></th></tr>' + list.map(function (i) {
+      return '<tr><td class="mono">' + esc(i.repository) + (i.used ? '' : ' <span class="xtag">unused</span>') + '</td><td class="mono">' + esc(i.tag) + '</td><td>' + esc(i.size) + '</td><td class="faint">' + esc(i.created) + '</td><td>' + confirmBtn('dk-rmi', i.id, 'Remove', 'docker rmi ' + i.id) + '</td></tr>';
+    }).join('') + '</table>';
+    else if (what === 'volumes') body = '<table class="xtable"><tr><th>Name</th><th>Project</th><th>Driver</th><th></th></tr>' + list.map(function (v) {
+      return '<tr><td class="mono" title="' + esc(v.name) + '">' + esc(v.anonymous ? v.name.slice(0, 12) + '…' : v.name) + (v.used ? '' : ' <span class="xtag">unused</span>') + (v.anonymous ? ' <span class="xtag">anonymous</span>' : '') + '</td><td>' + esc(v.project || '') + '</td><td>' + esc(v.driver) + '</td><td>' + (v.used ? '' : confirmBtn('dk-rmv', v.name, 'Remove', 'Remove the volume and what is in it')) + '</td></tr>';
+    }).join('') + '</table>';
+    else if (what === 'networks') body = '<table class="xtable"><tr><th>Name</th><th>Project</th><th>Driver</th><th></th></tr>' + list.map(function (n) {
+      return '<tr><td class="mono">' + esc(n.name) + '</td><td>' + esc(n.project || '') + '</td><td>' + esc(n.driver) + '</td><td>' + (n.builtIn ? '<span class="faint">built in</span>' : confirmBtn('dk-rmn', n.id, 'Remove', 'Remove the network')) + '</td></tr>';
+    }).join('') + '</table>';
+    else body = '<table class="xtable"><tr><th>Name</th><th>State</th><th>Ports</th><th>Image</th></tr>' + list.map(function (c) {
+      return '<tr class="click" data-xsel="dk:c:' + esc(c.id) + '"><td>' + stateDot(c) + ' ' + esc(c.name) + (c.testcontainers ? ' <span class="xtag">testcontainers</span>' : '') + '</td><td>' + esc(c.status) + '</td><td>' + portLinks(c) + '</td><td class="mono faint">' + esc(c.image) + '</td></tr>';
+    }).join('') + '</table>';
+    main.innerHTML = head + '<div class="xpage">' + body + '</div>';
+    addDock();
+  }
+
+  /* --- doing ---------------------------------------------------------------- */
+
+  /** A click inside the infra tree or its pages; true when it was one of theirs. */
+  function infraClick(event) {
+    var t = event.target;
+    var fold = t.closest('[data-xfold]');
+    if (fold && (fold.classList.contains('caret') || fold.classList.contains('infra-head'))) {
+      infraToggle(fold.getAttribute('data-xfold'), fold.getAttribute('data-xdef') === '1');
+      if (fold.getAttribute('data-xfold') === 'docker' && infraOpen('docker', true) && !infra.docker.data) loadDocker();
+      drawNav();
+      return true;
+    }
+    var foldRow = t.closest('[data-xfoldrow]');
+    if (foldRow) {
+      infraToggle(foldRow.getAttribute('data-xfoldrow'), false);
+      drawNav();
+      return true;
+    }
+    var kopen = t.closest('[data-kopen]');
+    if (kopen) {
+      host.emit('openClusterAt', { context: kopen.getAttribute('data-kopen'), kind: kopen.getAttribute('data-kind') || null });
+      return true;
+    }
+    var sel = t.closest('[data-xsel]');
+    if (sel && !t.closest('button')) {
+      state.selected = sel.getAttribute('data-xsel');
+      infra.docker.confirm = null;
+      infra.docker.follow = true;
+      remember();
+      drawNav();
+      drawInfraMain();
+      return true;
+    }
+    var tab = t.closest('[data-xtab]');
+    if (tab) {
+      infra.docker.tab = tab.getAttribute('data-xtab');
+      drawInfraMain();
+      return true;
+    }
+    var act = t.closest('[data-xact]');
+    if (act) {
+      infraAct(act.getAttribute('data-xact'), act.getAttribute('data-xarg'));
+      return true;
+    }
+    return false;
+  }
+
+  /** Anything that cannot be taken back asks once: the second click within a few seconds does it. */
+  function confirmed(key) {
+    var d = infra.docker;
+    if (d.confirm === key) { d.confirm = null; return true; }
+    d.confirm = key;
+    clearTimeout(d.confirmTimer);
+    d.confirmTimer = setTimeout(function () { if (d.confirm === key) { d.confirm = null; drawInfraMain(); } }, 4000);
+    drawInfraMain();
+    return false;
+  }
+
+  function busy(key, promise, done) {
+    var d = infra.docker;
+    d.busy[key] = true;
+    drawInfraMainSoft();
+    return promise.then(function (answer) {
+      if (done) say(typeof done === 'function' ? done(answer) : done);
+    }).catch(function (error) {
+      say(String(error.message || error), true);
+    }).then(function () {
+      delete d.busy[key];
+      return loadDocker();
+    });
+  }
+
+  function infraAct(act, arg) {
+    var sel = state.selected || '';
+    var d = infra.docker;
+    if (act === 'dk-refresh') { loadDocker(); return; }
+    if (act === 'k8s-add') { call('kube.addCluster', {}).catch(function (error) { say(error.message, true); }); return; }
+    if (act === 'k8s-term') { call('kube.terminal', { context: arg }).catch(function (error) { say(error.message, true); }); return; }
+    if (act === 'dk-open-port') { host.emit('openLocal', { port: Number(arg), path: '/', scheme: 'http' }); return; }
+    if (act === 'dk-list-refresh') { d.lists[arg] = null; if (arg === 'containers') loadDocker(); else loadList(arg); drawInfraMain(); return; }
+    if (act === 'dk-c') {
+      var id = sel.slice(5);
+      var c = containerById(id);
+      busy('dk-c:' + arg, call('docker.containerAction', { id: id, action: arg }), (arg === 'start' ? 'Started ' : arg === 'stop' ? 'Stopped ' : arg === 'restart' ? 'Restarted ' : arg === 'pause' ? 'Paused ' : 'Resumed ') + (c ? c.name : 'the container'));
+      return;
+    }
+    if (act === 'dk-rm') {
+      if (!confirmed('dk-rm:' + arg)) return;
+      var gone = containerById(arg);
+      state.selected = '__dash__';
+      busy('dk-rm', call('docker.containerAction', { id: arg, action: 'remove' }), 'Removed ' + (gone ? gone.name : 'the container')).then(draw);
+      return;
+    }
+    if (act === 'dk-shell') {
+      var cc = containerById(sel.slice(5));
+      call('docker.shell', { id: sel.slice(5), name: cc ? cc.name : '' }).catch(function (error) { say(error.message, true); });
+      return;
+    }
+    if (act === 'dk-compose' || act === 'dk-down') {
+      var name = act === 'dk-down' ? arg : sel.slice(5);
+      var action = act === 'dk-down' ? 'down' : arg;
+      if (act === 'dk-down' && !confirmed('dk-down:' + arg)) return;
+      var project = d.data && d.data.projects.filter(function (p) { return p.name === name; })[0];
+      var words = { up: 'is up', stop: 'stopped', start: 'started', restart: 'restarted', down: 'is down', pull: 'pulled its images' }[action];
+      busy('dk-compose:' + action, call('docker.composeAction', { project: name, action: action, configFiles: project ? project.configFiles : [] }), name + ' ' + words);
+      return;
+    }
+    if (act === 'dk-prune') {
+      if (!confirmed('dk-prune:' + arg)) return;
+      busy('dk-prune', call('docker.prune', { what: arg }), function (answer) { return 'Done' + (answer && answer.reclaimed ? ': ' + answer.reclaimed + ' freed' : ''); }).then(function () { d.lists[arg] = null; if (arg !== 'containers') loadList(arg); });
+      return;
+    }
+    var removers = { 'dk-rmi': ['docker.removeImage', 'id', 'images'], 'dk-rmv': ['docker.removeVolume', 'name', 'volumes'], 'dk-rmn': ['docker.removeNetwork', 'id', 'networks'] };
+    if (removers[act]) {
+      if (!confirmed(act + ':' + arg)) return;
+      var r = removers[act];
+      var args = {};
+      args[r[1]] = arg;
+      busy(act, call(r[0], args), 'Removed').then(function () { d.lists[r[2]] = null; loadList(r[2]); });
+    }
+  }
+
+  /* ---------------------------------------------------------------------- *
    * Drawing.
    * ---------------------------------------------------------------------- */
 
@@ -810,12 +1454,10 @@
 
   function drawNav() {
     var nav = $('nav');
-    if (state.loading && !state.apps.length) { nav.innerHTML = navBar(false) + '<div class="empty">Looking for Spring Boot applications…</div>'; return; }
-    if (state.error) { nav.innerHTML = navBar(false) + '<div class="empty">' + esc(state.error) + '</div>'; return; }
+    if (state.loading && !state.apps.length) { nav.innerHTML = navBar(false) + '<div class="empty small-empty">Looking for Spring Boot applications…</div>' + infraTree(); return; }
+    if (state.error) { nav.innerHTML = navBar(false) + '<div class="empty small-empty">' + esc(state.error) + '</div>' + infraTree(); return; }
     if (!state.apps.length) {
-      nav.innerHTML = navBar(false) + '<div class="empty">No Spring Boot application under this folder.<br><br>' +
-        'One is a Maven or Gradle module with the Spring Boot plugin, or with a class annotated ' +
-        '<code>@SpringBootApplication</code>.</div>';
+      nav.innerHTML = navBar(false) + '<div class="empty small-empty">No Spring Boot application under this folder.</div>' + infraTree();
       return;
     }
     var listed = listedApps();
@@ -853,7 +1495,7 @@
         '<span class="port' + (run && cls === 'up' ? '' : ' off') + '">' + esc(port.replace(/ (\w+)\/$/, '/ $1')) + '</span></span>' +
         '<button class="ib rm" data-rm="' + esc(app.dir) + '" title="Remove from Services">' + icon('close', 12) + '</button></div>';
     }
-    nav.innerHTML = html;
+    nav.innerHTML = html + infraTree();
   }
 
   /** Applications by the project they belong to, so a multi-module reactor reads as one thing. */
@@ -911,7 +1553,9 @@
 
   function drawMain() {
     var main = $('main');
-    var nothing = !state.apps.length;
+    if (isInfra(state.selected)) { drawInfraMain(); return; }
+    // The window is never empty while Kubernetes or Docker have something to show beside an empty Spring Boot.
+    var nothing = !state.apps.length && !((infra.kube.contexts || []).length || infra.docker.data);
     $('body').classList.toggle('is-empty', nothing);
     main.classList.toggle('is-empty', nothing);
     if (nothing) { drawEmpty(); return; }
@@ -2209,6 +2853,10 @@
    * ---------------------------------------------------------------------- */
 
   function load() {
+    // Kubernetes' contexts and Docker's state beside the applications: read with them, Docker kept fresh after.
+    loadKube(true);
+    if (infraOpen('docker', true)) loadDocker();
+    infraTick();
     // An edit still waiting to be saved goes first, or the answer would overwrite it.
     if (state.saveTimer) {
       clearTimeout(state.saveTimer);
@@ -2246,7 +2894,7 @@
         state.apps.push({ id: runs[r].appId, dir: runs[r].appId, name: runs[r].appName, tool: runs[r].tool, reactor: runs[r].appId, module: '', modulePath: '', profiles: [], byProfile: {}, port: runs[r].port, actuator: runs[r].actuator, javaVersion: '', orphan: true });
       }
       if (results[0].truncated) say('Some modules were too large to read to the end; an application in them may be missing. Refresh to look again.', true);
-      if (!state.selected || !appById(state.selected)) {
+      if ((!state.selected || !appById(state.selected)) && !isInfra(state.selected)) {
         state.selected = state.apps.length ? preferredApp().dir : null;
       }
       state.loading = false;
@@ -2292,7 +2940,13 @@
     }
   }
 
+  // Kubernetes and Docker pages on the right: their buttons, rows and tabs.
+  $('main').addEventListener('click', function (event) {
+    if (isInfra(state.selected)) infraClick(event);
+  });
+
   $('nav').addEventListener('click', function (event) {
+    if (event.target.closest('.infra') && infraClick(event)) return;
     var button = event.target.closest('button');
     if (button && button.id === 'add') { state.adding = !state.adding; drawNav(); return; }
     if (button && button.id === 'navRunAll') { runChecked(false); return; }

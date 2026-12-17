@@ -11525,6 +11525,16 @@
 
   host.on('theme', function () { /* the app rebuilds the frame; nothing to do here */ });
 
+  /*
+   * Asked from elsewhere to show one kind of resource — Services' Kubernetes
+   * node, "Pods" under a cluster — while this tab is already open.
+   */
+  host.on('navigate', function (place) {
+    if (!place || !place.view || place.view.type !== 'kind' || typeof place.view.name !== 'string') return;
+    if (!LABELS[place.view.name]) return;
+    show({ type: 'kind', name: place.view.name });
+  });
+
   host.on('context', function (payload) {
     // The app says which cluster this tab is for. Without one — opened from
     // Extensions rather than from the sidebar — kubeconfig's own current

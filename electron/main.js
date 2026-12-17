@@ -74,6 +74,7 @@ const {
 } = require('./files');
 const langFiles = require('./lang-files');
 const { projectRepos } = require('./project-repos');
+const docker = require('./docker');
 const git = require('./git');
 const { searchInTree, replaceInFiles } = require('./file-search');
 const { removeWorktrees, cwdsInTranscript } = require('./session-worktrees');
@@ -3210,6 +3211,36 @@ function registerIpc() {
   });
 
   /** Port Forward: saved forwards the app keeps running. The same one door. */
+  /*
+   * Docker, for the Services window: compose projects, containers, images,
+   * networks and volumes, through the docker CLI. One table of verbs; a name
+   * not in it does not run.
+   */
+  const DOCKER = {
+    overview: () => docker.overview(),
+    images: () => docker.images(),
+    networks: () => docker.networks(),
+    volumes: () => docker.volumes(),
+    inspect: (args) => docker.inspect(args),
+    logs: (args) => docker.logs(args),
+    containerAction: (args) => docker.containerAction(args),
+    composeAction: (args) => docker.composeAction(args),
+    removeImage: (args) => docker.removeImage(args),
+    removeVolume: (args) => docker.removeVolume(args),
+    removeNetwork: (args) => docker.removeNetwork(args),
+    prune: (args) => docker.prune(args),
+    shellCommand: (args) => docker.shellCommand(args),
+  };
+  ipcMain.handle('docker:call', async (_e, { name, args } = {}) => {
+    const handler = DOCKER[name];
+    if (!handler) return { ok: false, error: `No such Docker action: ${name}` };
+    try {
+      return await handler(args ?? {});
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error) };
+    }
+  });
+
   ipcMain.handle('pf:call', async (_e, { name, args } = {}) => {
     if (!pfService) return { ok: false, error: 'Port Forward is not running.' };
     return pfService.call(String(name ?? ''), args ?? {});

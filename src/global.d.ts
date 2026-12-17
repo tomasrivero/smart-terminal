@@ -1428,6 +1428,10 @@ declare global {
         call(name: string, args?: unknown): Promise<{ ok?: boolean; error?: string; [key: string]: unknown }>;
       };
       /** Port Forward: saved forwards the app keeps running, and their changes of state. */
+      /** Docker, through its CLI: compose projects, containers, images, networks, volumes. */
+      docker: {
+        call(name: string, args?: unknown): Promise<{ ok?: boolean; error?: string; [key: string]: unknown }>;
+      };
       pf: {
         call(name: string, args?: unknown): Promise<{ ok?: boolean; error?: string; [key: string]: unknown }>;
         onEvent(handler: (event: { type: string; [key: string]: unknown }) => void): () => void;

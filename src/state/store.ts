@@ -614,6 +614,8 @@ interface State {
   probeClusters(again?: boolean): Promise<void>;
   /** Open the Kubernetes panel on one cluster, or bring its tab forward. */
   openCluster(context: string): void;
+  /** One cluster's tab, at one kind of resource — pods, services, configmaps — as Services' Kubernetes node asks. */
+  openClusterAt(context: string, kind: string | null): void;
   /** The cluster panel from its button: the one already open, or kubeconfig's own cluster in a new tab. */
   launchClusters(): void;
   /**
@@ -4060,6 +4062,22 @@ export const useStore = create<State>((set, get) => ({
     const view = get().extensions.panels.find((panel) => panel.needs === 'kubernetes');
     if (!view) return;
     get().openExtensionView(view.id, context);
+  },
+
+  openClusterAt(context, kind) {
+    const view = get().extensions.panels.find((panel) => panel.needs === 'kubernetes');
+    if (!view) return;
+    get().openExtensionView(view.id, context);
+    if (!kind) return;
+    const panel = Object.values(get().panels).find((one) => one.kind === 'extension' && one.viewId === view.id && one.root === context);
+    if (!panel) return;
+    // Said twice, like Jenkins': a running panel hears `navigate`, one still loading reads it from where it was.
+    const place = { view: { type: 'kind', name: kind } };
+    const was = whereEachPanelWas.get(panel.id);
+    const resume = { ...(was && typeof was === 'object' ? (was as Record<string, unknown>) : {}), ...place, selected: null };
+    whereEachPanelWas.set(panel.id, resume);
+    get().rememberPanel(panel.id, resume);
+    set({ extensionNav: { panelId: panel.id, place: place as unknown as JenkinsPlace, seq: Date.now() } });
   },
 
   launchClusters() {

@@ -66,7 +66,7 @@ function cleanSession(s) {
   };
 }
 
-function createRelay({ store, live = null, enabled, webUser, sameOrigin, now = Date.now, log = () => {} }) {
+function createRelay({ store, live = null, enabled, webUser, sameOrigin, accepted = () => true, now = Date.now, log = () => {} }) {
   /** token id → { id, userId, label, conn, sessions, since } */
   const devices = new Map();
   /** ch → { ch, userId, deviceId, browser, title, at } */
@@ -101,6 +101,8 @@ function createRelay({ store, live = null, enabled, webUser, sameOrigin, now = D
         greeting = true;
         Promise.resolve(store.resolveToken(m.token, 'device')).then((who) => {
           if (!who) return conn.close(4001, 'This device is not signed in, or was signed out.');
+          // Presence is part of what is collected: not before the notice is accepted.
+          if (!accepted(who.user)) return conn.close(4005, 'Accept the notice first.');
           clearTimeout(timer);
           const old = devices.get(who.token.id);
           if (old) old.conn.close(4000, 'Connected again.');

@@ -103,6 +103,8 @@ class Store {
     if (!userColumns.has('team')) this.db.exec("ALTER TABLE users ADD COLUMN team TEXT NOT NULL DEFAULT ''");
     // The teams a person leads, as a JSON list of team names: a lead sees and looks after those teams' people.
     if (!userColumns.has('leads')) this.db.exec("ALTER TABLE users ADD COLUMN leads TEXT NOT NULL DEFAULT '[]'");
+    // The version of the first-time notice the person accepted.
+    if (!userColumns.has('notice_version')) this.db.exec('ALTER TABLE users ADD COLUMN notice_version INTEGER NOT NULL DEFAULT 0');
     this.now = now;
   }
 
@@ -131,6 +133,7 @@ class Store {
     return this.user(id);
   }
   setPassword(userId, passHash) { this.run('UPDATE users SET pass_hash = ? WHERE id = ?', passHash, userId); }
+  setNotice(userId, version) { this.run('UPDATE users SET notice_version = ? WHERE id = ?', version, userId); }
   updateUser(userId, { name, role, team, leads }) {
     if (leads !== undefined) this.run('UPDATE users SET leads = ? WHERE id = ?', JSON.stringify(leads), userId);
     if (team !== undefined) this.run('UPDATE users SET team = ? WHERE id = ?', String(team).trim().slice(0, 60), userId);

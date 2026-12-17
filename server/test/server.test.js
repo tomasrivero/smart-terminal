@@ -79,7 +79,15 @@ async function boot(idp, options = {}) {
   await ready;
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
-  const call = async (method, url, { body, token, cookie, headers = {} } = {}) => {
+  const call = async (method, url, options = {}) => {
+    const r = await rawCall(method, url, options);
+    // Every app that signs in here accepts the notice, as a person would, unless a test says otherwise.
+    if (!options.keepNotice && method === 'POST' && ['/api/app/login', '/api/app/exchange'].includes(url) && r.json?.token) {
+      await rawCall('POST', '/api/app/notice', { token: r.json.token, body: { version: r.json.policy.noticeVersion } });
+    }
+    return r;
+  };
+  const rawCall = async (method, url, { body, token, cookie, headers = {} } = {}) => {
     const res = await realFetch(base + url, {
       method,
       redirect: 'manual',
@@ -1073,4 +1081,43 @@ test('a Timelogbook provider needs the client Timelogbook registered for this co
     assert.equal(r.status, 400);
     assert.match(r.json.error, /smart-terminal-/);
   } finally { await s.close(); }
+});
+
+test('nothing about a person\'s work is taken in before they accept the notice, and collecting more asks again', async () => {
+  const s = await boot();
+  const open = [];
+  try {
+    const admin = await s.webLogin();
+    const ana = await s.call('POST', '/api/admin/users', { cookie: admin, body: { email: 'ana@acme.com', role: 'member' } });
+    const login = await s.call('POST', '/api/app/login', { keepNotice: true, body: { email: 'ana@acme.com', password: ana.json.password, device: 'Mac' } });
+    const token = login.json.token;
+    assert.equal(login.json.policy.noticeVersion, 1);
+
+    const early = await s.call('POST', '/api/app/report', { token, body: { appVersion: '0.9', sessions: [], accounts: [] } });
+    assert.equal(early.status, 428);
+    const d = socket(`ws://127.0.0.1:${s.server.address().port}/api/app/relay`);
+    open.push(d);
+    await d.ready;
+    d.send({ t: 'hello', token });
+    assert.equal((await d.closed).code, 4005, 'no presence either');
+
+    assert.equal((await s.call('POST', '/api/app/notice', { token, body: { version: 7 } })).status, 409, 'only the notice as it stands');
+    assert.equal((await s.call('POST', '/api/app/notice', { token, body: { version: 1 } })).status, 200);
+    assert.equal((await s.call('POST', '/api/app/report', { token, body: { appVersion: '0.9', sessions: [], accounts: [] } })).status, 200);
+    const log = (await s.call('GET', '/api/admin/audit', { cookie: admin })).json.entries;
+    assert.ok(log.some((e) => e.action === 'notice.accepted' && e.target === 'Mac' && /version 1/.test(e.detail)));
+
+    // Full paths are collected from now on: a new notice, and reports wait until it is accepted.
+    await s.call('PUT', '/api/admin/settings', { cookie: admin, body: { sharePaths: true } });
+    const later = await s.call('POST', '/api/app/report', { token, body: { appVersion: '0.9', sessions: [], accounts: [] } });
+    assert.equal(later.status, 428);
+    assert.equal(later.json.policy.noticeVersion, 2);
+    // Collecting less does not ask again.
+    await s.call('PUT', '/api/admin/settings', { cookie: admin, body: { shareTitles: false } });
+    assert.equal(s.store.setting('org').noticeVersion, 2);
+  } finally {
+    for (const o of open) try { o.ws.close(); } catch {}
+    s.server.closeAllConnections?.();
+    await s.close();
+  }
 });

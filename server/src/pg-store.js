@@ -134,6 +134,7 @@ class PgStore {
     return this.user(id);
   }
   async setPassword(userId, passHash) { await this.run('UPDATE users SET pass_hash = ? WHERE id = ?', passHash, userId); }
+  async setNotice(userId, version) { await this.run('UPDATE users SET notice_version = ? WHERE id = ?', version, userId); }
   async updateUser(userId, { name, role, team, leads }) {
     if (leads !== undefined) await this.run('UPDATE users SET leads = ? WHERE id = ?', JSON.stringify(leads), userId);
     if (team !== undefined) await this.run('UPDATE users SET team = ? WHERE id = ?', String(team).trim().slice(0, 60), userId);

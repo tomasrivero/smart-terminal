@@ -63,12 +63,56 @@ class OrgService {
     }
   }
 
+  /**
+   * Whether the person has to read and accept what is collected before anything
+   * is sent. The server numbers its notice; a server without one asks nothing.
+   */
+  noticeNeeded() {
+    const version = this.state.policy?.noticeVersion;
+    if (!this.state.token || version == null) return false;
+    return (Number(this.state.noticeAccepted?.[this.state.user?.id ?? '']) || 0) < Number(version);
+  }
+
+  /** What the notice says, from what this company collects. */
+  noticeItems() {
+    const p = this.state.policy ?? {};
+    return [
+      `Which sessions you have open: whether each is Claude or a terminal, its folder and repository, its branch and the tickets it names${p.shareTitles === false ? '' : ', and its title'}.`,
+      'How long your sessions are doing something, counted by repository and by ticket.',
+      'Whether you are at your computer: working in Smart Terminal, in another app, idle or away. Never which app.',
+      `How much of your Claude session and week is used${p.sharePlans === false ? '' : ', and the plan'}.`,
+      ...(p.sharePaths ? ['The full path of each folder.'] : []),
+      'Never: what is in your files, what you type, your conversations with Claude, or anything in a folder you mark as never shared.',
+      'You can pause sharing at any time from here.',
+    ];
+  }
+
+  /** The person read the notice and accepted it: the server keeps that, then reporting starts. */
+  async acceptNotice() {
+    const token = this.token();
+    if (!token) throw new Error('Sign in first.');
+    const version = Number(this.state.policy?.noticeVersion) || 1;
+    let answer;
+    try {
+      answer = await this.call('POST', '/api/app/notice', { token, body: { version } });
+    } catch (error) {
+      // The company changed it meanwhile: the new one is shown.
+      if (error.status === 409 && error.data?.policy) this.save({ policy: error.data.policy });
+      throw error;
+    }
+    this.save({ noticeAccepted: { ...(this.state.noticeAccepted ?? {}), [this.state.user?.id ?? '']: version }, policy: answer.policy ?? this.state.policy });
+    this.start();
+    void this.sendNow();
+    return { ok: true, ...this.overview() };
+  }
+
   /** For the panel. Never the token. */
   overview() {
     const s = this.state;
     return {
       server: s.server ?? '',
       signedIn: Boolean(s.token && s.user),
+      notice: this.noticeNeeded() ? { version: Number(s.policy.noticeVersion), items: this.noticeItems() } : null,
       user: s.user ?? null,
       policy: s.policy ?? null,
       paused: Boolean(s.paused),
@@ -111,6 +155,7 @@ class OrgService {
     if (!res.ok) {
       const error = new Error(data.error || `The server answered ${res.status}`);
       error.status = res.status;
+      error.data = data;
       throw error;
     }
     return data;
@@ -254,7 +299,8 @@ class OrgService {
   syncRelay() {
     if (!this.relay) return;
     const token = this.state.token ? this.token() : null;
-    if (token) {
+    // Presence is part of what is collected: nothing goes out before the notice is accepted.
+    if (token && !this.noticeNeeded()) {
       this.relay.start(this.serverUrl(), token);
       this.relay.refresh?.();
     } else this.relay.stop();
@@ -272,7 +318,7 @@ class OrgService {
   start() {
     this.stop();
     this.syncRelay();
-    if (!this.token()) return;
+    if (!this.token() || this.noticeNeeded()) return;
     const tick = async () => {
       await this.sendNow();
       this.timer = setTimeout(tick, this.everyMs());
@@ -301,7 +347,7 @@ class OrgService {
   /** Build the report from what the app knows, and send it. */
   async sendNow() {
     const token = this.token();
-    if (!token || this.sending) return;
+    if (!token || this.sending || this.noticeNeeded()) return;
     this.sending = true;
     try {
       const policy = this.state.policy ?? { ticketPattern: '', sharePaths: false };
@@ -318,7 +364,11 @@ class OrgService {
       const answer = await this.call('POST', '/api/app/report', { token, body: report });
       this.save({ lastReport: report, lastSentAt: this.now(), lastError: null, policy: answer.policy ?? policy });
     } catch (error) {
-      if (error.status === 401) {
+      if (error.status === 428) {
+        // The company collects more now, or this person never accepted here: ask before sending anything.
+        this.stop();
+        this.save({ policy: error.data?.policy ?? this.state.policy, lastError: null });
+      } else if (error.status === 401) {
         // Signed out by the company, or the account was disabled: stop, and say so.
         this.stop();
         this.save({ token: null, lastError: 'The company server signed this device out. Sign in again to keep sharing.' });

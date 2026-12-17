@@ -426,3 +426,35 @@ test('the connection says how present the person is, and offers sessions only wh
   relay.refresh();
   relay.stop();
 });
+
+test('nothing is sent before the person accepts the notice; accepting is told to the server, then reporting starts', async () => {
+  const policy = { orgName: 'Acme', reportEveryMinutes: 2, ticketPattern: PATTERN, sharePaths: true, shareTitles: false, noticeVersion: 3 };
+  const { s, calls } = service({ answers: {
+    '/api/app/login': { status: 200, body: { ok: true, token: 'tok-1', user: { id: 'u1', email: 'ana@acme.com' }, policy } },
+    '/api/app/notice': { status: 200, body: { ok: true, policy } },
+    '/api/app/report': { status: 200, body: { ok: true, policy } },
+  } });
+  const out = await s.loginWithPassword({ server: 'https://org.acme.com', email: 'ana@acme.com', password: 'pw' });
+  assert.equal(out.notice.version, 3);
+  assert.ok(out.notice.items.some((i) => /full path/.test(i)), 'it says what this company collects');
+  assert.ok(!out.notice.items.some((i) => /its title/.test(i)), 'and not what it does not');
+  await s.sendNow();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(!calls.some((c) => c.url.endsWith('/api/app/report')), 'nothing went');
+
+  const accepted = await s.acceptNotice();
+  s.stop();
+  assert.equal(accepted.notice, null);
+  assert.deepEqual(JSON.parse(calls.find((c) => c.url.endsWith('/api/app/notice')).init.body), { version: 3 });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(calls.some((c) => c.url.endsWith('/api/app/report')));
+});
+
+test('when the company starts collecting more, the server says so and the app asks again before sending', async () => {
+  const { s } = service({ answers: { '/api/app/report': { status: 428, body: { ok: false, error: 'Accept the notice first.', policy: { reportEveryMinutes: 2, noticeVersion: 2 } } } } });
+  s.save({ server: 'https://org.acme.com', token: 'enc:t', user: { id: 'u1', email: 'a@acme.com' }, policy: { reportEveryMinutes: 2, noticeVersion: 1 }, noticeAccepted: { u1: 1 } });
+  assert.equal(s.overview().notice, null);
+  await s.sendNow();
+  assert.equal(s.overview().notice.version, 2);
+  assert.equal(s.overview().lastError, null);
+});

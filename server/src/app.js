@@ -56,6 +56,11 @@ const DEFAULTS = {
   /** Session titles and Claude plan names: on unless the company turns them off. Tickets in titles are found either way. */
   shareTitles: true,
   sharePlans: true,
+  /**
+   * The first-time notice: what is collected, accepted once per version. It goes up on its own
+   * whenever the company starts collecting more, so people are asked again.
+   */
+  noticeVersion: 1,
   /** People may open their own sessions from the browser, when their app allows it too. */
   webTerminal: true,
   /** Who may start a shell on this server: 'off', 'admins' or 'everyone'. Needs ORG_SHELL_COMMAND too. */
@@ -124,12 +129,14 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
   /** What a device is told to do: never a secret. */
   const policy = () => {
     const s = settings();
-    return { orgName: s.orgName, reportEveryMinutes: s.reportEveryMinutes, ticketPattern: s.ticketPattern, sharePaths: s.sharePaths, shareTitles: s.shareTitles !== false, sharePlans: s.sharePlans !== false, ticketUrl: s.ticketUrl, webTerminal: s.webTerminal !== false };
+    return { orgName: s.orgName, reportEveryMinutes: s.reportEveryMinutes, ticketPattern: s.ticketPattern, sharePaths: s.sharePaths, shareTitles: s.shareTitles !== false, sharePlans: s.sharePlans !== false, noticeVersion: Number(s.noticeVersion) || 1, ticketUrl: s.ticketUrl, webTerminal: s.webTerminal !== false };
   };
   const publicProviders = () => settings().providers.filter((p) => p.enabled !== false && p.clientId)
     .map((p) => ({ id: p.id, label: p.label || (p.type === 'microsoft' ? 'Microsoft' : p.type === 'google' ? 'Google' : p.type === 'timelogbook' ? 'Timelogbook' : 'Single sign-on'), type: p.type }));
   const provider = (id) => settings().providers.find((p) => p.id === id && p.enabled !== false && p.clientId) ?? null;
-  const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, team: u.team ?? '', leads: leadsOf(u), disabled: Boolean(u.disabled_at), hasPassword: Boolean(u.pass_hash) });
+  const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, team: u.team ?? '', leads: leadsOf(u), disabled: Boolean(u.disabled_at), hasPassword: Boolean(u.pass_hash), noticeAccepted: Number(u.notice_version) || 0 });
+  /** Whether this person accepted the notice as it stands now. */
+  const accepted = (u) => (Number(u.notice_version) || 0) >= (Number(settings().noticeVersion) || 1);
 
   /** Retention, applied when the server starts and once a day after. */
   async function applyRetention() {
@@ -200,6 +207,7 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
   const relay = createRelay({
     store,
     live,
+    accepted: (u) => accepted(u),
     enabled: () => settings().webTerminal !== false,
     webUser,
     // A browser always says where a WebSocket comes from; one from another site is refused.
@@ -565,8 +573,20 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
       const { user } = await needDevice(req);
       return send(res, 200, { ok: true, user: publicUser(user), policy: policy() });
     }
+    if (method === 'POST' && p === '/api/app/notice') {
+      // The person read what is collected and said yes, from this device: kept in the log, with the version.
+      const { user, token } = await needDevice(req);
+      const body = await readJson(req);
+      const current = Number(settings().noticeVersion) || 1;
+      if (Number(body.version) !== current) return send(res, 409, { ok: false, error: 'The notice changed. Read it again.', policy: policy() });
+      await store.setNotice(user.id, current);
+      await store.log(user.id, 'notice.accepted', token.label || 'a device', `version ${current}`);
+      return send(res, 200, { ok: true, policy: policy() });
+    }
     if (method === 'POST' && p === '/api/app/report') {
       const { user, token } = await needDevice(req);
+      // Nothing about their work is taken in before they accepted what is collected.
+      if (!accepted(user)) return send(res, 428, { ok: false, error: 'Accept the notice first.', policy: policy() });
       const { report, error } = readReport(await readJson(req));
       if (error) throw new HttpError(400, error);
       const previous = (await store.snapshots()).find((s) => s.token_id === token.id);
@@ -859,6 +879,10 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
       if (body.sharePaths !== undefined) next.sharePaths = body.sharePaths === true;
       if (body.shareTitles !== undefined) next.shareTitles = body.shareTitles === true;
       if (body.sharePlans !== undefined) next.sharePlans = body.sharePlans === true;
+      // Collecting more than before is a new notice: everyone is asked again before anything more is taken in.
+      const on = (k, s) => (k === 'sharePaths' ? s[k] === true : s[k] !== false);
+      const collectsMore = ['sharePaths', 'shareTitles', 'sharePlans', 'webTerminal'].some((k) => !on(k, current) && on(k, next));
+      if (collectsMore) next.noticeVersion = (Number(current.noticeVersion) || 1) + 1;
       if (body.webTerminal !== undefined) next.webTerminal = body.webTerminal === true;
       if (body.serverShells !== undefined) {
         if (!['off', 'admins', 'everyone'].includes(body.serverShells)) throw new HttpError(400, 'Shells on the server are off, for administrators, or for everyone.');

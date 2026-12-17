@@ -697,6 +697,7 @@ const ORG_VERBS = {
   openWeb: (s, args) => s.openWeb(String(args.page ?? 'mine')),
   logout: (s) => s.logout(),
   pause: (s, args) => s.setPaused(args.paused !== false),
+  acceptNotice: (s) => s.acceptNotice(),
   allowWeb: (s, args) => s.setAllowWeb(args.allow === true),
   disconnectWeb: (s, args) => {
     orgRelay?.disconnect(args.ch ? String(args.ch) : null);

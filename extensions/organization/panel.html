@@ -98,8 +98,21 @@
       '<p class="dim">Never the contents of a file, a conversation or a command. Full folder paths only if your company turns that on. You can pause it whenever you like, and name folders that are never shared; the company sees only that it is paused, or how many sessions are private.</p></div>';
   }
 
+  /** Before anything is sent: what this company collects, said once per version, and a yes or a sign-out. */
+  function drawNotice() {
+    var o = state.overview;
+    var p = o.policy || {};
+    return '<div class="card"><h1>Before ' + esc(p.orgName || 'your company') + ' sees anything</h1>' +
+      '<p class="dim">' + esc(o.user ? o.user.email : '') + ' · ' + esc(o.server) + '</p>' +
+      '<p>While you are signed in, Smart Terminal tells your company:</p><ul>' +
+      o.notice.items.map(function (item) { return '<li>' + esc(item) + '</li>'; }).join('') + '</ul>' +
+      '<p class="faint small">Only you, your team\'s leads and your company\'s administrators see it. Saying yes is kept in the company\'s log, with this version of the notice.</p>' +
+      '<div class="row"><button class="btn primary" data-act="acceptNotice">I understand, start sharing</button><button class="btn" data-act="logout">Not now, sign out</button></div></div>';
+  }
+
   function drawSignedIn() {
     var o = state.overview;
+    if (o.notice) return drawNotice();
     var p = o.policy || {};
     var status = o.paused ? '<span class="dot paused"></span> Sharing paused'
       : o.lastError ? '<span class="dot bad"></span> <span class="bad">' + esc(o.lastError) + '</span>'
@@ -229,6 +242,7 @@
     else if (what === 'sso') { state.waiting = true; act(call('loginProvider', { server: state.server, provider: b.getAttribute('data-id') })); }
     else if (what === 'cancel') call('cancelSignIn');
     else if (what === 'pause') act(call('pause', { paused: !state.overview.paused }));
+    else if (what === 'acceptNotice') act(call('acceptNotice'));
     else if (what === 'send') act(call('sendNow'));
     else if (what === 'addPrivate') act(call('addPrivateFolder'));
     else if (what === 'allowWeb') act(call('allowWeb', { allow: b.getAttribute('data-allow') === '1' }));

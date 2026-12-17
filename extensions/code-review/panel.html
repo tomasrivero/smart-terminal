@@ -2711,7 +2711,8 @@
         html += '<tr class="repo-group"><td colspan="6"><span class="repo-group-name">' + esc(row.repoName) + '</span> <span class="count">' + count + '</span>' +
           ' <button class="link" data-act="open-prs" data-repo="' + esc(row.repoId) + '" style="font-size:0.917rem;margin-left:6px">all its pull requests</button>' +
           ' <button class="link" data-act="pick-repo" data-repo="' + esc(row.repoId) + '" style="font-size:0.917rem;margin-left:6px" title="Tick every open one of this repository shown here">choose these</button>' +
-          (order ? ' <span class="order-line" title="Some of these have to go in before others: found in the clone, not declared. Hover a row\'s &quot;after&quot; chip for why.">Suggested merge order: ' + order.map(function (id) { return '#' + id; }).join(' → ') + '</span>' : '') +
+          (order ? ' <span class="order-line" title="Some of these have to go in before others: found in the clone, not declared. Hover a row\'s &quot;after&quot; chip for why.">Suggested merge order: ' + order.map(function (id) { return '#' + id; }).join(' → ') + '</span>' +
+            ' <button class="link" data-act="merge-sequence" data-repo="' + esc(row.repoId) + '" data-ids="' + order.join(',') + '" style="font-size:0.917rem;margin-left:6px" title="Choose them all and see the merge, in this order, before anything happens">merge in this order…</button>' : '') +
           '</td></tr>';
       }
       var pr = row.pr;
@@ -3046,6 +3047,9 @@
    * those did not merge in the same pass.
    */
   function mergePlan(picked) {
+    var known = knownRows();
+    var chosen = {};
+    picked.forEach(function (one) { chosen[prKeyOf(one.repoId, one.prId)] = true; });
     var byRepo = {};
     var repos = [];
     picked.forEach(function (one) {
@@ -3055,19 +3059,48 @@
     var plan = [];
     repos.forEach(function (repoId) {
       var list = byRepo[repoId];
-      var order = suggestedOrder(list.map(function (one) { return one.row; }).filter(Boolean)) || [];
+      /*
+       * The order is the repository's whole sequence — the one in its header —
+       * and not one worked out from the ticked rows alone: tick #13, #14 and #15
+       * of "#12 → #13 → #14 → #15" and #13 still has to wait for #12.
+       */
+      var all = Object.keys(known).map(function (key) { return known[key]; }).filter(function (row) { return row.repoId === repoId; });
+      var order = suggestedOrder(all) || [];
       list.sort(function (a, b) {
         var ia = order.indexOf(a.prId), ib = order.indexOf(b.prId);
         if (ia >= 0 && ib >= 0) return ia - ib;
+        if (ia >= 0) return -1;
+        if (ib >= 0) return 1;
         return a.prId - b.prId;
       });
+      var leftOut = {};
+      var going = {};
       list.forEach(function (one) {
         var row = one.row;
         var after = ((row && row.after) || []).map(function (x) { return x.prId; });
+        // Changes the same lines as these: foreseen clashes, and an "after" that is a clash rather than a branch cut from another.
+        var clashes = ((row && row.foreseen) || []).map(function (x) { return x.prId; })
+          .concat(((row && row.after) || []).filter(function (x) { return x.why !== 'built'; }).map(function (x) { return x.prId; }))
+          .filter(function (id, i, all) { return all.indexOf(id) === i; });
+        // What it waits for that is still open and not in this pass: merging it now would go out of order.
+        var missing = after.filter(function (id) {
+          var before = known[prKeyOf(repoId, id)];
+          return before && before.pr.state === 'OPEN' && !chosen[prKeyOf(repoId, id)];
+        });
+        // Or something it waits for is in this pass but left out itself.
+        var blockedBy = after.filter(function (id) { return leftOut[id]; });
+        // Merged a moment before in this same pass, touching the same lines: the two together were never built.
+        var clashedBefore = clashes.filter(function (id) { return going[id]; });
         var why = !row ? null
           : row.pr.state !== 'OPEN' ? 'not open'
-          : row.mergeBlocker || null;
-        plan.push({ repoId: one.repoId, prId: one.prId, after: after, row: row, why: why });
+          : row.mergeBlocker ? row.mergeBlocker
+          : missing.length ? 'goes after #' + missing.join(', #') + ', which is not chosen'
+          : blockedBy.length ? 'goes after #' + blockedBy.join(', #') + ', which is left out'
+          : clashedBefore.length ? 'changes the same lines as #' + clashedBefore.join(', #') + ', merged just before it: update it from its target once that is in, and merge it when its build passes'
+          : null;
+        if (why) leftOut[one.prId] = true;
+        else going[one.prId] = true;
+        plan.push({ repoId: one.repoId, prId: one.prId, after: after, clashes: clashes, row: row, why: why, missing: missing });
       });
     });
     return plan;
@@ -3129,13 +3162,15 @@
       if (state.batchConfirm === 'merge') {
         var plan = mergePlan(picked);
         var going = plan.filter(function (one) { return !one.why; });
-        html += '<div class="batch-confirm"><div class="batch-confirm-title">Merge in this order — one at a time, each into the target as the one before left it. One that waits for another that does not merge is skipped.</div><ol class="batch-plan">' +
+        html += '<div class="batch-confirm"><div class="batch-confirm-title">Merge in this order, one at a time. Before each, it is checked again that it still merges cleanly into the target as the one before left it; one that conflicts by then, or waits for one that did not merge, is not merged.</div><ol class="batch-plan">' +
           plan.map(function (one) {
             var title = one.row ? one.row.pr.title : '';
             var repo = one.row ? one.row.repoName : one.repoId;
             return '<li class="' + (one.why ? 'is-skip' : '') + '"><span class="mono">#' + one.prId + '</span> <span class="batch-plan-title">' + esc(title) + '</span> <span class="chip">' + esc(repo) + '</span>' +
               (one.after.length ? ' <span class="faint">after #' + one.after.join(', #') + '</span>' : '') +
-              (one.why ? '<div class="batch-why">Left out: ' + esc(one.why) + '</div>' : '') + '</li>';
+              (one.why ? '<div class="batch-why">Left out: ' + esc(one.why) +
+                (one.missing && one.missing.length ? ' <button class="link" data-act="pick-prereq" data-repo="' + esc(one.repoId) + '" data-ids="' + one.missing.join(',') + '">Choose #' + one.missing.join(', #') + ' too</button>' : '') +
+                '</div>' : '') + '</li>';
           }).join('') + '</ol>' +
           '<div class="row"><span class="spacer"></span><button class="btn small" data-act="batch-merge-cancel">Cancel</button> ' +
           '<button class="btn small go solid" data-act="batch-merge-go"' + (going.length ? '' : ' disabled') + '>Merge ' + going.length + (going.length === 1 ? ' pull request' : ' pull requests') + '</button></div></div>';
@@ -7092,13 +7127,28 @@
       var plan = mergePlan(chosenRows()).filter(function (one) { return !one.why; });
       state.batchConfirm = null;
       if (!plan.length) return;
-      runBatch('merge', plan.map(function (one) { return { repoId: one.repoId, prId: one.prId, after: one.after }; }), {}, ['Merging', 'merged']);
+      runBatch('merge', plan.map(function (one) { return { repoId: one.repoId, prId: one.prId, after: one.after, clashes: one.clashes }; }), {}, ['Merging', 'merged']);
     },
     'pick-repo': function (el) {
       var repoId = el.getAttribute('data-repo');
       var rows = (state.dashboard && state.dashboard.rows) || [];
       state.chosen = state.chosen || {};
       rows.forEach(function (row) { if (row.repoId === repoId && row.pr && row.pr.state === 'OPEN' && rowShown(row)) state.chosen[prKeyOf(row.repoId, row.pr.id)] = true; });
+      draw();
+    },
+    // What a chosen pull request waits for, ticked too, so the sequence is whole.
+    'pick-prereq': function (el) {
+      var repoId = el.getAttribute('data-repo');
+      state.chosen = state.chosen || {};
+      String(el.getAttribute('data-ids') || '').split(',').filter(Boolean).forEach(function (id) { state.chosen[prKeyOf(repoId, Number(id))] = true; });
+      draw();
+    },
+    // The header's sequence: all of it chosen and the merge shown, nothing merged until it is confirmed.
+    'merge-sequence': function (el) {
+      var repoId = el.getAttribute('data-repo');
+      state.chosen = {};
+      String(el.getAttribute('data-ids') || '').split(',').filter(Boolean).forEach(function (id) { state.chosen[prKeyOf(repoId, Number(id))] = true; });
+      state.batchConfirm = 'merge';
       draw();
     },
     'batch-result-close': function () { state.batchResult = null; draw(); },

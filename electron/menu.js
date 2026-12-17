@@ -1,5 +1,7 @@
 'use strict';
-const { Menu, app, shell } = require('electron');
+const { Menu, app, shell, BrowserWindow, dialog } = require('electron');
+const fs = require('fs');
+const path = require('path');
 
 /**
  * App menu. Accelerators live here rather than in the renderer so they fire
@@ -191,6 +193,11 @@ function buildMenu(send, newWindow, reopenWindow = () => {}, cleanWorktrees = ()
         // Help is where those platforms look for it.
         ...(isMac ? [] : [{ label: 'Check for Updates…', click: action('updates') }, { type: 'separator' }]),
         {
+          label: 'Save Memory Snapshot…',
+          click: () => saveMemorySnapshot(),
+        },
+        { type: 'separator' },
+        {
           label: 'Claude Code Docs',
           click: () => shell.openExternal('https://docs.claude.com/en/docs/claude-code/overview'),
         },
@@ -201,4 +208,40 @@ function buildMenu(send, newWindow, reopenWindow = () => {}, cleanWorktrees = ()
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-module.exports = { buildMenu };
+/*
+ * What is using the memory, written down where the person can hand it over:
+ * the heap of the window in front (a .heapsnapshot DevTools opens) and every
+ * process of the app with its type, memory and CPU — without restarting
+ * anything, so a slow app with eleven sessions open can be looked at as it is.
+ */
+async function saveMemorySnapshot() {
+  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows().find((one) => !one.isDestroyed());
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const dir = app.getPath('downloads');
+  const metricsFile = path.join(dir, `smart-terminal-${stamp}-processes.json`);
+  const heapFile = path.join(dir, `smart-terminal-${stamp}.heapsnapshot`);
+  try {
+    const metrics = app.getAppMetrics().map((one) => ({
+      pid: one.pid,
+      type: one.type,
+      name: one.name ?? null,
+      serviceName: one.serviceName ?? null,
+      memoryMB: Math.round((one.memory?.workingSetSize ?? 0) / 1024),
+      peakMB: Math.round((one.memory?.peakWorkingSetSize ?? 0) / 1024),
+      cpuPercent: Math.round((one.cpu?.percentCPUUsage ?? 0) * 10) / 10,
+    }));
+    const frames = win ? win.webContents.mainFrame.framesInSubtree.map((frame) => ({ pid: frame.osProcessId, url: String(frame.url).slice(0, 120), name: frame.name })) : [];
+    fs.writeFileSync(metricsFile, JSON.stringify({ at: new Date().toISOString(), version: app.getVersion(), windows: BrowserWindow.getAllWindows().length, processes: metrics, frames }, null, 2));
+    if (win) await win.webContents.takeHeapSnapshot(heapFile);
+    shell.showItemInFolder(win ? heapFile : metricsFile);
+    await dialog.showMessageBox(win ?? undefined, {
+      type: 'info',
+      message: 'Memory snapshot saved',
+      detail: `In your Downloads:\n${path.basename(metricsFile)}\n${win ? path.basename(heapFile) : ''}\n\nThe .heapsnapshot opens in Chrome DevTools (Memory → Load).`,
+    });
+  } catch (error) {
+    dialog.showErrorBox('The memory snapshot could not be saved', String(error?.message ?? error));
+  }
+}
+
+module.exports = { buildMenu, saveMemorySnapshot };

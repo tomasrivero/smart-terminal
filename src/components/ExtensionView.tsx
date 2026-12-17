@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { dockOwner, undockTool } from '../lib/toolDock';
 import { claudeForPanel, streamsFor, whereEachPanelWas } from '../lib/panelHolds';
-import { attachFrame, parkFrame } from '../lib/frameKeeper';
+import { attachFrame, dropFrame, parkFrame } from '../lib/frameKeeper';
 import { JENKINS_VIEW, REVIEWER_VIEW, asFilePanel, useStore } from '../state/store';
 import { leafOfTab, parentOf } from '../state/layout';
 import type { ExtensionPanelView } from '../global';
@@ -47,6 +47,33 @@ import { ClusterMenu } from './ClusterMenu';
 /** The most one "yes" to a batch covers, whatever number the panel says it is. */
 const BATCH_MAX = 500;
 
+/*
+ * Letting a panel out of sight go.
+ *
+ * Every extension's panel is a frame, and every frame a renderer process of
+ * its own — 90 to 170 MB each, a dozen of them with a few folders open, all
+ * kept alive behind other tabs. One that has been out of sight for a while
+ * (Settings → Resources, five minutes by default) is unmounted; looked at
+ * again, it is drawn from the place it remembered, as after a restart. Not
+ * Databases: a query tab holds a connection of its own, and a transaction in
+ * it would be rolled back by going.
+ */
+const NEVER_HIBERNATE = new Set(['databases']);
+function useHibernation(showing: boolean, from: string | null) {
+  const minutes = useStore((s) => s.settings.hibernateMinutes ?? 5);
+  const [asleep, setAsleep] = useState(false);
+  useEffect(() => {
+    if (showing) {
+      setAsleep(false);
+      return;
+    }
+    if (!minutes || minutes <= 0 || (from && NEVER_HIBERNATE.has(from))) return;
+    const timer = window.setTimeout(() => setAsleep(true), minutes * 60_000);
+    return () => window.clearTimeout(timer);
+  }, [showing, minutes, from]);
+  return asleep && !showing;
+}
+
 export function ExtensionView({ panelId, showing = true }: { panelId: string; showing?: boolean }) {
   const panel = useStore((s) => {
     const found = s.panels[panelId];
@@ -57,6 +84,11 @@ export function ExtensionView({ panelId, showing = true }: { panelId: string; sh
   );
   const root = panel?.root ?? null;
   const theme = useAppliedTheme();
+  const asleep = useHibernation(showing, view?.from ?? null);
+  // Asleep: the kept frame — parked by its unmount, still running — is let go for real, and its process with it.
+  useEffect(() => {
+    if (asleep) dropFrame(panelId);
+  }, [asleep, panelId]);
 
   if (!panel) return null;
 
@@ -114,6 +146,8 @@ export function ExtensionView({ panelId, showing = true }: { panelId: string; sh
    * so a tab pointed at another one starts a new document rather than trying to
    * talk the old one out of what it knows.
    */
+  // Out of sight long enough: no frame, no process — drawn again from where it was when it is looked at.
+  if (asleep) return <div className="extension-view is-asleep" hidden={!showing} />;
   const onCluster = view.needs === 'kubernetes' ? `:${adoptedCluster.get(panelId) === root ? '' : (root ?? '')}` : '';
   return (
     <Frame

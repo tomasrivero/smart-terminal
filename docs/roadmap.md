@@ -4,7 +4,8 @@ What has shipped, what is next, and what is waiting on a decision. Kept next to 
 
 ## Next
 
-- **Performance testing.** Measure startup, memory and CPU, the renderer's frame time, and the cost of the background pollers: Docker, git watchers, the Code Reviewer sweep and the title bar's stats. Then fix what the numbers point at.
+- **Memory of the main window with many sessions.** It reached 899 MB with 11 sessions. Read a snapshot from Help → Save Memory Snapshot and fix what holds it.
+- **Three Code Reviewer tests that fail on Node 22** (`review-engine-moves`: updating a branch in a copy). They also fail on 0.8.85, before these changes.
 - **Commit view across a project's repositories.** IntelliJ's Commit view groups changes by repository and commits to all of them with one message. The branch widget already updates, fetches and pushes them together; committing is the missing part.
 
 ## Waiting on a decision
@@ -18,6 +19,15 @@ What has shipped, what is next, and what is waiting on a decision. Kept next to 
   - its overlap with develop's RemoteServer.
 
 ## On the branch, not yet released
+
+- **One MCP server per session.** The six servers the app started for every session are now one: `smart-terminal`. The sessions' own tools keep their names; the Code Reviewer bus becomes `review_*`, Jenkins `jenkins_*`, pull requests `forge_*`, Timelogbook `tlb_*` and Kubrik OS `kos_*`. That saves about 200 MB per session.
+- **Hidden panels let go.** An extension's panel that has been out of sight for 5 minutes (configurable in Settings → Resources) is released, and drawn again where it was when it is shown. Databases is always kept.
+- **Help → Save Memory Snapshot.** Saves a heap snapshot of the window and the memory and CPU of every process, without restarting.
+- **Code Reviewer:**
+  - merged pull requests no longer read as Declined;
+  - "Running now" is a fixed-height strip;
+  - a fix's prompt can be scrolled while the fix runs.
+- **Docker:** asks less often. **JavaScript:** a starting app shows its phase.
 
 - **Title bar: choose what it shows.** Week, Sessions, Memory, Swap, Disk, Load, Today, the CPU graph, CPU and RAM can each be turned off, in Settings → Look or by right-clicking the title bar.
 

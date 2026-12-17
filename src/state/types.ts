@@ -598,6 +598,12 @@ export interface Settings {
   /** Which readings the title bar shows: each one can be turned off. */
   titleBar: TitleBarItems;
   /**
+   * Minutes an extension's panel may stay out of sight before its frame is let
+   * go — a process of its own, 90 to 170 MB — and drawn again from where it was
+   * when it is looked at. 0 keeps every one alive.
+   */
+  hibernateMinutes: number;
+  /**
    * How code looks in the editor: which colour theme, the person's own themes,
    * and the typography and guides around it. Saved with the rest of the
    * settings, so it follows the person rather than the file.

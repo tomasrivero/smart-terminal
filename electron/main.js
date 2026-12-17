@@ -4096,11 +4096,7 @@ function startMessaging() {
   mcpConfigPath = path.join(dir, 'mcp-sessions.json');
 
   // Packaged, the app's own files live inside an asar that a plain-node child
-  // cannot read, so the server script is unpacked beside it.
-  const script = path.join(__dirname, 'group-mcp.js').replace(
-    `app.asar${path.sep}`,
-    `app.asar.unpacked${path.sep}`,
-  );
+  // cannot read, so the server scripts are unpacked beside it (see sessionScript below).
   const socketPath = socketPathFor(dir);
 
   // Packaged, this lives inside the asar, which `node` in a hook cannot read —
@@ -4115,12 +4111,8 @@ function startMessaging() {
   // The Code Reviewer's bus, beside the sessions' server and started the same way.
   const busScript = path.join(__dirname, 'review-bus-mcp.js').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
   reviewBusServer = { command: process.execPath, script: busScript, socketPath };
-  // Jenkins, read-only, for every session: a relay like the others, answered by `jenkinsMcp` below.
-  const jenkinsScript = path.join(__dirname, 'jenkins-mcp-stdio.js').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
-  // Pull requests on Bitbucket and GitHub, through the reviewer's repositories: a relay answered by `forgeMcp` below.
-  const forgeScript = path.join(__dirname, 'forge-mcp-stdio.js').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
-  // Timelogbook and Kubrik OS, through the keys the app holds: one relay, told which by SMART_TERMINAL_RELAY.
-  const keyRelayScript = path.join(__dirname, 'key-mcp-stdio.js').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
+  // The one server every session gets: the sessions' own tools, the bus, Jenkins, pull requests, Timelogbook and Kubrik OS.
+  const sessionScript = path.join(__dirname, 'session-mcp.js').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
 
   try {
     fs.writeFileSync(
@@ -4128,41 +4120,17 @@ function startMessaging() {
       `${JSON.stringify(
         {
           mcpServers: {
+            /*
+             * One server for everything the app gives a session: the sessions'
+             * own tools, the Code Reviewer's bus, Jenkins, pull requests,
+             * Timelogbook and Kubrik OS. Six processes per session were sixty
+             * with ten sessions open; see session-mcp.js.
+             */
             'smart-terminal': {
               command: process.execPath,
-              args: [script],
+              args: [sessionScript],
               // Electron's own binary is the only node this app is sure to have.
               env: { ELECTRON_RUN_AS_NODE: '1', SMART_TERMINAL_BRIDGE: socketPath },
-            },
-            // A session knows itself by the id in its environment, which this server inherits.
-            'code-review': {
-              command: process.execPath,
-              args: [busScript],
-              env: { ELECTRON_RUN_AS_NODE: '1', SMART_TERMINAL_BRIDGE: socketPath },
-            },
-            // Offers no tools until a Jenkins is connected; what it may do is decided in `JenkinsMcp`, never here.
-            jenkins: {
-              command: process.execPath,
-              args: [jenkinsScript],
-              env: { ELECTRON_RUN_AS_NODE: '1', SMART_TERMINAL_BRIDGE: socketPath },
-            },
-            // Offers no tools until the Code Reviewer knows a repository; a PR is only opened after a dialog.
-            bitbucket: {
-              command: process.execPath,
-              args: [forgeScript],
-              env: { ELECTRON_RUN_AS_NODE: '1', SMART_TERMINAL_BRIDGE: socketPath },
-            },
-            // Offers no tools until Timelogbook is connected and the person lets sessions use it; the key stays in the app.
-            timelogbook: {
-              command: process.execPath,
-              args: [keyRelayScript],
-              env: { ELECTRON_RUN_AS_NODE: '1', SMART_TERMINAL_BRIDGE: socketPath, SMART_TERMINAL_RELAY: 'timelogbook' },
-            },
-            // Kubrik OS, the same way: no tools until it is connected and the person lets sessions use it.
-            kubrik: {
-              command: process.execPath,
-              args: [keyRelayScript],
-              env: { ELECTRON_RUN_AS_NODE: '1', SMART_TERMINAL_BRIDGE: socketPath, SMART_TERMINAL_RELAY: 'kubrik' },
             },
           },
         },

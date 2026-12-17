@@ -167,4 +167,4 @@ if (require.main === module) {
   lines.on('close', () => process.exit(0));
 }
 
-module.exports = { handle };
+module.exports = { handle, available, callTool, listing };

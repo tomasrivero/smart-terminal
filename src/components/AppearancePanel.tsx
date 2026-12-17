@@ -191,7 +191,7 @@ const SECTION_KEYS: Record<Section, Array<keyof Settings>> = {
   code: ['codeStyle', 'editorFontSize'],
   languages: ['languageConfig', 'languagesOff'],
   sessions: ['askSessionName', 'nameMaxChars', 'sessionMessaging', 'sessionSuggestions', 'sessionAlerts', 'tellSessions', 'autocompact', 'advisorProfileId'],
-  resources: ['limitCores', 'limitMemoryGb', 'maxRunningClaude', 'pauseOnMinimize', 'scrollback'],
+  resources: ['limitCores', 'limitMemoryGb', 'maxRunningClaude', 'pauseOnMinimize', 'scrollback', 'hibernateMinutes'],
   conversations: ['recordConversations', 'recordCommandOutput'],
 };
 
@@ -444,6 +444,16 @@ function ResourcesSection() {
     <>
       <ResourceLimits />
       <Group title="Memory">
+        <Row
+          label="Let hidden panels go"
+          hint="An extension's panel behind another tab — Services, Kubernetes, the Code Reviewer — is a process of its own, 90 to 170 MB. After this long out of sight it is let go, and drawn again where it was when you look at it. Databases is always kept, for its open transactions."
+        >
+          <Segmented
+            value={settings.hibernateMinutes ?? 5}
+            options={[[2, '2 min'], [5, '5 min'], [15, '15 min'], [60, '1 hour'], [0, 'Never']]}
+            onChange={(hibernateMinutes) => updateSettings({ hibernateMinutes })}
+          />
+        </Row>
         <Toggle
           label="Pause Claude sessions when minimized"
           hint="A minimized tab gives its process back and comes back on the same conversation when restored. One mid-turn finishes first. A group can say otherwise from its own menu."

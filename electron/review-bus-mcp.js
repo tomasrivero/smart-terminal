@@ -189,4 +189,4 @@ if (require.main === module) {
   lines.on('close', () => process.exit(0));
 }
 
-module.exports = { TOOLS };
+module.exports = { TOOLS, callTool };

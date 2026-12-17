@@ -268,6 +268,64 @@ async function findMainClass(moduleDir, { limit = 4000, budget = null, namesOnly
 }
 
 /**
+ * Every class of a module a JVM can start: `public static void main(String…)`
+ * in Java, a top-level `fun main(` in Kotlin — what IntelliJ offers as an
+ * Application. Bounded like the Spring Boot search, and never in tests.
+ */
+const PLAIN_MAIN = /\bpublic\s+static\s+void\s+main\s*\(\s*(?:final\s+)?String\s*(?:\[\s*\]|\.\.\.)\s*\w*\s*(?:\[\s*\])?\s*\)|^\s*fun\s+main\s*\(/m;
+
+async function findMainClasses(moduleDir, { limit = 3000, budget = null, max = 30 } = {}) {
+  const roots = [path.join(moduleDir, 'src', 'main', 'java'), path.join(moduleDir, 'src', 'main', 'kotlin')];
+  const found = [];
+  let seen = 0;
+  const spend = () => {
+    seen += 1;
+    if (budget) budget.left -= 1;
+    return seen <= limit && (!budget || budget.left >= 0);
+  };
+  async function walk(dir) {
+    let entries;
+    try {
+      entries = await fsp.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (found.length >= max) return;
+      if (!entry.isFile() || !/\.(java|kt)$/.test(entry.name)) continue;
+      if (!spend()) return;
+      let text;
+      try {
+        text = await fsp.readFile(path.join(dir, entry.name), 'utf8');
+      } catch {
+        continue;
+      }
+      if (!PLAIN_MAIN.test(text)) continue;
+      const name = classNameOf(text, entry.name);
+      // Kotlin's top-level main lives in `FileKt`.
+      if (name) found.push(entry.name.endsWith('.kt') && !/\bclass\s+\w+[^{]*\{[\s\S]*fun\s+main/.test(text) ? `${name}Kt` : name);
+    }
+    for (const entry of entries) {
+      if (found.length >= max) return;
+      if (entry.isDirectory()) await walk(path.join(dir, entry.name));
+    }
+  }
+  for (const root of roots) await walk(root);
+  return found.sort();
+}
+
+const mainClassesCache = new Map();
+async function cachedMainClasses(dir, buildFile, options) {
+  const stamp = async (file) => (await fsp.stat(file).catch(() => null))?.mtimeMs ?? 0;
+  const key = `${await stamp(buildFile)}:${await stamp(path.join(dir, 'src', 'main', 'java'))}:${await stamp(path.join(dir, 'src', 'main', 'kotlin'))}`;
+  const held = mainClassesCache.get(dir);
+  if (held && held.key === key) return held.classes;
+  const classes = await findMainClasses(dir, options);
+  mainClassesCache.set(dir, { key, classes });
+  return classes;
+}
+
+/**
  * What marks the class an application starts from: the annotation, or the
  * older pair — `@EnableAutoConfiguration` and a `SpringApplication.run` — an
  * application written before the one annotation existed still has.
@@ -565,13 +623,20 @@ async function projects(root) {
   await followAggregated(poms);
 
   const apps = [];
+  /** Modules that are not Spring Boot but have a class with a main: IntelliJ's Applications. */
+  const plain = [];
   // One budget of source files for the whole call, however many modules there are.
   const budget = { left: SOURCE_BUDGET, truncated: false };
 
   // Maven. The reactor a module belongs to is the nearest pom above it that lists it.
   for (const [dir, pom] of poms) {
     if (pom.packaging === 'pom') continue;
-    if (!pom.boot && !pom.bootPlugin) continue;
+    if (!pom.boot && !pom.bootPlugin) {
+      // Not Spring Boot: a plain Java application when one of its classes has a main.
+      const classes = await cachedMainClasses(dir, path.join(dir, 'pom.xml'), { budget });
+      if (classes.length) plain.push({ dir, tool: 'maven', classes, pom });
+      continue;
+    }
     let mainClass = pom.mainClass;
     // A module with the Boot plugin or parent is an application until proven
     // otherwise, so its sources are read. One that merely depends on Boot is
@@ -605,7 +670,11 @@ async function projects(root) {
 
   // Gradle. The root is the folder with settings.gradle; a module's project path is its folder path.
   for (const [dir, gradle] of gradles) {
-    if (!gradle.bootPlugin && !gradle.boot) continue;
+    if (!gradle.bootPlugin && !gradle.boot) {
+      const classes = await cachedMainClasses(dir, path.join(dir, gradle.file), { budget });
+      if (classes.length) plain.push({ dir, tool: 'gradle', classes, gradle });
+      continue;
+    }
     let mainClass = gradle.mainClass;
     if (!mainClass) mainClass = (await cachedMainClass(dir, path.join(dir, gradle.file), { budget, namesOnly: !gradle.bootPlugin })) || '';
     if (!gradle.bootPlugin && !mainClass) continue;
@@ -627,6 +696,34 @@ async function projects(root) {
       javaVersion: majorOf(wanted),
       actuator: gradle.actuator,
       ...config,
+    });
+  }
+
+  for (const one of plain) {
+    const maven = one.tool === 'maven';
+    const reactor = maven ? reactorOf(one.dir, poms) : gradleRootOf(one.dir, root);
+    const wanted = maven ? one.pom.javaVersion || (reactor && poms.get(reactor)?.javaVersion) || (await wantedJavaAt(reactor || one.dir)) : one.gradle.javaVersion || (await wantedJavaAt(reactor));
+    const artifactId = maven ? one.pom.artifactId : path.basename(one.dir);
+    apps.push({
+      id: one.dir,
+      kind: 'java',
+      name: artifactId || path.basename(one.dir),
+      artifactId,
+      version: maven ? one.pom.version : '',
+      dir: one.dir,
+      tool: one.tool,
+      wrapper: fs.existsSync(path.join(reactor || one.dir, maven ? 'mvnw' : 'gradlew')),
+      reactor: reactor || one.dir,
+      module: maven ? (reactor ? `:${artifactId}` : '') : reactor === one.dir ? '' : `:${path.relative(reactor, one.dir).split(path.sep).join(':')}`,
+      modulePath: reactor && reactor !== one.dir ? path.relative(reactor, one.dir).split(path.sep).join('/') : '',
+      mainClass: one.classes[0],
+      mainClasses: one.classes,
+      javaVersion: majorOf(wanted),
+      actuator: false,
+      aggregated: maven ? one.pom.aggregated === true : false,
+      profiles: [],
+      byProfile: {},
+      port: null,
     });
   }
 
@@ -910,6 +1007,8 @@ function normalizeConfig(config) {
     exposeActuator: c.exposeActuator !== false,
     /** Added to Services by hand: what the list shows, the way an IDE lists its run configurations. */
     listed: c.listed === true,
+    /** A plain Java application's class to run, when it has more than one with a main. */
+    mainClass: /^[\w$.]{1,300}$/.test(field(c.mainClass).trim()) ? field(c.mainClass).trim() : '',
   };
 }
 
@@ -1086,10 +1185,13 @@ function plan(app, rawConfig, { jdk = null, debugPort = null, gradleInit = null 
   const multi = Boolean(app.module);
   const wrapperOrTool = (tool, wrapper) => (app.wrapper ? path.join(app.reactor, wrapper) : tool);
   const env = {};
-  if (profiles) env.SPRING_PROFILES_ACTIVE = profiles;
-  if (config.port) env.SERVER_PORT = String(config.port);
-  // Colour in the console, which Spring turns off when it sees no TTY.
-  const jvm = ['-Dspring.output.ansi.enabled=always', ...splitArgs(config.jvmArgs)];
+  const plainJava = app.kind === 'java';
+  if (profiles && !plainJava) env.SPRING_PROFILES_ACTIVE = profiles;
+  if (config.port && !plainJava) env.SERVER_PORT = String(config.port);
+  // Colour in the console, which Spring turns off when it sees no TTY. A plain application has no such switch.
+  const jvm = [...(plainJava ? [] : ['-Dspring.output.ansi.enabled=always']), ...splitArgs(config.jvmArgs)];
+  // A plain application runs the class picked in its configuration, when it is one of its own.
+  if (plainJava && config.mainClass && (app.mainClasses ?? []).includes(config.mainClass)) app = { ...app, mainClass: config.mainClass };
   /*
    * What an IDE does so its Services window can show beans, mappings and the
    * environment of a run it started: the actuator's endpoints opened for this
@@ -1105,7 +1207,8 @@ function plan(app, rawConfig, { jdk = null, debugPort = null, gradleInit = null 
   const args = splitArgs(config.args);
 
   // `exec` needs a main class; an application whose class was not found is run the way its tool runs it.
-  const mode = config.mode === 'exec' && !app.mainClass ? 'run' : config.mode;
+  // A plain application is only ever run the way IntelliJ runs one: compiled, then `java` with its classpath.
+  const mode = plainJava ? 'exec' : config.mode === 'exec' && !app.mainClass ? 'run' : config.mode;
   const classpathFile = path.join(app.dir, app.tool === 'maven' ? 'target' : 'build', 'smart-terminal.classpath');
   // Tests are skipped on the way to a run, and so is the coverage check that
   // fails without them — an IDE's Run does neither.
@@ -1625,6 +1728,11 @@ class Runs {
       return;
     }
     run.child = child;
+    // A plain application says nothing Spring-like when it is up: running is being started.
+    if (run.app.kind === 'java' && run.step === run.steps.length - 1) {
+      run.status = 'up';
+      run.upAt = Date.now();
+    }
 
     // Listening before anybody else is told: a child nobody listens to is a
     // child nobody can stop.

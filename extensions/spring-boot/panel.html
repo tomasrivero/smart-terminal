@@ -674,7 +674,16 @@
       debugSuspend: c.debugSuspend === true,
       listed: c.listed === true,
       exposeActuator: c.exposeActuator !== false,
+      mainClass: c.mainClass || '',
     };
+  }
+
+  /** A plain Java application — a class with a main — rather than Spring Boot: no profiles, port or actuator. */
+  function isPlain(app) { return Boolean(app) && app.kind === 'java'; }
+  /** The class it runs: the one picked, when it is still one of its own, else the first found. */
+  function mainOf(app) {
+    var picked = configOf(app).mainClass;
+    return picked && (app.mainClasses || []).indexOf(picked) >= 0 ? picked : app.mainClass;
   }
 
 
@@ -738,8 +747,8 @@
     var lines = [];
     var profiles = profileList(config.profiles).join(',');
     var multi = Boolean(app.module);
-    var mode = config.mode === 'exec' && !app.mainClass ? 'run' : config.mode;
-    var javaLine = 'java ' + [config.jvmArgs, '-cp <classpath> ' + app.mainClass, config.args].filter(Boolean).join(' ');
+    var mode = isPlain(app) ? 'exec' : config.mode === 'exec' && !app.mainClass ? 'run' : config.mode;
+    var javaLine = 'java ' + [config.jvmArgs, '-cp <classpath> ' + mainOf(app), config.args].filter(Boolean).join(' ');
     if (app.tool === 'maven') {
       if (mode === 'exec') {
         if (config.build) lines.push(tool + ' -q -DskipTests ' + (multi ? '-pl ' + app.module + ' -am ' : '') + 'compile dependency:build-classpath');
@@ -781,6 +790,7 @@
    * ---------------------------------------------------------------------- */
 
   var ICONS = {
+    java: '<path d="M4 6.5h7v3.2a3.3 3.3 0 0 1-3.3 3.3h-.4A3.3 3.3 0 0 1 4 9.7z" fill="none" stroke="#e76f00" stroke-width="1.3" stroke-linejoin="round"/><path d="M11 7.2h.8a1.4 1.4 0 0 1 0 2.8H11" fill="none" stroke="#e76f00" stroke-width="1.2"/><path d="M6.2 2.2c-.6.8.6 1.2 0 2.2M8.4 2c-.6.8.6 1.3 0 2.4" fill="none" stroke="#5382a1" stroke-width="1.1" stroke-linecap="round"/><path d="M3.5 14h8" stroke="#5382a1" stroke-width="1.2" stroke-linecap="round"/>',
     pencil: '<path d="M10.5 3.2l2.3 2.3L6 12.3l-2.9.6.6-2.9z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>',
     eraser: '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
     jump: '<path d="M4 2.5h4.5M4 2.5v8.5h7.5V7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 2.5h3.5V6M12.5 2.5 8 7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -1464,20 +1474,29 @@
     var html = navBar(true);
     if (state.adding) {
       var others = state.apps.filter(function (a) { return !isListed(a); });
+      // By kind, as IntelliJ's "Add service" lists run configuration types: Spring Boot, then plain Applications.
+      var addRow = function (a) {
+        return '<div class="adding-row" data-add="' + esc(a.dir) + '">' + icon(isPlain(a) ? 'java' : 'spring', 14) + '<span>' + esc(a.name) + '</span>' + (isPlain(a) ? '<span class="faint">' + esc(mainOf(a).split('.').pop()) + ((a.mainClasses || []).length > 1 ? ' +' + (a.mainClasses.length - 1) : '') + '</span>' : relativeTo(state.root, a.dir) !== a.name ? '<span class="faint">' + esc(relativeTo(state.root, a.dir)) + '</span>' : '') + '</div>';
+      };
+      var bootOthers = others.filter(function (a) { return !isPlain(a); });
+      var plainOthers = others.filter(isPlain);
       html += '<div class="adding">' +
         (others.length
-          ? '<div class="adding-h">Add to Services</div>' + others.map(function (a) {
-              return '<div class="adding-row" data-add="' + esc(a.dir) + '">' + icon('spring', 14) + '<span>' + esc(a.name) + '</span>' + (relativeTo(state.root, a.dir) !== a.name ? '<span class="faint">' + esc(relativeTo(state.root, a.dir)) + '</span>' : '') + '</div>';
-            }).join('') + '<div class="adding-row all" data-add="*">Add all ' + others.length + '</div>'
+          ? (bootOthers.length ? '<div class="adding-h">Spring Boot</div>' + bootOthers.map(addRow).join('') : '') +
+            (plainOthers.length ? '<div class="adding-h">Application</div>' + plainOthers.map(addRow).join('') : '') +
+            '<div class="adding-row all" data-add="*">Add all ' + others.length + '</div>'
           : '<div class="adding-h">Every application here is in Services.</div>') +
         '</div>';
     }
     var rootOpen = !state.folded.root;
     var bootOpen = rootOpen && !state.folded.boot;
+    // Spring Boot's services, and the plain Applications beside them, each under its own heading.
+    var plainListed = listed.filter(isPlain);
+    listed = listed.filter(function (a) { return !isPlain(a); });
     html += '<div class="tree-head is-root" data-fold="root"><span class="caret' + (rootOpen ? '' : ' is-folded') + '" data-fold="root"><svg width=\"12\" height=\"12\" viewBox=\"0 0 12 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 4.5 6 7.5 9 4.5\"/></svg></span><span class="run-root">' + icon('run', 14) + '</span><span>Run Dashboard</span></div>';
     if (rootOpen) html += '<div class="tree-head is-group' + (state.selected === '__dash__' ? ' is-selected' : '') + '" data-dash="1"><span class="caret' + (bootOpen ? '' : ' is-folded') + '" data-fold="boot"><svg width=\"12\" height=\"12\" viewBox=\"0 0 12 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 4.5 6 7.5 9 4.5\"/></svg></span>' + icon('spring', 15) + '<span>Spring Boot</span>' + (bootOpen ? '' : '<span class="faint fold-count">' + listed.length + '</span>') + '</div>';
     if (!bootOpen) listed = [];
-    if (!listed.length && bootOpen) {
+    if (!listed.length && bootOpen && !plainListed.length) {
       html += '<div class="empty">No services yet. <b>+</b> adds the applications of this project you want here. Running one adds it too.</div>';
     }
     for (var i = 0; i < listed.length; i += 1) {
@@ -1494,6 +1513,19 @@
         '<span class="label"><span class="n">' + esc(app.name) + '</span>' +
         '<span class="port' + (run && cls === 'up' ? '' : ' off') + '">' + esc(port.replace(/ (\w+)\/$/, '/ $1')) + '</span></span>' +
         '<button class="ib rm" data-rm="' + esc(app.dir) + '" title="Remove from Services">' + icon('close', 12) + '</button></div>';
+    }
+    // Applications: a class with a main, run as IntelliJ runs one.
+    if (rootOpen && plainListed.length) {
+      var plainOpen = !state.folded.plain;
+      html += '<div class="tree-head is-group" data-fold="plain"><span class="caret' + (plainOpen ? '' : ' is-folded') + '" data-fold="plain"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5 6 7.5 9 4.5"/></svg></span>' + icon('java', 15) + '<span>Application</span>' + (plainOpen ? '' : '<span class="faint fold-count">' + plainListed.length + '</span>') + '</div>';
+      if (plainOpen) plainListed.forEach(function (one) {
+        var r = runFor(one);
+        var c = r ? statusClass(r.status) : '';
+        var g = r && (c === 'up' || c === 'busy') ? '<span class="glyph' + (c === 'busy' ? ' busy' : '') + '">' + icon('java', 14) + '<i class="live"></i></span>' : r && c === 'bad' ? '<span class="glyph bad">' + icon('java', 14) + '</span>' : '<span class="glyph idle">' + icon('java', 14) + '</span>';
+        html += '<div class="item' + (state.selected === one.dir ? ' is-selected' : '') + '" data-app="' + esc(one.dir) + '" title="' + esc((r ? statusWords(r) + ' · ' : '') + mainOf(one)) + '">' + g +
+          '<span class="label"><span class="n">' + esc(one.name) + '</span><span class="port off">' + esc(mainOf(one).split('.').pop()) + '</span></span>' +
+          '<button class="ib rm" data-rm="' + esc(one.dir) + '" title="Remove from Services">' + icon('close', 12) + '</button></div>';
+      });
     }
     nav.innerHTML = html + infraTree();
   }
@@ -1569,6 +1601,7 @@
       return;
     }
     var run = runFor(app);
+    if (isPlain(app) && state.tab === 'actuator') state.tab = 'console';
     main.innerHTML = '<div id="head"></div><div id="reason"></div>' +
       '<div class="paneWrap"><div class="pane" id="pane"></div><div class="side" id="side"></div>' +
       '<div class="find" id="find"' + (state.tab === 'config' ? ' hidden' : '') + '><input id="filter" placeholder="' + (state.tab === 'console' ? 'Filter the console' : 'Filter') + '" value="' + esc(state.tab === 'console' ? state.filter : state.actuator.filter) + '"></div></div>';
@@ -1728,7 +1761,7 @@
     var starting = Boolean(state.starting[app.dir]);
     var stopping = run && run.status === 'stopping';
 
-    var tabs = '<span class="tabs">' + TABS.map(function (t) {
+    var tabs = '<span class="tabs">' + TABS.filter(function (t) { return !isPlain(app) || t[0].indexOf('a:') !== 0; }).map(function (t) {
       return '<span class="tab' + (tabIsOn(t[0]) ? ' is-on' : '') + '" data-tab="' + t[0] + '">' + (t[2] && ICONS[t[2]] ? icon(t[2], 14) : '') + t[1] + '</span>';
     }).join('') + '</span>';
 
@@ -1746,10 +1779,11 @@
             ib('debug', 'debug', 'Debug ' + app.name, 'go', starting)) +
         ib('stop', 'stop', stopping ? 'Stopping…' : 'Stop ' + app.name, 'stop' + (live && !stopping ? ' armed' : ''), !live || stopping) +
         '<span class="sep"></span>' +
+        (isPlain(app) ? '' :
         ib('dump', 'camera', 'Thread dump', tabIsOn('a:threaddump') ? 'on' : '', !up) +
         ib('browser', 'exit', url ? 'Open ' + url + ' in the browser' : 'Open in the browser, once it is up', '', !url) +
         ib('metricsBtn', 'gauge', 'Metrics', tabIsOn('a:metrics') ? 'on' : '', !up) +
-        '<span class="sep"></span>' +
+        '<span class="sep"></span>') +
         ib('shell', 'terminal', 'A terminal in this folder, with this JDK') +
         (live && run.debugPort ? ib('debugger', 'debug', 'Debugger: breakpoints, stack and variables of this JVM on :' + run.debugPort) + ib('jdb', 'terminal', 'jdb in a terminal, attached to this JVM on :' + run.debugPort) : '') +
         ib('ask', 'claude', 'Ask Claude about this run', '', !run) +
@@ -2075,7 +2109,10 @@
       html += lineHtml(queued[i]);
     }
     if (!html) return;
-    pre.insertAdjacentHTML('beforeend', html);
+    // Lines that arrive with the run's end go above "Process finished", which stays the last line.
+    var last = pre.lastElementChild;
+    if (last && last.classList.contains('final')) last.insertAdjacentHTML('beforebegin', html);
+    else pre.insertAdjacentHTML('beforeend', html);
     var over = pre.childElementCount - CONSOLE_CAP;
     for (var k = 0; k < over; k += 1) pre.removeChild(pre.firstChild);
     if (state.follow) scrollToEnd();
@@ -2099,6 +2136,34 @@
       jdkOptions += '<option value="' + esc(jdk.home) + '"' + (config.jdk === jdk.home ? ' selected' : '') + '>' + esc((jdk.name || 'JDK') + ' ' + jdk.version + (jdk.vendor ? ' — ' + jdk.vendor : '')) + '</option>';
     }
     var multi = Boolean(app.module);
+    if (isPlain(app)) {
+      var classes = app.mainClasses || [app.mainClass];
+      var current = mainOf(app);
+      pane.innerHTML =
+        '<form class="config" id="config" onsubmit="return false">' +
+          '<label class="k">Main class</label><div><select name="mainClass">' + classes.map(function (name) { return '<option value="' + esc(name) + '"' + (name === current ? ' selected' : '') + '>' + esc(name) + '</option>'; }).join('') + '</select>' +
+            '<div class="hint">' + (classes.length > 1 ? classes.length + ' classes of this module have a <code>main</code>.' : 'The class of this module with a <code>main</code>.') + '</div></div>' +
+          '<label class="k">JDK</label><div><select name="jdk">' + jdkOptions + '</select>' +
+            '<div class="hint">' + (app.javaVersion ? 'The project asks for Java ' + esc(app.javaVersion) + '.' : 'The project does not say which Java it wants.') + '</div></div>' +
+          '<label class="k">Before running</label><div class="row"><label><input type="checkbox" name="build"' + (config.build ? ' checked' : '') + '> compile first' + (multi ? ' (with the modules it needs)' : '') + '</label></div>' +
+          '<label class="k">VM options</label><div><input type="text" name="jvmArgs" value="' + esc(config.jvmArgs) + '" placeholder="-Xmx1g -Dfoo=bar"></div>' +
+          '<label class="k">Program arguments</label><div><input type="text" name="args" value="' + esc(config.args) + '" placeholder="--input data.csv"></div>' +
+          '<label class="k">Environment</label><div><textarea name="env" placeholder="KEY=value">' + esc(config.env) + '</textarea><div class="hint">One KEY=VALUE per line. Read at every start.</div></div>' +
+          '<label class="k">Environment file</label><div><input type="text" name="envFile" value="' + esc(config.envFile) + '" placeholder="local.env"></div>' +
+          '<label class="k">Debugger</label><div class="row">' +
+            '<label><input type="checkbox" name="debug"' + (config.debug ? ' checked' : '') + '> always start with the debugger listening</label>' +
+            '<label>port <input type="text" name="debugPort" value="' + esc(config.debugPort) + '" style="width:70px"></label>' +
+            '<label><input type="checkbox" name="debugSuspend"' + (config.debugSuspend ? ' checked' : '') + '> wait for a debugger before running</label>' +
+          '</div>' +
+          '<div class="command" id="command"></div>' +
+          '<div></div><div class="saved" id="saved"></div>' +
+        '</form>';
+      $('command').textContent = commandWords(app);
+      var plainForm = $('config');
+      plainForm.oninput = function () { onConfigChange(app, plainForm, false); };
+      plainForm.onchange = function () { onConfigChange(app, plainForm, true); };
+      return;
+    }
     pane.innerHTML =
       '<form class="config" id="config" onsubmit="return false">' +
         '<label class="k">Profiles</label><div>' +
@@ -2155,25 +2220,31 @@
 
   /** Every keystroke is kept; the app is told a moment after the last one, or at once when the edit is finished. */
   function onConfigChange(app, form, now) {
+    // A plain application's form has no profiles, port, mode or actuator: what is not there keeps what was.
+    var was = configOf(app);
+    var el = form.elements;
+    var value = function (name, fallback) { return el[name] ? el[name].value : fallback; };
+    var checked = function (name, fallback) { return el[name] ? el[name].checked : fallback; };
     var config = {
-      profiles: form.elements.profiles.value,
-      jdk: form.elements.jdk.value,
-      mode: form.elements.mode.value,
-      build: form.elements.build.checked,
-      port: form.elements.port.value,
-      jvmArgs: form.elements.jvmArgs.value,
-      args: form.elements.args.value,
-      env: form.elements.env.value,
-      envFile: form.elements.envFile.value,
-      debug: form.elements.debug.checked,
-      debugPort: Number(form.elements.debugPort.value) || 5005,
-      debugSuspend: form.elements.debugSuspend.checked,
-      listed: configOf(app).listed,
-      exposeActuator: form.elements.exposeActuator ? form.elements.exposeActuator.checked : true,
+      profiles: value('profiles', was.profiles),
+      jdk: value('jdk', was.jdk),
+      mode: isPlain(app) ? 'exec' : value('mode', was.mode),
+      build: checked('build', was.build),
+      port: value('port', was.port),
+      jvmArgs: value('jvmArgs', was.jvmArgs),
+      args: value('args', was.args),
+      env: value('env', was.env),
+      envFile: value('envFile', was.envFile),
+      debug: checked('debug', was.debug),
+      debugPort: Number(value('debugPort', was.debugPort)) || 5005,
+      debugSuspend: checked('debugSuspend', was.debugSuspend),
+      listed: was.listed,
+      exposeActuator: checked('exposeActuator', was.exposeActuator),
+      mainClass: value('mainClass', was.mainClass),
     };
     state.configs[app.dir] = config;
-    var build = form.querySelector('input[name=build]').parentNode;
-    build.hidden = !(app.module || config.mode !== 'run');
+    var buildBox = form.querySelector('input[name=build]');
+    if (buildBox && !isPlain(app)) buildBox.parentNode.hidden = !(app.module || config.mode !== 'run');
     $('command').textContent = commandWords(app);
     clearTimeout(state.saveTimer);
     var save = function () {

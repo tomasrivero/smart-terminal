@@ -209,7 +209,7 @@ const REVIEW_READ = [
 const REVIEW_WRITE = [
   'pickFolder', 'saveRepo', 'testRepo', 'moveToForgejo', 'deleteRepo', 'hideRepo', 'saveSettings', 'saveGuideline', 'deleteGuideline',
   'importClaudeMd', 'importRun', 'setViewed', 'replyToComment', 'autoRunNow', 'openUrl', 'refreshPrs', 'refreshAll', 'searchHistory', 'loadPr',
-  'review', 'reviewMany', 'cancel', 'cancelRun', 'verify', 'finalPass', 'saveReviewBody', 'publishReview', 'publishFinding',
+  'review', 'reviewMany', 'batchPrs', 'cancel', 'cancelRun', 'verify', 'finalPass', 'saveReviewBody', 'publishReview', 'publishFinding',
   'publishAll', 'recheckFinding', 'dismissFinding', 'closeFinding', 'settleFinding', 'editFinding', 'addNote', 'updateNote', 'deleteNote', 'publishNote',
   'checkConflicts', 'checkMigrations', 'migrationPlan', 'renumberMigrations',
   'conflictsAnalyze', 'conflictsResolve', 'conflictsRedoFile', 'conflictsRecheck', 'conflictsRenumber', 'conflictsPush', 'conflictsDiscard', 'conflictsCancel', 'tellConflicts', 'tellMergeRefusal', 'fixBuild', 'rerunBuild', 'updateBranch', 'notifyFindings', 'matchAuthor',

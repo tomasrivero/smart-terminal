@@ -2461,6 +2461,72 @@ class ReviewService {
           results,
         };
       },
+      /**
+       * One operation over several pull requests: publish what is drafted,
+       * approve, bring each branch up to its target, or merge.
+       *
+       * In the order given — the board sends merges in the suggested merge
+       * order — and one at a time, because a merge changes the target the next
+       * one goes into. A pull request whose prerequisite (`after`, in the same
+       * repository) did not merge in this pass is skipped rather than merged
+       * out of order. Each is reported on its own; one refusal stops nothing.
+       */
+      batchPrs: async (args) => {
+        const op = ['publish', 'approve', 'update', 'merge'].includes(args.op) ? args.op : null;
+        if (!op) throw new Error('Not an operation that can run on several pull requests.');
+        const wanted = Array.isArray(args.prs) ? args.prs : [];
+        if (!wanted.length) throw new Error('Nothing was chosen.');
+        const style = args.style === 'rebase' ? 'rebase' : 'merge';
+        const strategy = ['MERGE_COMMIT', 'SQUASH', 'FAST_FORWARD'].includes(args.strategy)
+          ? args.strategy
+          : (this.store.prefs()['merge.strategy'] ?? 'MERGE_COMMIT');
+        const failedHere = new Set();
+        const results = [];
+        for (const one of wanted) {
+          const repoId = str(one?.repoId, 'A repository');
+          const prId = num(one?.prId);
+          const waits = (Array.isArray(one?.after) ? one.after : []).map(Number).filter((id) => failedHere.has(`${repoId}#${id}`));
+          if (op === 'merge' && waits.length) {
+            failedHere.add(`${repoId}#${prId}`);
+            results.push({ repoId, prId, ok: false, skipped: true, error: `#${waits.join(', #')} did not merge, and this one goes after it` });
+            continue;
+          }
+          try {
+            let message = null;
+            if (op === 'publish') {
+              const out = await e.publishAll(repoId, prId);
+              message = `${out.published ?? 0} published`;
+              if (out.errors?.length) throw new Error(`${message}; failed: ${out.errors.join('; ')}`);
+            } else if (op === 'approve') {
+              await e.stance(repoId, prId, 'approve');
+            } else if (op === 'update') {
+              const out = await this.updateBranch(repoId, prId, { style });
+              message = out?.message ?? null;
+            } else {
+              const pr = e.prOrThrow(repoId, prId);
+              const out = await e.merge(repoId, prId, {
+                message: `Merged in ${pr.sourceBranch} (pull request #${pr.id})\n\n${pr.title}`,
+                strategy,
+                closeSourceBranch: true,
+                headSha: pr.headSha ?? null,
+              });
+              message = out?.alreadyMerged ? 'it was already merged' : null;
+            }
+            results.push({ repoId, prId, ok: true, message });
+          } catch (error) {
+            failedHere.add(`${repoId}#${prId}`);
+            results.push({ repoId, prId, ok: false, error: String(error?.message ?? error) });
+          }
+        }
+        return {
+          op,
+          ok: results.some((one) => one.ok),
+          done: results.filter((one) => one.ok).length,
+          failed: results.filter((one) => !one.ok && !one.skipped).length,
+          skipped: results.filter((one) => one.skipped).length,
+          results,
+        };
+      },
       /** How long each author takes, and what is waiting on them right now. */
       fixTimes: () => ({ people: s.fixTimes(), overDays: s.escalateDays() }),
       /** Say in the room what has been waiting too long, now rather than on the clock. */

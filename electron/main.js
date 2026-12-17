@@ -3235,19 +3235,32 @@ function registerIpc() {
    * networks and volumes, through the docker CLI. One table of verbs; a name
    * not in it does not run.
    */
+  /*
+   * One answer for every panel that asks within two seconds: three folders
+   * with Services open were three sets of docker processes on the same beat.
+   */
+  let dockerOverview = null;
+  const sharedOverview = () => {
+    if (dockerOverview && Date.now() - dockerOverview.at < 2000) return dockerOverview.promise;
+    const promise = docker.overview();
+    dockerOverview = { at: Date.now(), promise };
+    promise.then((answer) => { if (!answer?.ok) dockerOverview = null; }, () => { dockerOverview = null; });
+    return promise;
+  };
+  const forgetOverview = (promise) => promise.finally(() => { dockerOverview = null; });
   const DOCKER = {
-    overview: () => docker.overview(),
+    overview: () => sharedOverview(),
     images: () => docker.images(),
     networks: () => docker.networks(),
     volumes: () => docker.volumes(),
     inspect: (args) => docker.inspect(args),
     logs: (args) => docker.logs(args),
-    containerAction: (args) => docker.containerAction(args),
-    composeAction: (args) => docker.composeAction(args),
-    removeImage: (args) => docker.removeImage(args),
-    removeVolume: (args) => docker.removeVolume(args),
-    removeNetwork: (args) => docker.removeNetwork(args),
-    prune: (args) => docker.prune(args),
+    containerAction: (args) => forgetOverview(docker.containerAction(args)),
+    composeAction: (args) => forgetOverview(docker.composeAction(args)),
+    removeImage: (args) => forgetOverview(docker.removeImage(args)),
+    removeVolume: (args) => forgetOverview(docker.removeVolume(args)),
+    removeNetwork: (args) => forgetOverview(docker.removeNetwork(args)),
+    prune: (args) => forgetOverview(docker.prune(args)),
     shellCommand: (args) => docker.shellCommand(args),
   };
   ipcMain.handle('docker:call', async (_e, { name, args } = {}) => {

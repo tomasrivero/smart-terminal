@@ -1,7 +1,7 @@
 {
   "id": "javascript",
   "name": "JavaScript",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Smart Terminal",
   "summary": "Run the Angular, npm and Node applications in a folder the way an IDE does: one place to start them, their consoles, the port they took.",
   "description": "Every application of a JavaScript or TypeScript folder, found in its own files: the applications of an Angular workspace (ng serve, one each), the scripts of each package.json that start something — start, dev, serve, preview, watch and their variants — and a Node server with no script, run from its entry file (with tsx when it is TypeScript). Each one is started with the folder's own package manager — npm, pnpm, yarn or bun, from the lockfile — with a port, arguments, environment and, for Angular, a configuration of its own, kept per application. The console is in the panel, in colour, filtered when asked, and the panel reads it: the port the server took, whether it compiled, and when it stopped compiling. Open opens it in the browser; Terminal opens a real shell in the application's folder. A running application belongs to the app, not to the tab: close the panel and it keeps running; quitting Smart Terminal stops them all. The Spring Boot extension's Services are the backend; this is the same, for the other half.",

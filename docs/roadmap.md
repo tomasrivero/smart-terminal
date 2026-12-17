@@ -9,13 +9,7 @@ What has shipped, what is next, and what is waiting on a decision. Kept next to 
 
 ## Waiting on a decision
 
-- **PR #78, the organization server.** It was reviewed and left out of the releases. Fixing it in its own branch means addressing these first:
-  - an account takeover through a multi-tenant Microsoft sign-in;
-  - relay websockets that survive sign-out;
-  - private folders that are checked only when they are opened;
-  - a server-supplied regex that runs in the main process;
-  - a rate limit that `X-Forwarded-For` bypasses;
-  - its overlap with develop's RemoteServer.
+- **The team server.** #78's review was fixed and the server merged with #159; its code now lives in its own repository, `kubrik/smart-terminal-team` on Forgejo, with its Jenkins jobs, and runs at dev-team.timelogbook.com. The app keeps its side: the Organization and Team extensions.
 
 ## On the branch, not yet released
 

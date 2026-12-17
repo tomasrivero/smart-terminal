@@ -14,7 +14,9 @@ const { PtySizer } = require('./pty-sizer');
 const { presenceState } = require('./presence');
 /** Whether the screen is locked: away, whatever the idle time says. */
 let screenLocked = false;
-const { isPrivate } = require('./org-report');
+const { isPrivate, repoName } = require('./org-report');
+const { ActivityMeter, summarize } = require('./activity-meter');
+const { ActivityStore, localDay } = require('./activity-store');
 const { readUsage } = require('./usage');
 const { ProfileStore, discoverAccountDirs } = require('./profiles');
 const { accountsRoot, authStatus, ensureConfigDir, invalidateAuthCache, suggestConfigDirs } = require('./auth');
@@ -634,6 +636,92 @@ function createOrgRelay() {
   });
 }
 
+// --- My activity: the meter, minute by minute, on this machine ---------------------
+let activityStore = null;
+let activityMeter = null;
+let activityTimer = null;
+/** cwd → { at, repo, branch, subject }: read again at most once a minute, never waited for. */
+const gitFactsByCwd = new Map();
+
+function gitFacts(cwd) {
+  if (!cwd) return {};
+  const held = gitFactsByCwd.get(cwd);
+  if (!held || Date.now() - held.at > 60_000) {
+    gitFactsByCwd.set(cwd, { ...(held ?? {}), at: Date.now() });
+    void (async () => {
+      const root = await git.repoRoot(cwd).catch(() => null);
+      if (!root) return gitFactsByCwd.set(cwd, { at: Date.now() });
+      const ask = async (args) => {
+        const out = await git.run(root, args).catch(() => null);
+        return out?.ok ? out.stdout.trim() : '';
+      };
+      gitFactsByCwd.set(cwd, {
+        at: Date.now(),
+        repo: repoName(await ask(['remote', 'get-url', 'origin'])) || path.basename(root),
+        branch: await ask(['rev-parse', '--abbrev-ref', 'HEAD']),
+        subject: await ask(['log', '-1', '--format=%s']),
+      });
+    })();
+  }
+  return gitFactsByCwd.get(cwd) ?? {};
+}
+
+/** Measured only while signed in to a company, its notice accepted and sharing not paused. */
+function sampleActivity() {
+  if (!activityMeter) return;
+  const s = orgService?.state;
+  const measuring = Boolean(s?.token) && !orgService.noticeNeeded() && !s.paused;
+  if (!measuring) return activityMeter.sample({ at: Date.now(), paused: true });
+  const now = Date.now();
+  const sessions = roster().map((row) => {
+    // A session in a never-shared folder is counted, never described.
+    const hidden = isPrivate(row.cwd, s.privateFolders ?? []);
+    const facts = hidden ? {} : gitFacts(row.cwd);
+    return {
+      id: row.id,
+      kind: row.kind,
+      title: hidden ? '' : row.title,
+      folder: hidden ? '' : path.basename(String(row.cwd ?? '')),
+      repo: facts.repo ?? '',
+      branch: facts.branch ?? '',
+      subject: facts.subject ?? '',
+      lastWorkedAt: db.getSession(row.id)?.lastWorkedAt ?? null,
+      busy: now - (lastOutputBySession.get(row.id) ?? 0) < 20_000,
+    };
+  });
+  activityMeter.sample({ at: now, idleSeconds: powerMonitor.getSystemIdleTime(), focused: Boolean(BrowserWindow.getFocusedWindow()), locked: screenLocked, sessions });
+}
+
+function startActivity() {
+  try {
+    activityStore = new ActivityStore(path.join(app.getPath('userData'), 'activity'));
+    activityStore.prune();
+    activityMeter = new ActivityMeter({
+      ticketPattern: () => orgService?.state.policy?.ticketPattern ?? '',
+      emit: (minute) => activityStore.append(minute),
+    });
+    activityTimer = setInterval(() => {
+      try { sampleActivity(); } catch (error) { console.error('[activity] sample:', error); }
+    }, 15_000);
+    activityTimer.unref?.();
+  } catch (error) {
+    console.error('[activity] could not start:', error);
+  }
+}
+
+/** My activity, for the panel: today on this machine, and the week's human time by day. */
+function myActivity() {
+  if (!activityStore) return { ok: false, error: 'Not measuring on this machine.' };
+  const today = localDay(Date.now());
+  const week = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = localDay(Date.now() - i * 86_400_000);
+    const sum = summarize(activityStore.day(d));
+    week.push({ day: d, human: sum.human, agent: sum.agent });
+  }
+  return { ok: true, today: { day: today, ...summarize(activityStore.day(today)) }, week };
+}
+
 function createOrgService() {
   try {
     orgRelay = createOrgRelay();
@@ -650,6 +738,10 @@ function createOrgService() {
       fetch: (url, init) => net.fetch(url, init),
       openExternal: (url) => shell.openExternal(url),
       gather: gatherForOrg,
+      activity: {
+        unsent: () => activityStore?.unsent() ?? [],
+        markSent: (upTo) => activityStore?.markSent(upTo),
+      },
       appVersion: app.getVersion(),
       changed: () => send('org:changed', orgService?.overview()),
       log: (line) => console.log(`[org] ${line}`),
@@ -698,6 +790,7 @@ const ORG_VERBS = {
   logout: (s) => s.logout(),
   pause: (s, args) => s.setPaused(args.paused !== false),
   acceptNotice: (s) => s.acceptNotice(),
+  activity: () => myActivity(),
   allowWeb: (s, args) => s.setAllowWeb(args.allow === true),
   disconnectWeb: (s, args) => {
     orgRelay?.disconnect(args.ch ? String(args.ch) : null);
@@ -3847,9 +3940,13 @@ if (isPrimaryInstance) app.whenReady().then(() => {
   orgService = createOrgService();
   // Only once signed in: a machine that never joined a company says nothing to anybody.
   orgService?.start();
+  startActivity();
   // Asleep is away: the company sees it now rather than minutes later, and sees the person back on waking.
   const { powerMonitor } = require('electron');
-  powerMonitor.on('suspend', () => { void orgService?.goodbye(); });
+  powerMonitor.on('suspend', () => {
+    activityMeter?.flush(Date.now());
+    void orgService?.goodbye();
+  });
   powerMonitor.on('resume', () => { void orgService?.sendNow(); });
   powerMonitor.on('lock-screen', () => { screenLocked = true; });
   powerMonitor.on('unlock-screen', () => { screenLocked = false; });
@@ -4843,6 +4940,8 @@ function retireLegacyWorkspace() {
 let springStopped = false;
 app.on('will-quit', () => {
   debuggers.closeAll();
+  // What the meter had open is settled, so it is not lost with the app.
+  try { activityMeter?.flush(Date.now()); } catch { /* quitting either way */ }
   // The phones are told the computer is going, rather than left to time out.
   remoteServer?.stop('Smart Terminal quit on the computer.');
   kubeStreams.stopAll();

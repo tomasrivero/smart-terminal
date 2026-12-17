@@ -124,6 +124,7 @@
     html += '<p>' + status + '</p>';
     if (state.error) html += '<p class="bad">' + esc(state.error) + '</p>';
 
+    html += drawActivity();
     html += drawStats();
 
     var r = o.lastReport;
@@ -188,6 +189,32 @@
   }
 
   function hrs(m) { return m >= 60 ? (m / 60).toFixed(1) + ' h' : m + ' min'; }
+  function hm(m) { return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0'); }
+
+  var FROM = { link: 'linked', branch: 'from the branch', title: 'from the title', commit: 'from a commit' };
+
+  /** My activity: today on this machine, measured here, before anything is synced anywhere. */
+  function drawActivity() {
+    var a = state.activity;
+    if (!a || !a.ok) return '';
+    var t = a.today;
+    var html = '<div class="card"><h2>My activity today</h2>' +
+      '<div class="figures"><div class="figure"><span class="dim small">You</span><strong>' + hm(t.human) + '</strong></div>' +
+      '<div class="figure"><span class="dim small">Your agents</span><strong>' + hm(t.agent) + '</strong></div></div>';
+    if (!t.tasks.length) html += '<p class="dim">Nothing measured yet today. Time counts while you work in a session, and while Claude works in one.</p>';
+    else {
+      html += '<table><thead><tr><th>Task</th><th>You</th><th>Agents</th><th></th></tr></thead><tbody>' + t.tasks.map(function (r) {
+        return '<tr><td>' + (r.task ? '<span class="chip">' + esc(r.task) + '</span>' : '<span class="dim">No task</span>') + '</td>' +
+          '<td>' + hm(r.human) + '</td><td>' + hm(r.agent) + '</td><td class="faint small">' + esc(r.task ? FROM[r.from] || '' : 'place it when you review your week') + '</td></tr>';
+      }).join('') + '</tbody></table>';
+    }
+    var most = Math.max.apply(null, [1].concat(a.week.map(function (d) { return d.human; })));
+    html += '<div class="week">' + a.week.map(function (d) {
+      var label = new Date(d.day + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short' });
+      return '<div class="wday"><span class="faint">' + hm(d.human) + '</span><div class="wtrack"><div class="wbar" style="height:' + Math.round(100 * d.human / most) + '%"></div></div><span class="dim">' + esc(label) + '</span></div>';
+    }).join('') + '</div>';
+    return html + '<p class="faint small">Your time counts while you touch the computer, and a pause of up to 15 minutes (reading, thinking) counts whole. Agents\' time counts while Claude works, whether you are there or not. Nothing here reaches Timelogbook until you review your week and load it.</p></div>';
+  }
 
   /** Your own last seven days, as the company server counts them. */
   function drawStats() {
@@ -262,7 +289,8 @@
       state.overview = o;
       if (!state.server) state.server = o.server || '';
       draw();
-      if (!o.signedIn) { state.stats = null; return; }
+      if (!o.signedIn) { state.stats = null; state.activity = null; return; }
+      call('activity').then(function (a) { state.activity = a; draw(); }, function () { /* the rest of the page does not wait for it */ });
       return call('stats', { days: state.days }).then(function (s) { state.stats = s; draw(); }, function () { /* the report is what matters; the numbers can wait */ });
     }, function (e) { state.error = e.message; draw(); });
   }

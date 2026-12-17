@@ -206,6 +206,49 @@ class PgStore {
     await this.run('INSERT INTO identities (issuer, subject, user_id, created_at) VALUES (?, ?, ?, ?)', issuer, subject, userId, this.now());
   }
 
+  // --- minutes: human and agent time ---------------------------------------------
+  /** A person's minutes from one device. A minute already there is replaced only by a more present one. */
+  async putMinutes(userId, deviceId, rows, agentRows) {
+    for (const r of rows) {
+      await this.run(`INSERT INTO minutes (user_id, minute, day, device_id, rank, state, human, task, task_from, repo, branch)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (user_id, minute) DO UPDATE SET day = excluded.day, device_id = excluded.device_id, rank = excluded.rank,
+          state = excluded.state, human = excluded.human, task = excluded.task, task_from = excluded.task_from,
+          repo = excluded.repo, branch = excluded.branch
+        WHERE excluded.rank < minutes.rank OR (excluded.device_id = minutes.device_id AND excluded.rank <= minutes.rank)`,
+        userId, r.minute, r.day, deviceId, r.rank, r.state, Boolean(r.human), r.task, r.from, r.repo, r.branch);
+    }
+    for (const a of agentRows) {
+      await this.run(`INSERT INTO agent_minutes (user_id, minute, session_key, day, task, task_from, repo, branch)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (user_id, minute, session_key) DO UPDATE SET task = excluded.task, task_from = excluded.task_from, repo = excluded.repo, branch = excluded.branch`,
+        userId, a.minute, a.session, a.day, a.task, a.from, a.repo, a.branch);
+    }
+  }
+  /** One day of a person, added up by task from the minutes, and kept. */
+  async recountDay(userId, day) {
+    const human = await this.all('SELECT COALESCE(task, \'\') AS task, COUNT(*) AS n FROM minutes WHERE user_id = ? AND day = ? AND human = TRUE GROUP BY COALESCE(task, \'\')', userId, day);
+    const agent = await this.all('SELECT COALESCE(task, \'\') AS task, COUNT(*) AS n FROM agent_minutes WHERE user_id = ? AND day = ? GROUP BY COALESCE(task, \'\')', userId, day);
+    const byTask = new Map();
+    for (const r of human) byTask.set(r.task, { human: Number(r.n), agent: 0 });
+    for (const r of agent) byTask.set(r.task, { human: byTask.get(r.task)?.human ?? 0, agent: Number(r.n) });
+    await this.run('DELETE FROM day_totals WHERE user_id = ? AND day = ?', userId, day);
+    for (const [task, t] of byTask) {
+      await this.run('INSERT INTO day_totals (user_id, day, task, human_min, agent_min) VALUES (?, ?, ?, ?, ?)', userId, day, task, t.human, t.agent);
+    }
+  }
+  dayTotalsOf(userId, fromDay, toDay) {
+    return this.all('SELECT day, task, human_min, agent_min FROM day_totals WHERE user_id = ? AND day >= ? AND day <= ? ORDER BY day, task', userId, fromDay, toDay);
+  }
+  dayMinutesOf(userId, day) {
+    return this.all('SELECT minute, state, human, task, task_from, repo, branch FROM minutes WHERE user_id = ? AND day = ? ORDER BY minute', userId, day);
+  }
+  /** Minutes older than this go; the day totals stay. */
+  async forgetMinutesBefore(at) {
+    await this.run('DELETE FROM minutes WHERE minute < ?', at);
+    await this.run('DELETE FROM agent_minutes WHERE minute < ?', at);
+  }
+
   // --- a provider's refresh token, sealed: Timelogbook, to reach its MCP --------------
   async putUpstream(userId, providerId, sealed) {
     await this.run('INSERT INTO upstream_tokens (user_id, provider_id, refresh_sealed, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET provider_id = excluded.provider_id, refresh_sealed = excluded.refresh_sealed, updated_at = excluded.updated_at',

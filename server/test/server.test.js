@@ -1121,3 +1121,50 @@ test('nothing about a person\'s work is taken in before they accept the notice, 
     await s.close();
   }
 });
+
+// ── human and agent time ─────────────────────────────────────────────────────
+test('minutes from two computers count once, the most present one wins, and the day adds up by task', async () => {
+  const s = await boot();
+  try {
+    const admin = await s.webLogin();
+    const ana = await s.call('POST', '/api/admin/users', { cookie: admin, body: { email: 'ana@acme.com', role: 'member' } });
+    const login = async (device) => (await s.call('POST', '/api/app/login', { body: { email: 'ana@acme.com', password: ana.json.password, device } })).json.token;
+    const mac = await login('Mac');
+    const pc = await login('PC');
+    const at = Math.floor(Date.now() / 60_000) * 60_000 - 30 * 60_000;
+    const minute = (i, state, task, agents = []) => ({ m: at + i * 60_000, state, human: state !== 'away', task, from: task ? 'branch' : null, session: { repo: 'acme/api', branch: `feature/${task}` }, agents });
+    const send = (token, minutes) => s.call('POST', '/api/app/activity', { token, body: { sentAt: Date.now(), tz: 'America/Argentina/Buenos_Aires', minutes } });
+
+    const first = await send(mac, [minute(0, 'idle', 'KBK-12'), minute(1, 'active', 'KBK-12', [{ id: 's1', task: 'KBK-12', from: 'branch' }]), minute(2, 'away', null, [{ id: 's1', task: 'KBK-30' }])]);
+    assert.equal(first.status, 200);
+    assert.equal(first.json.upTo, at + 2 * 60_000, 'the app is told how far it was taken in');
+    // The PC, at the same minutes: more present at 0 (wins it), less at 1 (loses it).
+    await send(pc, [minute(0, 'active', 'KBK-99'), minute(1, 'elsewhere', 'KBK-99')]);
+
+    const day = (await s.call('GET', '/api/app/activity?tz=America/Argentina/Buenos_Aires', { token: mac })).json.days;
+    const by = Object.fromEntries(day.map((d) => [d.task, [d.human, d.agent]]));
+    assert.deepEqual(by, { 'KBK-99': [1, 0], 'KBK-12': [1, 1], 'KBK-30': [0, 1] });
+  } finally { await s.close(); }
+});
+
+test('the server keeps to what a minute may say, and on its own clock', async () => {
+  const s = await boot();
+  try {
+    const admin = await s.webLogin();
+    const ana = await s.call('POST', '/api/admin/users', { cookie: admin, body: { email: 'ana@acme.com', role: 'member' } });
+    const token = (await s.call('POST', '/api/app/login', { body: { email: 'ana@acme.com', password: ana.json.password, device: 'Mac' } })).json.token;
+    const now = Date.now();
+    // A device clock two hours behind: its minutes land where they happened.
+    const behind = now - 2 * 3600_000;
+    await s.call('POST', '/api/app/activity', { token, body: { sentAt: behind, tz: 'UTC', minutes: [
+      { m: behind - 60_000, state: 'active', human: true, task: 'kbk-7; DROP TABLE', from: 'branch', session: { repo: 'x'.repeat(500) }, agents: [] },
+      { m: behind, state: 'sleeping', human: true, task: 'KBK-1', agents: [] },
+    ] } });
+    const ana2 = await s.store.userByEmail('ana@acme.com');
+    const kept = await s.store.dayMinutesOf(ana2.id, new Date(now).toISOString().slice(0, 10));
+    assert.equal(kept.length, 1, 'a state that is not one is dropped');
+    assert.ok(Math.abs(Number(kept[0].minute) - (now - 60_000)) < 2 * 60_000, 'moved onto the server\'s clock');
+    assert.equal(kept[0].task, null, 'a task that is not a task key is not kept');
+    assert.equal(kept[0].repo.length, 200);
+  } finally { await s.close(); }
+});

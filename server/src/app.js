@@ -41,6 +41,47 @@ const STATIC = {
 const DEVICE_DAYS = 90;
 const WEB_DAYS = 1;
 const ONLINE_MS = 5 * 60_000;
+const MINUTES_KEPT_DAYS = 90;
+const MINUTE_STATES = { active: 0, elsewhere: 1, idle: 2, away: 3 };
+const TASK_FROM = new Set(['link', 'branch', 'title', 'commit']);
+const TASK_KEY = /^[A-Z0-9][A-Z0-9_-]{0,39}$/;
+
+/** The calendar day of a moment where the person is: their time zone, or UTC when it is not one. */
+function dayIn(at, zone) {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: zone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(at));
+  } catch {
+    return new Date(at).toISOString().slice(0, 10);
+  }
+}
+
+/** A minute as the app sent it, kept to what it may say; null when it says nothing usable. */
+function cleanMinute(raw, shift, zone) {
+  const m = Number(raw?.m);
+  if (!Number.isFinite(m) || !(raw.state in MINUTE_STATES)) return null;
+  const minute = Math.floor((m + shift) / 60_000) * 60_000;
+  const task = (t) => (typeof t === 'string' && TASK_KEY.test(t.toUpperCase()) ? t.toUpperCase() : null);
+  const text = (t, n) => String(t ?? '').slice(0, n);
+  const from = (f) => (TASK_FROM.has(f) ? f : null);
+  return {
+    minute,
+    day: dayIn(minute, zone),
+    rank: MINUTE_STATES[raw.state],
+    state: raw.state,
+    human: raw.human === true,
+    task: raw.human === true ? task(raw.task) : null,
+    from: raw.human === true && task(raw.task) ? from(raw.from) : null,
+    repo: text(raw.session?.repo, 200),
+    branch: text(raw.session?.branch, 200),
+    agents: (Array.isArray(raw.agents) ? raw.agents : []).slice(0, 20).map((a) => ({
+      session: text(a?.id, 80),
+      task: task(a?.task),
+      from: task(a?.task) ? from(a?.from) : null,
+      repo: text(a?.repo, 200),
+      branch: text(a?.branch, 200),
+    })).filter((a) => a.session),
+  };
+}
 /** Timelogbook roles that make a person an administrator here, unless the company names others. */
 const DEFAULT_ADMIN_ROLES = ['ROLE_ADMIN'];
 const DEFAULTS = {
@@ -140,6 +181,8 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
 
   /** Retention, applied when the server starts and once a day after. */
   async function applyRetention() {
+    // Minute by minute is kept 90 days at most; the day totals stay.
+    await store.forgetMinutesBefore(now() - MINUTES_KEPT_DAYS * 86_400_000);
     const keep = Number(settings().retentionDays) || 0;
     if (!keep) return 0;
     return store.forgetBefore(day(now() - keep * 86_400_000));
@@ -572,6 +615,32 @@ function createServer({ dbFile, databaseUrl = '', store: givenStore = null, publ
     if (method === 'GET' && p === '/api/app/me') {
       const { user } = await needDevice(req);
       return send(res, 200, { ok: true, user: publicUser(user), policy: policy() });
+    }
+    if (method === 'POST' && p === '/api/app/activity') {
+      // Settled minutes from the app's meter. Stamped with this server's clock: the device's is moved by how far off it is.
+      const { user, token } = await needDevice(req);
+      if (!accepted(user)) return send(res, 428, { ok: false, error: 'Accept the notice first.', policy: policy() });
+      const body = await readJson(req);
+      const list = Array.isArray(body.minutes) ? body.minutes.slice(0, 1000) : [];
+      const sentAt = Number(body.sentAt);
+      const shift = Number.isFinite(sentAt) ? Math.round((now() - sentAt) / 60_000) * 60_000 : 0;
+      const zone = typeof body.tz === 'string' ? body.tz.slice(0, 64) : 'UTC';
+      // Nothing from the future, and nothing older than what is kept.
+      const rows = list.map((raw) => cleanMinute(raw, shift, zone))
+        .filter((r) => r && r.minute <= now() + 60_000 && r.minute >= now() - MINUTES_KEPT_DAYS * 86_400_000);
+      const agentRows = rows.flatMap((r) => r.agents.map((a) => ({ ...a, minute: r.minute, day: r.day, session: `${token.id}:${a.session}` })));
+      await store.putMinutes(user.id, token.id, rows.filter((r) => r.human || r.agents.length), agentRows);
+      for (const d of new Set(rows.map((r) => r.day))) await store.recountDay(user.id, d);
+      const upTo = list.reduce((max, raw) => Math.max(max, Number(raw?.m) || 0), 0);
+      return send(res, 200, { ok: true, upTo, kept: rows.length });
+    }
+    if (method === 'GET' && p === '/api/app/activity') {
+      // A person's own days, from every computer they use, each minute counted once.
+      const { user } = await needDevice(req);
+      const to = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('to') ?? '') ? url.searchParams.get('to') : dayIn(now(), url.searchParams.get('tz'));
+      const from = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('from') ?? '') ? url.searchParams.get('from') : to;
+      const totals = await store.dayTotalsOf(user.id, from, to);
+      return send(res, 200, { ok: true, from, to, days: totals.map((t) => ({ day: t.day, task: t.task || null, human: Number(t.human_min), agent: Number(t.agent_min) })) });
     }
     if (method === 'POST' && p === '/api/app/notice') {
       // The person read what is collected and said yes, from this device: kept in the log, with the version.

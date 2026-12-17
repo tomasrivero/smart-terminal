@@ -34,7 +34,9 @@ class OrgService {
    * @param appVersion  this build's version
    * @param relay       the terminal relay (org-relay.js), or null
    */
-  constructor({ file, secrets, fetch, openExternal, gather, appVersion, relay = null, changed = () => {}, now = Date.now, log = () => {} }) {
+  constructor({ file, secrets, fetch, openExternal, gather, activity = null, appVersion, relay = null, changed = () => {}, now = Date.now, log = () => {} }) {
+    /** The meter's settled minutes not yet sent: { unsent(), markSent(upTo) }. */
+    this.activity = activity;
     Object.assign(this, { file, secrets, fetch, openExternal, gather, appVersion, relay, changed, now, log });
     this.timer = null;
     this.state = this.load();
@@ -344,6 +346,22 @@ class OrgService {
     this.timer = null;
   }
 
+  /**
+   * The minutes the meter settled since the last time, oldest first, a batch at
+   * a time; what does not go now stays on this machine for next time.
+   */
+  async sendActivity(token) {
+    if (!this.activity || this.state.paused) return;
+    for (let batch = 0; batch < 10; batch++) {
+      const minutes = this.activity.unsent();
+      if (!minutes.length) return;
+      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const answer = await this.call('POST', '/api/app/activity', { token, body: { sentAt: this.now(), tz: zone, minutes } });
+      this.activity.markSent(Number(answer.upTo) || minutes.at(-1).m);
+      if (minutes.length < 600) return;
+    }
+  }
+
   /** Build the report from what the app knows, and send it. */
   async sendNow() {
     const token = this.token();
@@ -363,6 +381,7 @@ class OrgService {
       });
       const answer = await this.call('POST', '/api/app/report', { token, body: report });
       this.save({ lastReport: report, lastSentAt: this.now(), lastError: null, policy: answer.policy ?? policy });
+      await this.sendActivity(token);
     } catch (error) {
       if (error.status === 428) {
         // The company collects more now, or this person never accepted here: ask before sending anything.

@@ -83,6 +83,41 @@ CREATE TABLE IF NOT EXISTS identities (
   PRIMARY KEY (issuer, subject)
 );
 CREATE INDEX IF NOT EXISTS identities_user ON identities (user_id);
+CREATE TABLE IF NOT EXISTS minutes (
+  user_id TEXT NOT NULL,
+  minute INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  device_id TEXT NOT NULL,
+  rank INTEGER NOT NULL,
+  state TEXT NOT NULL,
+  human INTEGER NOT NULL,
+  task TEXT,
+  task_from TEXT,
+  repo TEXT NOT NULL DEFAULT '',
+  branch TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (user_id, minute)
+);
+CREATE INDEX IF NOT EXISTS minutes_day ON minutes (user_id, day);
+CREATE TABLE IF NOT EXISTS agent_minutes (
+  user_id TEXT NOT NULL,
+  minute INTEGER NOT NULL,
+  session_key TEXT NOT NULL,
+  day TEXT NOT NULL,
+  task TEXT,
+  task_from TEXT,
+  repo TEXT NOT NULL DEFAULT '',
+  branch TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (user_id, minute, session_key)
+);
+CREATE INDEX IF NOT EXISTS agent_minutes_day ON agent_minutes (user_id, day);
+CREATE TABLE IF NOT EXISTS day_totals (
+  user_id TEXT NOT NULL,
+  day TEXT NOT NULL,
+  task TEXT NOT NULL DEFAULT '',
+  human_min INTEGER NOT NULL DEFAULT 0,
+  agent_min INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, day, task)
+);
 CREATE TABLE IF NOT EXISTS upstream_tokens (
   user_id TEXT PRIMARY KEY REFERENCES users(id),
   provider_id TEXT NOT NULL,
@@ -205,6 +240,49 @@ class Store {
   }
   linkIdentity(userId, issuer, subject) {
     this.run('INSERT INTO identities (issuer, subject, user_id, created_at) VALUES (?, ?, ?, ?)', issuer, subject, userId, this.now());
+  }
+
+  // --- minutes: human and agent time ---------------------------------------------
+  /** A person's minutes from one device. A minute already there is replaced only by a more present one. */
+  putMinutes(userId, deviceId, rows, agentRows) {
+    for (const r of rows) {
+      this.run(`INSERT INTO minutes (user_id, minute, day, device_id, rank, state, human, task, task_from, repo, branch)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (user_id, minute) DO UPDATE SET day = excluded.day, device_id = excluded.device_id, rank = excluded.rank,
+          state = excluded.state, human = excluded.human, task = excluded.task, task_from = excluded.task_from,
+          repo = excluded.repo, branch = excluded.branch
+        WHERE excluded.rank < minutes.rank OR (excluded.device_id = minutes.device_id AND excluded.rank <= minutes.rank)`,
+        userId, r.minute, r.day, deviceId, r.rank, r.state, (r.human ? 1 : 0), r.task, r.from, r.repo, r.branch);
+    }
+    for (const a of agentRows) {
+      this.run(`INSERT INTO agent_minutes (user_id, minute, session_key, day, task, task_from, repo, branch)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (user_id, minute, session_key) DO UPDATE SET task = excluded.task, task_from = excluded.task_from, repo = excluded.repo, branch = excluded.branch`,
+        userId, a.minute, a.session, a.day, a.task, a.from, a.repo, a.branch);
+    }
+  }
+  /** One day of a person, added up by task from the minutes, and kept. */
+  recountDay(userId, day) {
+    const human = this.all('SELECT COALESCE(task, \'\') AS task, COUNT(*) AS n FROM minutes WHERE user_id = ? AND day = ? AND human = 1 GROUP BY COALESCE(task, \'\')', userId, day);
+    const agent = this.all('SELECT COALESCE(task, \'\') AS task, COUNT(*) AS n FROM agent_minutes WHERE user_id = ? AND day = ? GROUP BY COALESCE(task, \'\')', userId, day);
+    const byTask = new Map();
+    for (const r of human) byTask.set(r.task, { human: Number(r.n), agent: 0 });
+    for (const r of agent) byTask.set(r.task, { human: byTask.get(r.task)?.human ?? 0, agent: Number(r.n) });
+    this.run('DELETE FROM day_totals WHERE user_id = ? AND day = ?', userId, day);
+    for (const [task, t] of byTask) {
+      this.run('INSERT INTO day_totals (user_id, day, task, human_min, agent_min) VALUES (?, ?, ?, ?, ?)', userId, day, task, t.human, t.agent);
+    }
+  }
+  dayTotalsOf(userId, fromDay, toDay) {
+    return this.all('SELECT day, task, human_min, agent_min FROM day_totals WHERE user_id = ? AND day >= ? AND day <= ? ORDER BY day, task', userId, fromDay, toDay);
+  }
+  dayMinutesOf(userId, day) {
+    return this.all('SELECT minute, state, human, task, task_from, repo, branch FROM minutes WHERE user_id = ? AND day = ? ORDER BY minute', userId, day);
+  }
+  /** Minutes older than this go; the day totals stay. */
+  forgetMinutesBefore(at) {
+    this.run('DELETE FROM minutes WHERE minute < ?', at);
+    this.run('DELETE FROM agent_minutes WHERE minute < ?', at);
   }
 
   // --- a provider's refresh token, sealed: Timelogbook, to reach its MCP --------------

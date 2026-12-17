@@ -458,3 +458,24 @@ test('when the company starts collecting more, the server says so and the app as
   assert.equal(s.overview().notice.version, 2);
   assert.equal(s.overview().lastError, null);
 });
+
+test('the meter\'s minutes go with the report, and what the server took in is not sent again', async () => {
+  const policy = { reportEveryMinutes: 2, noticeVersion: 1 };
+  const sent = [];
+  let upTo = 0;
+  const minutes = [{ m: 1000, state: 'active', human: true }, { m: 61_000, state: 'idle', human: true }];
+  const { s, calls } = service({ answers: {
+    '/api/app/report': { status: 200, body: { ok: true, policy } },
+    '/api/app/activity': (init) => { const b = JSON.parse(init.body); sent.push(b); return { status: 200, body: { ok: true, upTo: b.minutes.at(-1).m } }; },
+  } });
+  s.activity = { unsent: () => minutes.filter((m) => m.m > upTo), markSent: (u) => { upTo = u; } };
+  s.save({ server: 'https://org.acme.com', token: 'enc:t', user: { id: 'u1', email: 'a@acme.com' }, policy, noticeAccepted: { u1: 1 } });
+  await s.sendNow();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].minutes.length, 2);
+  assert.ok(sent[0].tz, 'with the person\'s time zone');
+  assert.equal(upTo, 61_000);
+  await s.sendNow();
+  assert.equal(sent.length, 1, 'nothing new, nothing sent');
+  assert.ok(calls.filter((c) => c.url.endsWith('/api/app/report')).length === 2);
+});

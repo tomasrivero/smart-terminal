@@ -115,8 +115,13 @@ async function resolveTargets(tasks, { mcp, date, remembered = {} }) {
   let listed = null;
   const timesheets = async () => {
     if (!listed) {
-      const answer = answerOf(await mcp('me', 'me_list_timesheets', { date }));
-      listed = answer.items ?? answer.projects ?? [];
+      // Every page: a person on many projects has more than one.
+      listed = [];
+      for (let page = 0; page < 20; page++) {
+        const answer = answerOf(await mcp('me', 'me_list_timesheets', { date, page, size: 50 }));
+        listed.push(...(answer.items ?? []));
+        if (!answer.page?.hasMore) break;
+      }
     }
     return listed;
   };
@@ -134,7 +139,7 @@ async function resolveTargets(tasks, { mcp, date, remembered = {} }) {
       questions.push({ task, why: `Timelogbook has no task ${task} you can see (${error.message}). Place its time on another task, or leave it out.`, options: [] });
       continue;
     }
-    const projectId = found.projectId ?? found.project?.id ?? found.spaceId ?? null;
+    const projectId = found.projectId ?? null;
     const project = (await timesheets()).find((p) => p.projectId === projectId);
     if (!project || !(project.timesheets ?? []).length) {
       questions.push({ task, why: `${task} is in a project you cannot log hours on (no open timesheet of yours there).`, options: [] });

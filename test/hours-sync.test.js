@@ -50,7 +50,7 @@ test('tasks are resolved to their project\'s timesheet; a personal task, an unkn
   const calls = [];
   const mcp = async (app, tool, args) => {
     calls.push([app, tool, args]);
-    if (tool === 'me_list_timesheets') return ok({ items: projects });
+    if (tool === 'me_list_timesheets') return ok(args.page === 0 ? { items: [projects[0]], page: { hasMore: true } } : { items: [projects[1]], page: { hasMore: false } });
     if (tool === 'tasks_get_task') return args.key === 'KBK-12' ? ok({ key: 'KBK-12', projectId: 'p1' }) : args.key === 'BIL-2' ? ok({ projectId: 'p3' }) : refused('No such task.');
     throw new Error(tool);
   };
@@ -60,7 +60,7 @@ test('tasks are resolved to their project\'s timesheet; a personal task, an unkn
   assert.deepEqual(questions.map((q) => q.task), ['T-7', 'NOPE-1', 'BIL-2']);
   assert.equal(questions[0].options.length, 4, 'a personal task can go on any of their timesheets');
   assert.equal(questions[2].options.length, 2);
-  assert.equal(calls.filter((c) => c[1] === 'me_list_timesheets').length, 1, 'asked once');
+  assert.equal(calls.filter((c) => c[1] === 'me_list_timesheets').length, 2, 'every page, once');
 });
 
 test('loading says what Timelogbook did with each timesheet: loaded, with warnings, or refused', async () => {

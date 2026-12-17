@@ -278,6 +278,13 @@
   table.list tr.repo-group td { padding: 10px 8px 4px; background: transparent; border-bottom: 1px solid var(--border); }
   table.list tr.repo-group:first-child td { padding-top: 4px; }
   table.list tr.repo-group .repo-group-name { font-weight: 600; }
+  /* An order found rather than declared: a quiet accent, louder when one branch is built on another. */
+  .branch-sync-actions { display: inline-flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+  .btn.icon-btn { display: inline-flex; align-items: center; gap: 5px; }
+  .chip.order-chip { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); color: var(--accent); }
+  .chip.order-chip.is-built { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  table.list tr.repo-group .order-line { margin-left: 12px; font-size: 0.917rem; color: var(--accent); }
+  .banner.order-banner { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: color-mix(in srgb, var(--accent) 8%, transparent); }
   table.list tr.repo-group:hover td { background: transparent; }
   .title-cell { min-width: 260px; }
   .title-cell .t { font-weight: 500; }
@@ -674,6 +681,9 @@
   .branch-sync { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 6px 10px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--ok, #4fa356) 35%, var(--border)); background: color-mix(in srgb, var(--ok, #4fa356) 7%, var(--bg-panel)); font-size: 12.5px; }
   .branch-sync .faint { margin-left: auto; white-space: nowrap; }
   .branch-sync-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok, #4fa356); flex: none; }
+  .branch-sync:not(.is-ok) { border-color: var(--border); background: var(--bg-panel); }
+  .branch-sync:not(.is-ok) .branch-sync-dot { background: var(--text-faint); }
+  .branch-sync .faint + .branch-sync-actions { margin-left: 8px; }
 
   /* ── the numbers across the top ───────────────────────────────────────────
      These are the first thing anybody looks at and they were flat boxes. The
@@ -2256,6 +2266,58 @@
     return '<span class="chip foreseen-chip" title="' + esc('Changes the same lines as these open pull requests: whichever merges second will have conflicts in\n' + tip) + '">clashes with ' + list.slice(0, 3).map(function (one) { return '#' + one.prId; }).join(' ') + (list.length > 3 ? ' …' : '') + '</span>';
   }
 
+  /** Why a pull request should follow another, in words. */
+  function afterWhy(one) {
+    return one.why === 'built' ? 'its branch was cut from #' + one.prId + '\'s, so it carries those commits' : 'both change the same lines and #' + one.prId + ' is older: merge it first, then update this one';
+  }
+
+  /** "after #17" on the board: an order nobody declared, found in the clone. */
+  function afterChip(row) {
+    var list = (row && row.after) || [];
+    var pr = (row && row.pr) || {};
+    if (!list.length || (pr.state && pr.state !== 'OPEN')) return '';
+    var built = list.some(function (one) { return one.why === 'built'; });
+    return '<span class="chip order-chip' + (built ? ' is-built' : '') + '" title="' + esc('Suggested to merge after:\n' + list.map(function (one) { return '#' + one.prId + ' ' + one.title + ' — ' + afterWhy(one); }).join('\n')) + '"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h9M9 4.5 12.5 8 9 11.5"/></svg>after ' + list.slice(0, 3).map(function (one) { return '#' + one.prId; }).join(' ') + '</span>';
+  }
+
+  /**
+   * The order a repository's open pull requests should go in, when some have
+   * to follow others: the ones that must wait put after what they wait for,
+   * everything else by number. Null when nothing has to follow anything.
+   */
+  function suggestedOrder(rows) {
+    var open = rows.filter(function (r) { return r.pr && r.pr.state === 'OPEN'; });
+    var ids = open.map(function (r) { return r.pr.id; });
+    var needs = {};
+    var any = false;
+    open.forEach(function (r) {
+      needs[r.pr.id] = ((r.after) || []).map(function (one) { return one.prId; }).filter(function (id) { return ids.indexOf(id) >= 0; });
+      if (needs[r.pr.id].length) any = true;
+    });
+    if (!any) return null;
+    var done = [];
+    var left = ids.slice().sort(function (a, b) { return a - b; });
+    while (left.length) {
+      var next = left.filter(function (id) { return needs[id].every(function (n) { return done.indexOf(n) >= 0; }); })[0];
+      // A cycle (two that clash and each built on the other cannot happen; two clashes can): the lowest number breaks it.
+      if (next === undefined) next = left[0];
+      done.push(next);
+      left.splice(left.indexOf(next), 1);
+    }
+    return done;
+  }
+
+  /** On the pull request: what it should merge after, and why, each one a way there. */
+  function afterHtml(v) {
+    var list = (v && v.after) || [];
+    if (!list.length || !v.pr || v.pr.state !== 'OPEN') return '';
+    var repoId = v.pr.repoId || (v.repo && v.repo.id) || '';
+    return '<div class="banner order-banner"><strong>Suggested order: merge this one after ' + list.map(function (one) { return '#' + one.prId; }).join(', ') + '.</strong> Nobody declared it; it was found in the clone.' +
+      '<ul class="conflict-list">' + list.map(function (one) {
+        return '<li><button class="link" data-act="open-pr" data-repo="' + esc(repoId) + '" data-pr="' + esc(one.prId) + '">#' + esc(one.prId) + '</button> <span class="dim">' + esc(one.title) + '</span> — ' + esc(afterWhy(one)) + '</li>';
+      }).join('') + '</ul></div>';
+  }
+
   /** The same on the pull request: each one, its title and the files, and what to do about it. */
   function foreseenHtml(v) {
     // Sharing only a migration number is the migrations card's to say, with its way out.
@@ -2505,9 +2567,8 @@
     /*
      * One repository's pull requests together, under its name.
      *
-     * Ordered by name, and within a repository in the order the board already
-     * chose — what needs you most first — so grouping moves rows between
-     * repositories and never reorders one repository's own. The heading takes
+     * Ordered by name, and within a repository by pull request number — the
+     * order they were opened in, the one people follow them by. The heading takes
      * the place of the repository chip on every row, which only repeated it.
      */
     var grouped = withRepo && byRepo();
@@ -2520,7 +2581,8 @@
       });
       order.sort(function (a, b) { return String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' }); });
       rows = [];
-      order.forEach(function (repo) { rows = rows.concat(byName[repo.id]); });
+      // Within a repository by number, the order they were opened in: the natural way to follow them.
+      order.forEach(function (repo) { rows = rows.concat(byName[repo.id].slice().sort(function (a, b) { return a.pr.id - b.pr.id; })); });
       withRepo = false;
     }
     var lastRepo = null;
@@ -2535,8 +2597,11 @@
       if (grouped && row.repoId !== lastRepo) {
         lastRepo = row.repoId;
         var count = rows.filter(function (one) { return one.repoId === row.repoId; }).length;
+        var order = suggestedOrder(rows.filter(function (one) { return one.repoId === row.repoId; }));
         html += '<tr class="repo-group"><td colspan="6"><span class="repo-group-name">' + esc(row.repoName) + '</span> <span class="count">' + count + '</span>' +
-          ' <button class="link" data-act="open-prs" data-repo="' + esc(row.repoId) + '" style="font-size:0.917rem;margin-left:6px">all its pull requests</button></td></tr>';
+          ' <button class="link" data-act="open-prs" data-repo="' + esc(row.repoId) + '" style="font-size:0.917rem;margin-left:6px">all its pull requests</button>' +
+          (order ? ' <span class="order-line" title="Some of these have to go in before others: found in the clone, not declared. Hover a row\'s &quot;after&quot; chip for why.">Suggested merge order: ' + order.map(function (id) { return '#' + id; }).join(' → ') + '</span>' : '') +
+          '</td></tr>';
       }
       var pr = row.pr;
       var closed = pr.state !== 'OPEN';
@@ -2547,7 +2612,7 @@
         (row.migrations ? ' ' + migChip(row) : '') +
         (row.pendingReturn ? ' · <span class="warn">' + row.pendingReturn + ' fix(es) to hand back</span>' : '') + '</div>' + runStrip(row) + '</td>' +
         '<td class="faint" title="' + esc(pr.createdOn) + '">' + (row.ageDays != null ? row.ageDays + 'd ' : '') + '<span class="' + (row.ageDays >= 14 ? 'bad' : row.ageDays >= 7 ? 'warn' : '') + '">' + ageMark(row.ageDays) + '</span></td>' +
-        '<td><div class="row">' + conflictChip(row) + foreseenChip(row) + mergeHoldChips(row) + row.flags.map(flagChip).join('') + remindCell(row) + '</div></td>' +
+        '<td><div class="row">' + conflictChip(row) + foreseenChip(row) + afterChip(row) + mergeHoldChips(row) + row.flags.map(flagChip).join('') + remindCell(row) + '</div></td>' +
         '<td class="faint">' + (row.findings.total ? row.findings.published + '/' + row.findings.total + (row.findings.unresolved ? ' <span class="warn">· ' + row.findings.unresolved + ' open</span>' : '') : '') + '</td>' +
         '<td class="faint">' + (row.costUsd ? money(row.costUsd) : '') + '</td></tr>';
     });
@@ -3243,12 +3308,38 @@
    */
   function branchSyncHtml(v) {
     var b = v.branchSync;
-    if (!b || v.pr.state !== 'OPEN' || !Number.isInteger(b.count)) return '';
+    if (!v.pr || v.pr.state !== 'OPEN') return '';
     var target = v.pr.targetBranch || 'the target';
-    if (b.count > 0) return '';
-    return '<div class="branch-sync is-ok"><span class="branch-sync-dot"></span><span><strong>Up to date with ' + esc(target) + '</strong>' +
-      (b.sync ? ' · ' + esc(syncWords(b.sync, target)) : '') + '</span>' +
-      (b.at ? '<span class="faint">checked ' + esc(when(b.at)) + '</span>' : '') + '</div>';
+    var known = b && Number.isInteger(b.count);
+    if (known && b.count > 0) return '';
+    var buttons = refreshButtons(v);
+    // Not known and nothing to offer: nothing worth a line.
+    if (!known && !buttons) return '';
+    return '<div class="branch-sync' + (known ? ' is-ok' : '') + '"><span class="branch-sync-dot"></span><span><strong>' + (known ? 'Up to date with ' + esc(target) : 'Not known yet whether it has everything ' + esc(target) + ' has') + '</strong>' +
+      (known && b.sync ? ' · ' + esc(syncWords(b.sync, target)) : '') + '</span>' +
+      (known && b.at ? '<span class="faint">checked ' + esc(when(b.at)) + '</span>' : '') + buttons + '</div>';
+  }
+
+  /**
+   * "Update from develop" and "Rebase on develop", offered whatever the count
+   * says: the author may want the target's newest in before a review or a
+   * build, and that is theirs to ask. Quiet, beside the line that says where
+   * the branch stands; a ↓ and a ⤴ so the two read apart at a glance.
+   */
+  function refreshButtons(v) {
+    var r = v.branchRefresh;
+    if (!r || !r.how) return '';
+    var target = v.pr.targetBranch || 'the target';
+    var forge = v.repo.provider === 'GITHUB' ? 'GitHub' : v.repo.provider === 'FORGEJO' ? 'Forgejo' : 'Bitbucket';
+    var how = r.how === 'forge' ? forge + ' merges ' + target + ' into ' + v.pr.sourceBranch : target + ' is merged into ' + v.pr.sourceBranch + ' in a separate copy and pushed, only if it goes in without conflicts';
+    var html = '<span class="branch-sync-actions">' +
+      '<button class="btn small icon-btn" data-act="update-branch" data-style="merge"' + busyAttr(prKey('update-branch')) + ' title="' + esc(how + '. Nothing happens when it already has everything; conflicts open the conflict resolution.') + '">' +
+      '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v8M4.8 7.4 8 10.6l3.2-3.2M3 13.5h10"/></svg>Update from ' + esc(target) + '</button>';
+    if ((r.styles || []).indexOf('rebase') >= 0) {
+      html += '<button class="btn small icon-btn" data-act="update-branch" data-style="rebase"' + busyAttr(prKey('update-branch')) + ' title="' + esc('Replays the branch\'s commits on ' + target + ': no merge commit, but every commit gets a new hash (the author resets their local copy).') + '">' +
+        '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.6" cy="3.6" r="1.6"/><circle cx="11.4" cy="12.4" r="1.6"/><path d="M4.6 5.2v3.2c0 2 1.6 4 5.2 4M9.6 10.6l1.8 1.8-1.8 1.8"/></svg>Rebase on ' + esc(target) + '</button>';
+    }
+    return html + '</span>';
   }
 
   /** Behind its target, without the merge being held on it: said quietly, with the way to bring it up to date. */
@@ -3717,6 +3808,7 @@
     }
     html += forgeMergeHtml(v);
     html += foreseenHtml(v);
+    html += afterHtml(v);
     if (state.decline) {
       html += '<div class="card" style="margin-top:8px"><strong>Decline #' + v.pr.id + '</strong><div class="faint">The reason is posted as a comment first; then the PR is closed.</div>' +
         '<textarea rows="3" data-edit="decline-reason" style="margin-top:6px">' + esc(edit('decline-reason')) + '</textarea><div class="row" style="margin-top:6px"><button class="btn danger" data-act="decline"' + busyAttr(prKey('decline')) + '>Decline</button><button class="btn" data-act="decline-close">Cancel</button></div></div>';
@@ -6284,7 +6376,7 @@
     if (pr.sourceBranch) html += '<div class="ln mono">' + esc(pr.sourceBranch) + ' → ' + esc(pr.targetBranch || '') + '</div>';
     if (row) {
       var f = row.findings || {};
-      var chips = conflictChip(row) + foreseenChip(row) + mergeHoldChips(row) + (row.flags || []).map(flagChip).join('');
+      var chips = conflictChip(row) + foreseenChip(row) + afterChip(row) + mergeHoldChips(row) + (row.flags || []).map(flagChip).join('');
       if (f.total) chips += '<span class="chip' + (f.unresolved ? ' mine' : '') + '">' + f.published + '/' + f.total + ' findings' + (f.unresolved ? ' · ' + f.unresolved + ' open' : '') + '</span>';
       if (row.pendingReturn) chips += '<span class="chip mine">' + row.pendingReturn + ' fix(es) to hand back</span>';
       chips += migChip(row);

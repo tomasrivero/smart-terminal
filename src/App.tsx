@@ -140,6 +140,7 @@ export function App() {
     settings.accent,
     settings.uiScale,
     settings.corners,
+    settings.tree,
   ]);
 
   /*

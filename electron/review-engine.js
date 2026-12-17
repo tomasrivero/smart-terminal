@@ -827,6 +827,22 @@ class ReviewEngine {
     return { behind: true, required, how, styles: rebases ? ['merge', 'rebase'] : ['merge'], count: clone?.count > 0 ? clone.count : null };
   }
 
+  /**
+   * "Update the branch" offered always, behind or not: the ways this pull
+   * request's branch can take its target in from here — `{ how, styles }` —
+   * or null when none (a fork's branch, no clone, a forge that cannot).
+   */
+  branchRefresh(repoId, prId) {
+    const repo = this.store.repo(repoId);
+    const pr = this.store.pr(repoId, prId);
+    if (!repo || !pr || pr.state !== 'OPEN' || repo.movedTo) return null;
+    const viaForge = typeof this.forge.of(repo)?.updateBranch === 'function';
+    const viaClone = Boolean(repo.localPath && !/:/.test(String(pr.sourceBranch ?? '')));
+    const how = viaForge ? 'forge' : viaClone ? 'clone' : null;
+    if (!how) return null;
+    return { how, styles: this.forgeRebases(repoId) || viaClone ? ['merge', 'rebase'] : ['merge'] };
+  }
+
   /** Whether the forge itself rebases a branch on its target (Forgejo); elsewhere the clone does it. */
   forgeRebases(repoId) {
     return this.store.repo(repoId)?.provider === 'FORGEJO';
@@ -2118,6 +2134,14 @@ class ReviewEngine {
     const found = new Map();
     let budget = PREDICT_PAIRS;
     const add = (prId, other, files) => found.set(prId, [...(found.get(prId) ?? []), { prId: other, files }]);
+    /*
+     * An order nobody stated: a branch cut from another open pull request's
+     * branch carries its commits, so that one has to go in first — merged the
+     * other way round, the second would bring the first in unreviewed as part
+     * of itself. `after`: prId → the pull requests it has to follow, and why.
+     */
+    const after = new Map();
+    const follow = (prId, first, why) => after.set(prId, [...(after.get(prId) ?? []), { prId: first, why }]);
     for (const prs of byTarget.values()) {
       if (prs.length < 2) continue;
       const target = prs[0].conflictsShas.target;
@@ -2127,6 +2151,19 @@ class ReviewEngine {
         if (!keep.has(key)) keep.set(key, kept.has(key) ? kept.get(key) : await Promise.resolve(this.git.branchFiles(repo.localPath, target, pr.conflictsShas.source)).catch(() => null));
         return keep.get(key);
       };
+      // Built on another one: its head is inside this branch, and not yet in the target.
+      if (this.git.isAncestor) {
+        for (const a of prs) {
+          for (const b of prs) {
+            if (a === b || a.conflictsShas.source === b.conflictsShas.source) continue;
+            const key = `stack\0${target}\0${a.conflictsShas.source}\0${b.conflictsShas.source}`;
+            let stacked = kept.has(key) ? kept.get(key) : null;
+            if (stacked === null) stacked = Boolean(await Promise.resolve(this.git.isAncestor(repo.localPath, a.conflictsShas.source, b.conflictsShas.source)).catch(() => false));
+            keep.set(key, stacked);
+            if (stacked) follow(b.id, a.id, 'built');
+          }
+        }
+      }
       for (let i = 0; i < prs.length; i++) {
         for (let j = i + 1; j < prs.length; j++) {
           let [first, second] = [prs[i], prs[j]];
@@ -2154,6 +2191,9 @@ class ReviewEngine {
           if (!fresh.length) continue;
           add(first.id, second.id, fresh);
           add(second.id, first.id, fresh);
+          // Two that touch the same lines: the older first, so the newer one is the one rebased onto it — unless one is built on the other, which says it already.
+          const [older, newer] = first.id < second.id ? [first, second] : [second, first];
+          if (!(after.get(older.id) ?? []).some((one) => one.prId === newer.id)) follow(newer.id, older.id, 'clash');
         }
       }
     }
@@ -2167,9 +2207,11 @@ class ReviewEngine {
         /* kept in memory all the same; a restart works them out again */
       }
     }
-    const before = JSON.stringify([...(this.predicted.get(repoId) ?? new Map())]);
+    const before = JSON.stringify([...(this.predicted.get(repoId) ?? new Map())]) + JSON.stringify([...(this.ordered?.get(repoId) ?? new Map())]);
     this.predicted.set(repoId, found);
-    if (JSON.stringify([...found]) !== before) this.changed(repoId);
+    this.ordered ??= new Map();
+    this.ordered.set(repoId, after);
+    if (JSON.stringify([...found]) + JSON.stringify([...after]) !== before) this.changed(repoId);
   }
 
   /**
@@ -2178,6 +2220,22 @@ class ReviewEngine {
    * that has merged (or closed) since it was foreseen: its target moved, this
    * one's own answer is being asked again, and the files are the likeliest.
    */
+  /**
+   * The open pull requests this one should merge after, found rather than
+   * declared: `[{ prId, title, why }]` — `built` when its branch was cut from
+   * that one's, `clash` when both change the same lines and that one is older.
+   * Only those still open: one that went in is no longer an order to follow.
+   */
+  orderOf(repoId, prId) {
+    const list = this.ordered?.get(repoId)?.get(Number(prId)) ?? [];
+    const seen = new Set();
+    return list
+      .filter((one) => (seen.has(one.prId) ? false : seen.add(one.prId)))
+      .map((one) => ({ one, other: this.store.pr(repoId, one.prId) }))
+      .filter(({ other }) => other && other.state === 'OPEN')
+      .map(({ one, other }) => ({ prId: one.prId, title: other.title ?? '', why: one.why }));
+  }
+
   predictedOf(repoId, prId) {
     const list = this.predicted?.get(repoId)?.get(Number(prId)) ?? [];
     return list.map((one) => {

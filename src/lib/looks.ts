@@ -478,6 +478,18 @@ export function applyLook(settings: Settings) {
   // Pills follow the corners too: square buttons beside round chips looked like two apps.
   root.style.setProperty('--r-pill', settings.corners === 'square' ? `${corners.md}px` : '999px');
 
+  // The project tree: its size, density and colours, and what its rows show.
+  const tree = treeMetrics(settings);
+  root.style.setProperty('--tree-fs', `${tree.fontPx}px`);
+  root.style.setProperty('--tree-row-h', `${tree.rowPx}px`);
+  root.style.setProperty('--tree-icon', `${tree.iconPx}px`);
+  if (settings.tree?.nameColour) root.style.setProperty('--tree-name', settings.tree.nameColour);
+  else root.style.removeProperty('--tree-name');
+  if (settings.tree?.detailColour) root.style.setProperty('--tree-detail', settings.tree.detailColour);
+  else root.style.removeProperty('--tree-detail');
+  root.toggleAttribute('data-tree-bold', Boolean(settings.tree?.moduleBold));
+  root.toggleAttribute('data-tree-no-detail', settings.tree?.showDetail === false);
+
   for (const [name, colour] of Object.entries(syntaxFor(theme))) {
     root.style.setProperty(`--syn-${name}`, colour);
   }
@@ -628,4 +640,15 @@ function readableOn(colour: string, on: string, dark: boolean, minimum = 4.5) {
     rgb = rgb.map((c, i) => c + (target[i] - c) * 0.1) as [number, number, number];
   }
   return hex(rgb);
+}
+
+/** The project tree's sizes in pixels, from the settings: what CSS and the virtual lists both go by. */
+export function treeMetrics(settings: Pick<Settings, 'tree' | 'uiScale'>) {
+  const scale = settings.uiScale || 1;
+  const look = settings.tree;
+  const font = { small: 11.5, default: 12.5, large: 13.5, larger: 14.5 }[look?.fontSize ?? 'default'] ?? 12.5;
+  const room = { compact: 5, normal: 9.5, comfortable: 14 }[look?.density ?? 'normal'] ?? 9.5;
+  const icon = { small: 12, default: 14, large: 17 }[look?.iconSize ?? 'default'] ?? 14;
+  const fontPx = Math.round(font * scale * 2) / 2;
+  return { fontPx, rowPx: Math.round(fontPx + room * scale), iconPx: Math.round(icon * scale) };
 }

@@ -1470,7 +1470,7 @@ test('a change elsewhere draws its check, and the state of its pull request with
 });
 
 test('a branch behind its target offers "Update the branch" (and "Rebase it" on Forgejo), held on it or not', () => {
-  const M = fromPanel(['esc', 'MERGE_REFUSAL_TITLES', 'heldTitle', 'AUTHOR_FIXES', 'mergeRefusalHtml', 'branchUpdateButtons', 'syncWords', 'branchSyncHtml', 'branchUpdateHtml']);
+  const M = fromPanel(['esc', 'MERGE_REFUSAL_TITLES', 'heldTitle', 'AUTHOR_FIXES', 'mergeRefusalHtml', 'branchUpdateButtons', 'syncWords', 'branchSyncHtml', 'refreshButtons', 'branchUpdateHtml']);
   Object.assign(M, { busyAttr: () => '', prKey: (key) => key, isMe: () => false, shortName: (name) => String(name).split(' ')[0], when: () => 'now' });
   const view = (provider, update, refusal) => ({ repo: { provider }, pr: { author: 'Ana', state: 'OPEN', sourceBranch: 'feat/<x>', targetBranch: 'main', url: 'u' }, branchUpdate: update, mergeRefusal: refusal ?? null });
   const held = M.mergeRefusalHtml(view('GITHUB', { behind: true, required: true, how: 'forge', styles: ['merge'] }), { reason: 'behind', message: 'behind main', predicted: true });
@@ -1579,10 +1579,10 @@ test('"Fixes" lists every pull request with a fix still wanting something, the m
  * never offered where the merge can only be refused.
  */
 test('the merge card merges the head it was opened on: new commits while it is open take its Merge away', () => {
-  const M = fromPanel(['esc', 'MERGE_REFUSAL_TITLES', 'heldTitle', 'AUTHOR_FIXES', 'mergeRefusalHtml', 'branchUpdateButtons', 'syncWords', 'branchSyncHtml', 'branchUpdateHtml', 'autoMergeHtml', 'heldBanner', 'buildHolds', 'pendingWords', 'mergeSurelyRefused', 'FORGE_ENFORCED', 'mergeLabel', 'mergeButton', 'drawActionsRest', 'mergeHoldChips', 'mergeRefused']);
+  const M = fromPanel(['esc', 'MERGE_REFUSAL_TITLES', 'heldTitle', 'AUTHOR_FIXES', 'mergeRefusalHtml', 'branchUpdateButtons', 'syncWords', 'branchSyncHtml', 'refreshButtons', 'branchUpdateHtml', 'autoMergeHtml', 'heldBanner', 'buildHolds', 'pendingWords', 'mergeSurelyRefused', 'FORGE_ENFORCED', 'mergeLabel', 'mergeButton', 'drawActionsRest', 'mergeHoldChips', 'mergeRefused']);
   Object.assign(M, {
     busyAttr: () => '', prKey: (k) => k, isMe: () => false, shortName: (n) => String(n).split(' ')[0], when: () => 'now',
-    isOpen: () => false, edit: (k, d) => d, drawPrMigrations: () => '', forgeMergeHtml: () => '', foreseenHtml: () => '',
+    isOpen: () => false, edit: (k, d) => d, drawPrMigrations: () => '', forgeMergeHtml: () => '', foreseenHtml: () => '', afterHtml: () => '',
     mergeState: () => ({ kind: 'clean' }), conflictState: () => null,
   });
   const view = (headSha) => ({ repo: { provider: 'BITBUCKET', fixMode: 'MANUAL', id: 'r' }, pr: { id: 3, state: 'OPEN', author: 'Ana Q', url: 'u', headSha, sourceBranch: 'f', targetBranch: 'main', title: 't' }, settings: {}, mergeRefusal: null, mergeHold: null, mergeBlocker: null, mergeGate: null });
@@ -1617,10 +1617,10 @@ test('the merge card merges the head it was opened on: new commits while it is o
 });
 
 test('the merge area says each hold once, with its way out, and never offers a merge that can only be refused', () => {
-  const M = fromPanel(['esc', 'MERGE_REFUSAL_TITLES', 'heldTitle', 'AUTHOR_FIXES', 'mergeRefusalHtml', 'branchUpdateButtons', 'syncWords', 'branchSyncHtml', 'branchUpdateHtml', 'autoMergeHtml', 'heldBanner', 'buildHolds', 'pendingWords', 'mergeSurelyRefused', 'FORGE_ENFORCED', 'mergeLabel', 'mergeButton', 'drawActionsRest', 'mergeHoldChips']);
+  const M = fromPanel(['esc', 'MERGE_REFUSAL_TITLES', 'heldTitle', 'AUTHOR_FIXES', 'mergeRefusalHtml', 'branchUpdateButtons', 'syncWords', 'branchSyncHtml', 'refreshButtons', 'branchUpdateHtml', 'autoMergeHtml', 'heldBanner', 'buildHolds', 'pendingWords', 'mergeSurelyRefused', 'FORGE_ENFORCED', 'mergeLabel', 'mergeButton', 'drawActionsRest', 'mergeHoldChips']);
   Object.assign(M, {
     busyAttr: () => '', prKey: (k) => k, isMe: () => false, shortName: (n) => String(n).split(' ')[0], when: () => 'now',
-    isOpen: () => false, edit: (k, d) => d, drawPrMigrations: () => '', forgeMergeHtml: () => '', foreseenHtml: () => '',
+    isOpen: () => false, edit: (k, d) => d, drawPrMigrations: () => '', forgeMergeHtml: () => '', foreseenHtml: () => '', afterHtml: () => '',
     mergeState: () => ({ kind: 'clean' }), conflictState: () => null,
   });
   const view = (extra = {}) => ({ repo: { provider: 'GITHUB', fixMode: 'MANUAL', id: 'r' }, pr: { id: 3, state: 'OPEN', author: 'Ana Q', url: 'u', headSha: 'abcdef1', sourceBranch: 'f', targetBranch: 'main', title: 't' }, settings: {}, mergeRefusal: null, mergeHold: null, mergeBlocker: null, mergeGate: null, ...extra });
@@ -1816,4 +1816,29 @@ test('the terminal button follows the pull request in front, and says what the a
   T.noteTerm({ key: 'r1#8', has: true, open: true });
   T.state.prId = 10;
   assert.doesNotMatch(T.termButton(), / on"/);
+});
+
+test('an order found in the clone: the ones that must wait go after what they wait for, the rest by number', () => {
+  const M = fromPanel(['esc', 'afterWhy', 'afterChip', 'suggestedOrder']);
+  const row = (id, after = []) => ({ pr: { id, state: 'OPEN' }, after });
+  assert.equal(M.suggestedOrder([row(18), row(17), row(20)]), null, 'nothing has to follow anything: no suggestion');
+  assert.deepEqual(M.suggestedOrder([row(17, [{ prId: 20, why: 'built' }]), row(18), row(20), row(19)]), [18, 19, 20, 17]);
+  assert.deepEqual(M.suggestedOrder([row(5, [{ prId: 6, why: 'clash' }]), row(6, [{ prId: 5, why: 'clash' }])]), [5, 6], 'a cycle is broken by the lowest number');
+  assert.match(M.afterChip(row(17, [{ prId: 20, title: 'base', why: 'built' }])), /after #20/);
+  assert.equal(M.afterChip({ pr: { id: 1, state: 'MERGED' }, after: [{ prId: 2, why: 'clash' }] }), '');
+});
+
+test('the branch can always take its target in again: up to date or not known, Update and Rebase are offered', () => {
+  const M = fromPanel(['esc', 'syncWords', 'branchSyncHtml', 'refreshButtons']);
+  Object.assign(M, { busyAttr: () => '', prKey: (k) => k, when: () => 'now' });
+  const v = (extra) => Object.assign({ repo: { provider: 'GITHUB' }, pr: { id: 3, state: 'OPEN', sourceBranch: 'f', targetBranch: 'develop' }, branchSync: { count: 0 }, branchRefresh: { how: 'clone', styles: ['merge', 'rebase'] } }, extra);
+  let html = M.branchSyncHtml(v({}));
+  assert.match(html, /Up to date with develop/);
+  assert.match(html, /data-style="merge"[^>]*>.*Update from develop/);
+  assert.match(html, /data-style="rebase"[^>]*>.*Rebase on develop/);
+  html = M.branchSyncHtml(v({ branchSync: null }));
+  assert.match(html, /Not known yet/);
+  assert.match(html, /Update from develop/);
+  assert.doesNotMatch(M.branchSyncHtml(v({ branchRefresh: null })), /data-act="update-branch"/, 'no way from here: nothing offered');
+  assert.equal(M.branchSyncHtml(v({ pr: { id: 3, state: 'MERGED', targetBranch: 'develop' } })), '');
 });

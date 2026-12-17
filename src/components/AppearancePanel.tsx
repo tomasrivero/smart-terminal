@@ -186,7 +186,7 @@ function savePending() {
 const SECTION_KEYS: Record<Section, Array<keyof Settings>> = {
   look: ['theme', 'darkTheme', 'lightTheme', 'accent', 'uiScale', 'corners'],
   terminal: ['fontFamily', 'fontSize', 'editorFontSize', 'cursorBlink', 'cursorStyle', 'terminalFontWeight', 'terminalLetterSpacing', 'terminalLineHeight', 'terminalPalette', 'terminalOverrides', 'terminalFeaturesOff'],
-  files: ['fileIcons', 'folderColour', 'folderStyle', 'previewScripts'],
+  files: ['fileIcons', 'folderColour', 'folderStyle', 'tree', 'previewScripts'],
   code: ['codeStyle', 'editorFontSize'],
   languages: ['languageConfig', 'languagesOff'],
   sessions: ['askSessionName', 'nameMaxChars', 'sessionMessaging', 'sessionSuggestions', 'sessionAlerts', 'tellSessions', 'autocompact', 'advisorProfileId'],
@@ -1322,6 +1322,8 @@ function FilesSection() {
         </div>
       </Group>
 
+      <TreeLookGroup />
+
       {/*
         The one preview decision worth a switch. Off, a page is drawn and can do
         nothing; on, it behaves as it would in a browser. Neither setting lets it
@@ -1337,6 +1339,75 @@ function FilesSection() {
         />
       </Group>
     </>
+  );
+}
+
+/**
+ * The project tree, as the person likes to read it: how big, how tight, what
+ * colour the names and their details are, whether modules stand out, and what
+ * each row shows. A small tree beside the controls shows it as it will be.
+ */
+function TreeLookGroup() {
+  const [settings, updateSettings] = useSettings();
+  const tree = settings.tree;
+  const set = (patch: Partial<typeof tree>) => updateSettings({ tree: { ...tree, ...patch } });
+  const colours = (key: 'nameColour' | 'detailColour', options: Array<[string, string]>) => (
+    <div className="group-swatches">
+      <button
+        className={`swatch is-none${tree[key] === null ? ' is-selected' : ''}`}
+        title="The theme's own"
+        aria-label="the theme's own"
+        onClick={() => set({ [key]: null })}
+      />
+      {options.map(([colour, label]) => (
+        <button key={colour} className={`swatch${tree[key] === colour ? ' is-selected' : ''}`} style={{ background: colour }} title={label} aria-label={label} onClick={() => set({ [key]: colour })} />
+      ))}
+      <label className="swatch-custom" title="Any colour">
+        <input type="color" value={tree[key] ?? '#dfe1e5'} onChange={(event) => set({ [key]: event.target.value })} />
+      </label>
+    </div>
+  );
+  return (
+    <Group title="Project tree" hint="Files, Packages and Project: how they read. Changes show at once, here and in every folder.">
+      <Row label="Text size">
+        <Segmented value={tree.fontSize} options={[['small', 'Small'], ['default', 'Default'], ['large', 'Large'], ['larger', 'Larger']]} onChange={(fontSize) => set({ fontSize })} />
+      </Row>
+      <Row label="Density" hint="How much room each row has.">
+        <Segmented value={tree.density} options={[['compact', 'Compact'], ['normal', 'Normal'], ['comfortable', 'Comfortable']]} onChange={(density) => set({ density })} />
+      </Row>
+      <Row label="Icon size">
+        <Segmented value={tree.iconSize} options={[['small', 'Small'], ['default', 'Default'], ['large', 'Large']]} onChange={(iconSize) => set({ iconSize })} />
+      </Row>
+      <Row label="Names" hint="Changed files keep git's colours.">
+        {colours('nameColour', [['#dfe1e5', 'bright'], ['#bcbec4', 'soft'], ['#a9b7c6', 'Darcula'], ['#c8d0e0', 'cool']])}
+      </Row>
+      <Row label="Details" hint={'The grey beside a name: "Maven · v.2.1", "sources".'}>
+        {colours('detailColour', [['#6f737a', 'faint'], ['#8c9099', 'grey'], ['#a8abb2', 'light'], ['#7aa2f7', 'blue']])}
+      </Row>
+      <Toggle label="Modules in bold" hint="As IntelliJ's Project view draws them." checked={tree.moduleBold} onChange={(moduleBold) => set({ moduleBold })} />
+      <Toggle label="Show details beside names" hint="Maven and its version, sources or resources, counts." checked={tree.showDetail} onChange={(showDetail) => set({ showDetail })} />
+      <Toggle label="Show each module's folder" hint="~/dev/shop/agent-ms beside agent-ms, in the Project view." checked={tree.showPath} onChange={(showPath) => set({ showPath })} />
+
+      <div className="tree-preview" aria-hidden="true">
+        {[
+          { depth: 0, name: 'agent-ms', hint: 'Maven · v.2.1', where: '~/dev/shop/agent-ms', module: true, open: true },
+          { depth: 1, name: 'src/main/java', hint: 'sources', folder: true },
+          { depth: 1, name: 'src/main/resources', hint: 'resources', folder: true, open: true },
+          { depth: 2, name: 'application.yml' },
+          { depth: 2, name: 'logback.xml' },
+          { depth: 1, name: 'pom.xml' },
+          { depth: 0, name: 'billing-ms', hint: 'Maven · v.2.1', where: '~/dev/shop/billing-ms', module: true },
+        ].map((row) => (
+          <div key={row.name + row.depth} className={`files-row is-view-row${row.module ? ' is-module' : ''}`} style={{ paddingLeft: 6 + row.depth * 12 }}>
+            <span className={`files-chevron${row.open ? ' is-open' : ''}`}>{row.module || row.folder ? '›' : ''}</span>
+            <FileIcon name={row.name} isDirectory={Boolean(row.module || row.folder)} open={row.open} style={settings.fileIcons === 'none' ? 'colour' : settings.fileIcons} folderColour={row.module ? '#d9534f' : settings.folderColour} folderStyle={settings.folderStyle} size={13} />
+            <span className={`files-name${row.module || row.folder ? '' : ' is-file'}`}>{row.name}</span>
+            {row.hint && <span className="files-hint">{row.hint}</span>}
+            {row.module && tree.showPath && <span className="files-hint files-where">{row.where}</span>}
+          </div>
+        ))}
+      </div>
+    </Group>
   );
 }
 

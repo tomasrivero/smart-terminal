@@ -5803,3 +5803,51 @@ body.is-col-resizing { cursor: col-resize; user-select: none; }
 .git-action-count { font-style: normal; font-size: 0.85em; font-weight: 600; padding: 0 5px; border-radius: 999px; line-height: 1.5; }
 .git-action-count.is-in { color: var(--git-modified, #6aa0ff); background: color-mix(in srgb, var(--git-modified, #6aa0ff) 16%, transparent); }
 .git-action-count.is-out { color: var(--git-new, #5fb865); background: color-mix(in srgb, var(--git-new, #5fb865) 16%, transparent); }
+
+/* Push, confirmed: big enough to read every commit and its files without scrolling sideways. */
+.push-dialog { width: min(1100px, 94vw); height: min(720px, 88vh); max-height: none; }
+.push-head { display: flex; align-items: center; gap: 18px; padding: 14px 16px 14px 22px; border-bottom: 1px solid var(--border); }
+.push-title { display: inline-flex; align-items: center; gap: 8px; }
+.push-title h2 { margin: 0; font-size: var(--fs-lg); font-weight: 600; }
+.push-title .pb-ico { color: var(--accent); }
+.push-route { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.push-ref { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border); font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--fs-sm); background: var(--bg-input); }
+.push-ref .pb-ico { width: 12px; height: 12px; }
+.push-ref.is-local .pb-ico { color: var(--git-new, #5fb865); }
+.push-ref.is-remote .pb-ico { color: var(--accent); }
+.push-arrow { color: var(--text-faint); }
+.push-new { font-size: var(--fs-sm); color: var(--warn, #d29922); }
+.push-x { margin-left: auto; width: 26px; height: 26px; border-radius: var(--r-md); color: var(--text-dim); font-size: 18px; line-height: 1; }
+.push-x:hover:not(:disabled) { background: var(--bg-hover, rgba(255, 255, 255, 0.06)); color: var(--text); }
+.push-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(320px, 46%) 1fr; }
+.push-empty { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; text-align: center; padding: 30px; color: var(--text-dim); font-size: var(--fs-md); }
+.push-empty.is-bad { color: var(--danger, #e5534b); }
+.push-commits, .push-detail { min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.push-commits { border-right: 1px solid var(--border); }
+.push-pane-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px; font-size: var(--fs-sm); color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; border-bottom: 1px solid var(--border); }
+.push-commits ul, .push-files { list-style: none; margin: 0; padding: 4px; overflow: auto; flex: 1; min-height: 0; }
+.push-commit { display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left; padding: 8px 10px; border-radius: var(--r-md); border: 1px solid transparent; }
+.push-commit:hover { background: var(--bg-hover, rgba(255, 255, 255, 0.04)); }
+.push-commit.is-on { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+.push-commit-subject { font-weight: 600; color: var(--text); font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.push-commit-meta { display: flex; gap: 10px; flex-wrap: wrap; font-size: var(--fs-sm); color: var(--text-faint); }
+.push-stat em { font-style: normal; font-variant-numeric: tabular-nums; }
+.push-stat .is-add { color: var(--ok, #4fa356); }
+.push-stat .is-del { color: var(--danger, #e5534b); }
+.push-pane-head .push-stat { text-transform: none; letter-spacing: 0; }
+.push-message { padding: 14px 16px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
+.push-message-subject { font-size: var(--fs-lg); font-weight: 600; color: var(--text); user-select: text; }
+.push-message-body { margin: 0; white-space: pre-wrap; font-family: inherit; font-size: var(--fs-md); color: var(--text-dim); max-height: 140px; overflow: auto; user-select: text; }
+.push-files li { display: flex; align-items: baseline; gap: 8px; padding: 4px 10px; border-radius: var(--r-sm); font-size: var(--fs-md); }
+.push-files li:hover { background: var(--bg-hover, rgba(255, 255, 255, 0.04)); }
+.push-file-name { color: var(--text); white-space: nowrap; }
+.push-file-dir { color: var(--text-faint); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; direction: rtl; text-align: left; }
+.push-files .push-stat { margin-left: auto; white-space: nowrap; font-size: var(--fs-sm); }
+.push-foot { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); background: var(--bg-panel); }
+.push-hint { font-size: var(--fs-sm); color: var(--text-faint); }
+.push-error { font-size: var(--fs-sm); color: var(--danger, #e5534b); max-width: 60%; }
+.push-cancel { padding: 6px 16px; }
+.push-go { display: inline-flex; align-items: center; gap: 7px; padding: 6px 18px; }
+.push-go .pb-ico { width: 13px; height: 13px; }
+.push-spinner { width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.35); border-top-color: #fff; animation: batch-spin .8s linear infinite; }
+@keyframes batch-spin { to { transform: rotate(360deg); } }

@@ -768,6 +768,46 @@ async function commit(root, message, { amend = false, expect = null } = {}) {
   });
 }
 
+/**
+ * What a push would send: the branch, where it goes, and the commits that are
+ * not there yet, newest first, each with its files counted.
+ *
+ * With an upstream, `@{u}..HEAD`. Without one — a branch never pushed — the
+ * commits no remote has, which is what setting the upstream would send.
+ */
+async function outgoing(root, { limit = 200 } = {}) {
+  const branch = await run(root, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  if (!branch.ok) return { ok: false, error: branch.error };
+  const name = branch.stdout.trim();
+  const upstream = await run(root, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']);
+  const target = upstream.ok ? upstream.stdout.trim() : null;
+  const range = target ? ['@{u}..HEAD'] : ['HEAD', '--not', '--remotes'];
+  const format = ['%H', '%an', '%aI', '%s', '%b'].join(FS) + RS;
+  const result = await run(root, ['log', `--format=${format}`, `--max-count=${limit}`, '--shortstat', ...range]);
+  if (!result.ok) return { ok: false, error: result.error };
+  const commits = [];
+  for (const record of result.stdout.split(RS)) {
+    const text = record.replace(/^\n+/, '');
+    if (!text.trim()) continue;
+    // The shortstat of a commit comes after its record, at the start of the next one.
+    const stat = /^\s*(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?/.exec(text);
+    if (stat && commits.length && !text.includes(FS)) {
+      Object.assign(commits[commits.length - 1], { files: Number(stat[1]), added: Number(stat[2] || 0), removed: Number(stat[3] || 0) });
+      continue;
+    }
+    let body = text;
+    if (stat && commits.length) {
+      Object.assign(commits[commits.length - 1], { files: Number(stat[1]), added: Number(stat[2] || 0), removed: Number(stat[3] || 0) });
+      body = text.slice(stat[0].length).replace(/^\n+/, '');
+    }
+    const [sha, author, date, subject, ...rest] = body.split(FS);
+    if (!sha || !subject && subject !== '') continue;
+    commits.push({ sha: sha.trim(), author, date, subject, body: rest.join(FS).replace(/\s+$/, ''), files: 0, added: 0, removed: 0 });
+  }
+  const remote = target ? target.split('/')[0] : ((await run(root, ['remote'])).stdout || '').split('\n').map((one) => one.trim()).filter(Boolean)[0] ?? 'origin';
+  return { ok: true, branch: name, upstream: target, remote, commits, more: commits.length >= limit };
+}
+
 const push = (root, { force = false, setUpstream = null } = {}) =>
   // A branch name and nothing else: `+main` is a force, `:main` deletes it, and neither was asked about.
   (setUpstream && !/^[A-Za-z0-9][\w./-]*$/.test(String(setUpstream))
@@ -902,6 +942,7 @@ module.exports = {
   refs,
   compare,
   commitFiles,
+  outgoing,
   head,
   diff,
   showFile,

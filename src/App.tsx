@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { PushDialog } from './components/PushDialog';
 import { isTab, tabFor, type HousekeepingTab } from './lib/housekeeping';
 import { CiToasts } from './components/CiNotices';
 import { startDrag } from './lib/resize';
@@ -217,6 +218,7 @@ export function App() {
       {appearanceOpen && <AppearancePanel />}
       {updatePanelOpen && <UpdatePanel />}
       <CloseConfirm />
+      <PushDialog />
       <NameSession />
     </div>
   );

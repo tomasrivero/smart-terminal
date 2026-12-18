@@ -1,5 +1,6 @@
 import type React from 'react';
 import { Ico } from './gitIcons';
+import { askToPush } from './PushDialog';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { startDrag } from '../lib/resize';
 import { asFilePanel, useStore } from '../state/store';
@@ -152,16 +153,8 @@ function BranchBar({ panelId, root }: { panelId: string; root: string }) {
         <button
           className="git-action"
           title={repo?.upstream ? ((repo?.ahead ?? 0) > 0 ? `Push ${repo?.ahead} commit(s)` : 'Push') : 'Push, and set the upstream'}
-          onClick={() =>
-            gitDo(
-              root,
-              'push',
-              // A branch with no upstream needs one, and saying so is better than
-              // failing with git's advice text and making someone read it.
-              repo?.upstream ? {} : { setUpstream: repo?.branch },
-              'Pushing',
-            )
-          }
+          // Asked first: the commits that would leave, and Cancel (the dialog sets the upstream for a new branch).
+          onClick={() => askToPush(root)}
         >
           <Ico name="push" />
           <span>Push</span>
@@ -296,7 +289,10 @@ export function BranchMenuBody({
       </button>
       <button
         className="menu-item"
-        onClick={() => run('push', repo?.upstream ? {} : { setUpstream: repo?.branch }, 'Pushing')}
+        onClick={() => {
+          onClose();
+          askToPush(root);
+        }}
       >
         <span>Push</span>
         <kbd>{repo?.upstream ? `↑${repo?.ahead ?? 0} commits` : 'and set the upstream'}</kbd>

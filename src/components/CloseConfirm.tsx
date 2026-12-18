@@ -36,7 +36,7 @@ export function CloseConfirm() {
     confirmClose();
   };
 
-  // Enter closes, Escape keeps, the arrows move between the two buttons.
+  // Enter presses the focused default (Close for one session, Keep for a group), Escape keeps, the arrows move between the two buttons.
   useEffect(() => {
     if (!pending) return;
     setDontAsk(false);
@@ -47,7 +47,7 @@ export function CloseConfirm() {
       else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
         buttons[(at + (event.key === 'ArrowLeft' ? buttons.length - 1 : 1)) % buttons.length]?.focus();
-      } else if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement)) buttons.at(-1)?.click();
+      } else if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement)) (pending.groupId ? buttons[0] : buttons.at(-1))?.click();
       else return;
       event.preventDefault();
       event.stopPropagation();
@@ -75,10 +75,11 @@ export function CloseConfirm() {
               Don't ask again
             </label>
           )}
-          <button className="ghost-btn" onClick={cancelClose}>
+          {/* Enter on a group would end several sessions with one key, so there it keeps them. */}
+          <button className="ghost-btn" onClick={cancelClose} autoFocus={Boolean(pending.groupId)}>
             Keep {pending.sessionIds.length > 1 ? 'them' : 'it'}
           </button>
-          <button className="danger-btn" onClick={close} autoFocus>
+          <button className="danger-btn" onClick={close} autoFocus={!pending.groupId}>
             {pending.groupId
               ? `Close ${pending.sessionIds.length} session${pending.sessionIds.length === 1 ? '' : 's'}`
               : onlyShells
